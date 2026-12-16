@@ -4,16 +4,34 @@ import type { Barramento, Registro } from '@envase/conector';
 import { CONECTORES, mensagens, topicos, type EstacaoRef } from '@envase/shared';
 import { montarPainel, type Entrada, type Hoje, type InfoEstacao, type Painel } from './painel.js';
 
+/** Campos que têm lista para escolher na tela. */
+export type CampoLista = 'op' | 'produto' | 'embalagem';
+export const CAMPOS_LISTA: readonly CampoLista[] = ['op', 'produto', 'embalagem'];
+
+export interface Opcao {
+  codigo: string;
+  descricao: string;
+  /** Válvula, peso da embalagem, data prevista da OP... */
+  detalhe: string;
+}
+
+/** A OP em andamento, como vem do core. */
+export interface OpAtual {
+  codigo: string;
+  manual: boolean;
+}
+
 export interface DadosEstacao {
   /** Nome da estação e da unidade; null se o cadastro ainda não chegou pelo sync. */
   info(): Promise<(InfoEstacao & { estacaoId: string }) | null>;
   hoje(estacaoId: string): Promise<Hoje>;
+  /** O que o operador pode escolher num campo, conforme a OP em andamento. */
+  opcoes(estacaoId: string, campo: CampoLista, op: OpAtual | null): Promise<Opcao[]>;
 }
 
 export interface OpcoesTela {
   estacao: EstacaoRef;
   versao: string;
-  digitacao: readonly string[];
   log: Registro;
 }
 
@@ -35,7 +53,6 @@ export class TelaEstacao {
       estado: null,
       status: {},
       hoje: null,
-      digitacao: o.digitacao,
     };
   }
 
@@ -92,6 +109,14 @@ export class TelaEstacao {
     } catch (e) {
       this.o.log.erro(`envases do dia: ${(e as Error).message}`);
     }
+  }
+
+  /** Lista de um campo agora (vazia se o cadastro da estação ainda não chegou). */
+  async opcoes(campo: CampoLista): Promise<Opcao[]> {
+    if (!this.estacaoId) return [];
+    const e = this.entrada.estado;
+    const op = e?.op ? { codigo: e.op.codigo, manual: e.op_manual } : null;
+    return this.dados.opcoes(this.estacaoId, campo, op);
   }
 
   painel(): Painel {

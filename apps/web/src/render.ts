@@ -54,6 +54,6 @@ function compilar(nome: string): Handlebars.TemplateDelegate {
 }
 
 export function render(nome: string, ctx: Record<string, unknown> = {}): string {
-  const corpo = compilar(nome)(ctx);
-  return compilar('layout')({ ...ctx, corpo, versao_assets: VERSAO_ASSETS });
+  const tudo = { ...ctx, versao_assets: VERSAO_ASSETS };
+  return compilar('layout')({ ...tudo, corpo: compilar(nome)(tudo) });
 }

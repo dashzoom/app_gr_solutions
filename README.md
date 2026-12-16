@@ -129,7 +129,8 @@ em `app.anterior`), roda `npm ci --omit=dev`, as migrations, instala as units `e
 (autostart do usuário `dashzoom`, `/usr/local/bin/envase-quiosque.sh`). Configuração em
 `/etc/envase/estacao.env` (modelo em `deploy/estacao/estacao.env.exemplo`) e o `DATABASE_URL` em
 `/etc/envase/db.env` (600). A bancada (`deploy/bancada/`) é provisória: some quando o IOT2050 tiver a
-unidade e a IHM ligar no CLP real.
+unidade e a IHM ligar no CLP real. As cargas da bancada saem de `node deploy/bancada/gerar-semente.ts`
+(operadores com PIN 1001 e 1004, senha 1234).
 
 ## Core (apps/core)
 
@@ -139,18 +140,31 @@ reservas de OP da unidade.
 ### Na estação
 
 O ciclo de envase, ligado aos conectores pelo MQTT e ao banco local. O leitor manda os códigos sem
-tipo (`desconhecido`); o core reconhece pelo cadastro, preferindo a leitura esperada agora.
+tipo (`desconhecido`); o core reconhece pelo cadastro, preferindo a leitura esperada agora. O
+operador pode tocar num campo da tela (`core/cmd selecionar`): a próxima leitura vai para ele. Depois
+do operador, OP, produto e embalagem vêm em qualquer ordem e cada leitura é validada com o que já foi
+lido (o que foi lido antes da OP e não é dela fica marcado como erro quando a OP chega). Leitura
+recusada fica no campo (`erros` no estado; vermelho na tela).
 
-1. Crachá: usuário ativo com `envase.operar` num escopo que cubra a estação. Com
+Cada campo aceita só os modos que o administrador permite (`entrada.*`): `leitor`, `digitado`,
+`lista` e, no operador, `pin`. Ex.: tudo só pelo leitor, ou a OP só pela lista das OPs prontas para a
+estação (com `op.confirmar_*` desligados, produto e embalagem vêm da estrutura e a válvula libera).
+
+1. Operador: crachá, ou PIN (`usuario.login`) e senha (`usuario.senha_hash`, scrypt) pela tela; usuário
+   ativo com `envase.operar` num escopo que cubra a estação. Cinco PINs errados seguidos travam a
+   identificação por PIN por 60 s. Com
    `operador.identificacao = por_op`, o crachá é lido a cada OP (encerrar a OP tira o operador); com
    `por_turno`, vale por `operador.turno_horas` e várias OPs seguem sem novo crachá.
 2. OP: na integração (existe, sem conclusão, status em `OP_STATUS_LIBERADOS`) e com a reserva
    concedida pela unidade (`u/{unidade}/op/reserva`, MQTT 5 com resposta; sem resposta, só OP já
    reservada para esta estação). Produto e embalagem vêm da estrutura: os produtos da OP que estão nas
    válvulas da estação (um só: já preenchido; vários: o operador escolhe na tela). Com
-   `op.confirmar_produto` / `op.confirmar_embalagem`, o operador confirma lendo o código.
+   `op.confirmar_produto` / `op.confirmar_embalagem`, o operador confirma lendo, digitando ou
+   escolhendo o mesmo código.
 3. OP fora da integração (`op.permitir_manual`): a tela pergunta; confirmada, vira OP manual (sem
-   reserva), o produto sai da lista dos produtos da estação e a embalagem é lida ou digitada.
+   reserva), o produto sai da lista dos produtos da estação e a embalagem é lida, digitada ou
+   escolhida (sem a OP da integração, só as embalagens vinculadas à estação em `estacao_embalagem`,
+   se houver).
 4. Tudo confirmado e sem bloqueio: o core manda setpoint e frasco ao DA-300 e, quando o DA-300 os
    mostra, libera (Comando = 1). Cada `balanca/envase` vira uma `producao` concluída com os
    `consumo`s (produto em kg, embalagem 1 un) numa transação, e a etiqueta é pedida com o UUID da
@@ -164,7 +178,8 @@ estado da estação sai retido em `.../core/estado`, para as telas.
 
 Parâmetros na tabela `parametro` (valor da unidade, sobrescrito pelo da estação): `operador.identificacao`
 (`por_op`), `operador.turno_horas` (8), `op.confirmar_produto` (true), `op.confirmar_embalagem` (true),
-`op.permitir_manual` (true), `envase.reler` ([]).
+`op.permitir_manual` (true), `envase.reler` ([]), `entrada.operador` (`["leitor","pin"]`),
+`entrada.op`, `entrada.produto` e `entrada.embalagem` (`["leitor","digitado","lista"]`).
 
 Provisório até definir a receita: setpoint = peso nominal da embalagem e frasco =
 `equipamento_envase.parametros.valor_frasco`.
@@ -185,7 +200,7 @@ desconhecida). A reserva concedida desce às estações pelo sync. Configuraçã
 
 Sobe a unidade (core e sync, com a carga de teste) e uma estação com o banco vazio (sync, core, web,
 conectores e os simuladores do DA-300 e do CLP). Faz o papel do leitor e do operador (pela API da
-tela: confirma a embalagem digitando e encerra a OP), registra dois envases e confere produções e
+tela: PIN e senha, embalagem escolhida na lista, encerrar a OP), registra dois envases e confere produções e
 consumos no banco da estação, no painel da tela e, depois de subir, no banco da unidade (precisa de `npm run build`, `npm run db:up` e
 `socat`):
 
@@ -202,11 +217,15 @@ Material Symbols servidos localmente: a IHM fica sem internet). O Chromium do qu
 - O servidor assina o estado do core (`.../core/estado`) e o status dos conectores e monta o painel
   em `src/painel.ts` (toda a regra de apresentação, testada). O navegador recebe o painel pronto por
   SSE (`/eventos`) e só desenha (`public/js/estacao.js`).
+- Cada campo é um cartão: verde validado, vermelho lido e recusado (com o código e o motivo). Tocar
+  num cartão seleciona o campo (`/api/selecionar`) e abre o que o administrador permite: ler com o
+  leitor, a lista (`/api/opcoes/:campo`, escolha em `/api/escolher`), o teclado (`/api/leitura`) ou,
+  no operador, PIN e senha (`/api/identificar`). As listas saem do banco local: OPs liberadas com
+  produto numa válvula daqui e embalagem com peso na estrutura, sem reserva em outra estação; os
+  produtos das válvulas (da OP, se houver); as embalagens da OP ou as vinculadas à estação.
 - Botões: Encerrar OP (com confirmação), Tentar de novo quando o DA-300 não confirma o setpoint
   (`core/cmd liberar`) e Trocar operador (`sair`). OP fora da integração abre a pergunta (usar como OP
-  manual ou descartar); produto com várias opções abre a lista (`/api/escolher`). As leituras de
-  `DIGITACAO` podem ser digitadas num teclado na tela e vão ao core como leitura com
-  `origem: 'tela'`; o crachá fica de fora por padrão.
+  manual ou descartar).
 - O leitor USB também digita como teclado no Chromium: a página descarta as teclas, para um Enter do
   leitor não apertar um botão.
 - Do banco local: o nome da estação e os envases do dia. Com o core parado ou a conexão caída, uma
@@ -217,7 +236,7 @@ Material Symbols servidos localmente: a IHM fica sem internet). O Chromium do qu
 Mudou classe numa view ou no script? `npm run css -w @envase/web` e commite o `public/css/envase.css`.
 
 Configuração: `UNIDADE`, `ESTACAO`, `DATABASE_URL`, `MQTT_*`, `PORTA` (8080), `HOST`,
-`DIGITACAO` (`op,produto,embalagem`).
+`OP_STATUS_LIBERADOS` (`liberada`, o mesmo do core).
 
 ## Sync-agent (apps/sync)
 

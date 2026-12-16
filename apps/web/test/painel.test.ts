@@ -22,6 +22,14 @@ const estado = (e: Partial<EstadoCore> = {}): EstadoCore => ({
   ultimo_envase: null,
   preparo_falhou: false,
   bloqueios: [],
+  selecionado: null,
+  erros: [],
+  entradas: {
+    operador: ['leitor', 'pin'],
+    op: ['leitor', 'digitado', 'lista'],
+    produto: ['leitor', 'digitado', 'lista'],
+    embalagem: ['leitor', 'digitado', 'lista'],
+  },
   mensagem: null,
   ...e,
 });
@@ -32,7 +40,6 @@ const entrada = (e: Partial<Entrada> = {}): Entrada => ({
   estado: estado(),
   status: {},
   hoje: null,
-  digitacao: ['op', 'produto', 'embalagem'],
   ...e,
 });
 
@@ -66,12 +73,49 @@ describe('painel da estação', () => {
     );
   });
 
-  it('sem operador: pede o crachá, que não é digitável por padrão', () => {
+  it('sem operador: só o campo do operador aceita toque (crachá ou PIN)', () => {
     const p = montarPainel(entrada());
-    expect(p.fase.texto).toBe('Leia o crachá');
+    expect(p.fase.texto).toBe('Identifique o operador');
     expect(p.leituras.find((l) => l.proxima)?.tipo).toBe('operador');
-    expect(p.leituras.map((l) => l.toque)).toEqual([null, null, null, null]);
+    expect(p.leituras.map((l) => l.toque)).toEqual([true, false, false, false]);
+    expect(p.leituras[0]!.modos).toEqual({
+      leitor: true,
+      digitado: false,
+      lista: false,
+      pin: true,
+    });
     expect(p.sair).toBe(false);
+  });
+
+  it('campo selecionado e leitura recusada (fundo vermelho)', () => {
+    const p = montarPainel(
+      entrada({
+        estado: estado({
+          fase: 'lendo',
+          operador: lidos.operador,
+          selecionado: 'embalagem',
+          erros: [{ campo: 'op', valor: 'OP9', motivo: 'OP OP9 já concluída' }],
+          entradas: {
+            operador: ['leitor'],
+            op: ['lista'],
+            produto: ['leitor'],
+            embalagem: ['leitor', 'digitado'],
+          },
+        }),
+      }),
+    );
+    expect(situacoes(p)).toEqual({
+      operador: 'ok',
+      op: 'erro',
+      produto: 'vazio',
+      embalagem: 'aguardando',
+    });
+    const [, op, , emb] = p.leituras;
+    expect(op).toMatchObject({ erro: { valor: 'OP9', motivo: 'OP OP9 já concluída' } });
+    expect(op!.modos).toMatchObject({ leitor: false, lista: true });
+    expect(emb).toMatchObject({ selecionado: true, proxima: false, toque: true });
+    expect(p.fase.texto).toBe('Informe a embalagem');
+    expect(p.entradas?.op).toEqual(['lista']);
   });
 
   it('OP da integração: produto e embalagem a confirmar', () => {
@@ -84,7 +128,7 @@ describe('painel da estação', () => {
       produto: 'confirmar',
       embalagem: 'confirmar',
     });
-    expect(p.fase.texto).toBe('Confirme o produto: leia o código');
+    expect(p.fase.texto).toBe('Confirme o produto');
     expect(p.leituras.find((l) => l.proxima)?.tipo).toBe('produto');
     expect(p.principal).toMatchObject({ acao: 'encerrar_op', estilo: 'perigo' });
     expect(p.principal?.confirmar).toBe('Encerrar a OP OP1? 0 envases nesta OP.');
@@ -106,9 +150,8 @@ describe('painel da estação', () => {
     expect(p.fase.texto).toBe('Escolha o produto');
     expect(p.leituras.find((l) => l.tipo === 'produto')).toMatchObject({
       situacao: 'escolher',
-      toque: 'escolher',
+      toque: true,
     });
-    expect(p.opcoesProduto).toEqual(opcoes);
   });
 
   it('OP manual: pergunta pendente e depois a marca na OP', () => {

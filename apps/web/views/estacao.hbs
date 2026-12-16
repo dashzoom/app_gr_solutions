@@ -79,7 +79,7 @@
       <span id="teclado-icone" class="icone text-3xl text-dz-ciano"></span>
       <div id="teclado-titulo" class="text-xl font-bold"></div>
     </div>
-    <div id="teclado-valor" class="mb-3 flex h-14 items-center rounded-xl border-2 border-dz-ciano bg-dz-grafite px-4 text-3xl font-bold tracking-wide"></div>
+    <div id="teclado-campos" class="mb-3 flex flex-col gap-2"></div>
     <div id="teclado-teclas" class="flex flex-col gap-2"></div>
   </div>
 </div>
@@ -110,15 +110,20 @@
   </div>
 </div>
 
-<!-- Escolha do produto -->
-<div id="escolha" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60">
-  <div class="flex max-h-[560px] w-[720px] flex-col rounded-3xl bg-dz-slate p-5 shadow-2xl">
+<!-- Entrada de um campo: leitor, lista, digitar ou PIN -->
+<div id="entrada" class="fixed inset-0 z-40 hidden items-center justify-center bg-black/60">
+  <div class="flex max-h-[570px] w-[760px] flex-col rounded-3xl bg-dz-slate p-5 shadow-2xl">
     <div class="mb-3 flex items-center gap-3">
-      <span class="icone text-3xl text-dz-ciano">science</span>
-      <div class="text-xl font-bold">Escolha o produto</div>
+      <span id="entrada-icone" class="icone text-3xl text-dz-ciano"></span>
+      <div id="entrada-titulo" class="text-xl font-bold"></div>
       <button type="button" data-fechar class="ml-auto flex h-12 w-12 items-center justify-center rounded-full bg-white/10 active:bg-white/20"><span class="icone text-2xl">close</span></button>
     </div>
-    <div id="escolha-lista" class="flex min-h-0 flex-col gap-2 overflow-y-auto"></div>
+    <div id="entrada-leitor" class="mb-3 hidden items-center gap-3 rounded-2xl border border-dz-ciano/40 bg-dz-ciano/10 px-4 py-3 text-dz-ciano">
+      <span class="icone animate-pulse text-3xl">barcode_reader</span>
+      <span class="text-lg font-semibold">Leia o código com o leitor</span>
+    </div>
+    <div id="entrada-botoes" class="mb-3 grid grid-cols-2 gap-3"></div>
+    <div id="entrada-lista" class="flex min-h-0 flex-col gap-2 overflow-y-auto"></div>
   </div>
 </div>
 

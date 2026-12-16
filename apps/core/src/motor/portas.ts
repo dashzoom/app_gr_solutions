@@ -44,6 +44,8 @@ export interface ProdutoNaValvula {
 /** Leituras do cadastro local (replicado da unidade). */
 export interface Cadastro {
   operador(codigo: string): Promise<Operador | null>;
+  /** Operador pelo PIN (usuario.login), com o hash da senha para conferir. */
+  operadorPorPin(pin: string): Promise<(Operador & { senha_hash: string | null }) | null>;
   op(codigo: string): Promise<OrdemProducao | null>;
   produto(codigo: string): Promise<Produto | null>;
   /** Itens da estrutura da OP (produtos ativos). */
@@ -52,6 +54,8 @@ export interface Cadastro {
   valvulaComProduto(produtoId: string): Promise<Valvula | null>;
   /** Produtos que estão hoje nas válvulas ativas desta estação. */
   produtosDaEstacao(): Promise<ProdutoNaValvula[]>;
+  /** Embalagens vinculadas a esta estação (estacao_embalagem). */
+  embalagensDaEstacao(): Promise<Produto[]>;
   /** Reserva aberta da OP no banco local: desta estação, de outra, ou nenhuma. */
   reservaLocal(opId: string): Promise<'minha' | 'outra' | null>;
   /** equipamento_envase.parametros da estação. */

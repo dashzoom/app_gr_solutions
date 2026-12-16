@@ -145,6 +145,8 @@ export async function ligarEntradas(
       sair: () => motor.sair(),
       op_manual_confirmar: () => motor.confirmarOpManual(),
       op_manual_descartar: () => motor.descartarOpManual(),
+      selecionar: () => motor.selecionar(m.campo ?? null),
+      identificar: () => motor.identificar(m.pin ?? '', m.senha ?? ''),
     };
     await acoes[m.acao]();
   });

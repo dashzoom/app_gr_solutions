@@ -1,0 +1,56 @@
+// Gera as cargas da bancada a partir de apps/core/test/semente.ts:
+// - semente-unidade.sql: a carga completa, para um banco de unidade vazio (sem a reserva da
+//   OP1: a estação a pede à unidade, como em produção);
+// - semente-incremental.sql: o que entrou depois (PIN e senha, OP2, embalagens da estação),
+//   idempotente, para uma bancada que já tinha a carga antiga.
+// Uso: node deploy/bancada/gerar-semente.ts
+import { writeFileSync } from 'node:fs';
+import { hashSenha } from '@envase/shared';
+import { semear } from '../../apps/core/test/semente.ts';
+
+const pasta = new URL('.', import.meta.url);
+
+let sql = '';
+await semear({
+  query: async (q: string) => {
+    sql += q;
+    return { rows: [] } as never;
+  },
+});
+// A reserva da OP1 é da carga dos testes; na bancada a estação pede.
+sql = sql.replace(/\n\s*insert into reserva_op[\s\S]*?;\n/, '\n');
+writeFileSync(
+  new URL('semente-unidade.sql', pasta),
+  `-- Carga de teste da unidade da bancada (gerada por deploy/bancada/gerar-semente.ts).\nbegin;${sql}\ncommit;\n`,
+);
+
+const senha = await hashSenha('1234');
+writeFileSync(
+  new URL('semente-incremental.sql', pasta),
+  `-- O que a carga de teste ganhou depois da primeira bancada (idempotente).
+-- Gerado por deploy/bancada/gerar-semente.ts.
+begin;
+update usuario set login = '1001', senha_hash = '${senha}'
+ where id = '0190a000-0000-7000-8000-000000000010' and login is null;
+update usuario set login = '1004', senha_hash = '${senha}'
+ where id = '0190a000-0000-7000-8000-000000000013' and login is null;
+insert into produto (id, unidade_id, codigo, descricao, tipo, peso_nominal) values
+  ('0190a000-0000-7000-8000-000000000023', '0190a000-0000-7000-8000-000000000001', 'E-20L', 'Bombona 20 L', 'embalagem', 20.000),
+  ('0190a000-0000-7000-8000-000000000024', '0190a000-0000-7000-8000-000000000001', 'P-FINAL20', 'Ácido 30% 20 L', 'produto', null)
+  on conflict do nothing;
+insert into ordem_producao (id, unidade_id, codigo, produto_final_id, quantidade, status) values
+  ('0190a000-0000-7000-8000-000000000031', '0190a000-0000-7000-8000-000000000001', 'OP2',
+   '0190a000-0000-7000-8000-000000000024', 20, 'liberada')
+  on conflict do nothing;
+insert into estrutura_ordem_producao (ordem_producao_id, produto_id, quantidade, produto_tipo) values
+  ('0190a000-0000-7000-8000-000000000031', '0190a000-0000-7000-8000-000000000020', 400, 'produto'),
+  ('0190a000-0000-7000-8000-000000000031', '0190a000-0000-7000-8000-000000000023', 20, 'embalagem')
+  on conflict do nothing;
+insert into estacao_embalagem (estacao_id, produto_id) values
+  ('0190a000-0000-7000-8000-000000000003', '0190a000-0000-7000-8000-000000000021'),
+  ('0190a000-0000-7000-8000-000000000003', '0190a000-0000-7000-8000-000000000023')
+  on conflict do nothing;
+commit;
+`,
+);
+console.log('semente-unidade.sql e semente-incremental.sql gerados');

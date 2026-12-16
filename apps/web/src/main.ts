@@ -40,17 +40,20 @@ async function main(): Promise<void> {
   });
   mqtt.cliente.on('error', (e) => log.erro(`MQTT: ${e.message}`));
 
-  const tela = new TelaEstacao(mqtt, dadosPg(db, cfg.UNIDADE, cfg.ESTACAO), {
-    estacao,
-    versao: `${versao}-${VERSAO_TELAS}`,
-    digitacao: cfg.DIGITACAO,
-    log,
-  });
+  const tela = new TelaEstacao(
+    mqtt,
+    dadosPg(db, cfg.UNIDADE, cfg.ESTACAO, cfg.OP_STATUS_LIBERADOS),
+    {
+      estacao,
+      versao: `${versao}-${VERSAO_TELAS}`,
+      log,
+    },
+  );
   await tela.iniciar();
   // O cadastro pode chegar depois pelo sync, e o total do dia zera à meia-noite.
   const relogio = setInterval(() => void tela.atualizarCadastro(), 60_000);
 
-  const app = criarServidor({ estacao, tela, mqtt, digitacao: cfg.DIGITACAO, log });
+  const app = criarServidor({ estacao, tela, mqtt, log });
   const servidor = app.listen(cfg.PORTA, cfg.HOST, () =>
     log.info(`web ${versao}: estação ${cfg.ESTACAO} em http://${cfg.HOST}:${cfg.PORTA}`),
   );

@@ -67,9 +67,9 @@ export class CadastroPg implements Cadastro {
     private readonly id: IdentidadeEstacao,
   ) {}
 
-  async operador(codigo: string): Promise<Operador | null> {
-    const r = await this.db.query<Operador>(
-      `select u.id, u.codigo, u.nome, u.ativo,
+  private async usuario<T extends Operador>(campo: 'codigo' | 'login', valor: string) {
+    const r = await this.db.query<T>(
+      `select u.id, u.codigo, u.nome, u.ativo, u.senha_hash,
               exists (
                 select 1
                   from atribuicao a
@@ -82,10 +82,21 @@ export class CadastroPg implements Cadastro {
                         or (a.escopo_tipo = 'estacao' and a.escopo_id = $3))
               ) as pode_operar
          from usuario u
-        where u.codigo = $1 and u.excluido_em is null`,
-      [codigo, this.id.unidadeId, this.id.estacaoId],
+        where u.${campo} = $1 and u.excluido_em is null`,
+      [valor, this.id.unidadeId, this.id.estacaoId],
     );
     return r.rows[0] ?? null;
+  }
+
+  async operador(codigo: string): Promise<Operador | null> {
+    const u = await this.usuario<Operador & { senha_hash?: string | null }>('codigo', codigo);
+    if (!u) return null;
+    const { senha_hash: _, ...op } = u;
+    return op;
+  }
+
+  operadorPorPin(pin: string) {
+    return this.usuario<Operador & { senha_hash: string | null }>('login', pin);
   }
 
   async op(codigo: string): Promise<OrdemProducao | null> {
@@ -154,6 +165,18 @@ export class CadastroPg implements Cadastro {
         valvula: { id: valvula_id, id_global, nome: valvula_nome },
       }))
       .sort((a, b) => a.valvula.id_global - b.valvula.id_global);
+  }
+
+  async embalagensDaEstacao(): Promise<Produto[]> {
+    const r = await this.db.query<LinhaProduto>(
+      `select p.id, p.codigo, p.descricao, p.tipo, p.peso_nominal, p.ativo
+         from estacao_embalagem ee join produto p on p.id = ee.produto_id
+        where ee.estacao_id = $1 and ee.excluido_em is null
+          and p.tipo = 'embalagem' and p.ativo and p.excluido_em is null
+        order by p.codigo`,
+      [this.id.estacaoId],
+    );
+    return r.rows.map((p) => ({ ...p, peso_nominal: numero(p.peso_nominal) }));
   }
 
   async reservaLocal(opId: string): Promise<'minha' | 'outra' | null> {

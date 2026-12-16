@@ -1,5 +1,5 @@
-import { da300Zerado, type Da300Valores, type Sistema } from '@envase/shared';
-import { describe, expect, it } from 'vitest';
+import { da300Zerado, hashSenha, type Da300Valores, type Sistema } from '@envase/shared';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { MotorEnvase, type OpcoesMotor } from '../src/motor/motor.js';
 import { PARAMETROS_PADRAO, type Parametros } from '../src/motor/parametros.js';
 import type {
@@ -58,6 +58,12 @@ const SEM_PESO = prod('sempeso', 'embalagem');
 const V7: Valvula = { id: 'v7', id_global: 7, nome: '101-Y-007' };
 const V8: Valvula = { id: 'v8', id_global: 8, nome: '101-Y-008' };
 
+// PIN 1001 / senha 1234 é a Ana.
+let SENHA_ANA = '';
+beforeAll(async () => {
+  SENHA_ANA = await hashSenha('1234');
+});
+
 class CadastroFalso implements Cadastro {
   operadores = [ANA, BIA, SEM_PERMISSAO];
   ops = [OP1, OP2, OP_DOIS, OP_FORA, OP_CONCLUIDA, OP_SUSPENSA];
@@ -75,8 +81,15 @@ class CadastroFalso implements Cadastro {
   reservas = new Map<string, 'minha' | 'outra'>();
   envase: Record<string, unknown> = { valor_frasco: 0.05 };
   params: Partial<Parametros> = {};
+  embalagens: Produto[] = [];
   async operador(c: string) {
     return this.operadores.find((u) => u.codigo === c) ?? null;
+  }
+  async operadorPorPin(pin: string) {
+    return pin === '1001' ? { ...ANA, senha_hash: SENHA_ANA } : null;
+  }
+  async embalagensDaEstacao() {
+    return this.embalagens;
   }
   async op(c: string) {
     return this.ops.find((o) => o.codigo === c) ?? null;
@@ -338,15 +351,108 @@ describe('ciclo de envase', () => {
 // ---------------------------------------------------------------- leituras
 
 describe('leituras', () => {
-  it('exige o crachá antes, e a OP antes de produto e embalagem', async () => {
+  it('exige o operador antes; depois, OP, produto e embalagem em qualquer ordem', async () => {
     const t = montar();
+    await t.equipamentosOk();
     await t.ler('op', 'OP1');
-    expect(t.estado.mensagem?.texto).toBe('Leia o crachá do operador primeiro');
+    expect(t.estado.mensagem?.texto).toBe('Identifique o operador primeiro');
     await t.ler('operador', 'C300');
     expect(t.estado.mensagem?.texto).toMatch(/sem permissão/);
+    expect(t.estado.erros).toEqual([
+      { campo: 'operador', valor: 'C300', motivo: 'Caio: sem permissão para operar nesta estação' },
+    ]);
     await t.ler('operador', 'C100');
+    expect(t.estado.erros).toEqual([]);
+    await t.ler('embalagem', 'BOMB5');
     await t.ler('produto', 'ACIDO');
-    expect(t.estado.mensagem?.texto).toBe('Leia a OP primeiro');
+    expect(t.estado).toMatchObject({ produto_confirmado: true, embalagem_confirmada: true });
+    expect(t.saidas.setpoints).toEqual([]); // sem OP não prepara
+    await t.ler('op', 'OP1');
+    expect(t.estado).toMatchObject({
+      fase: 'preparando',
+      produto_confirmado: true,
+      embalagem_confirmada: true,
+    });
+  });
+
+  it('o que foi lido antes da OP e não é dela fica marcado como erro', async () => {
+    const t = montar();
+    await t.ler('operador', 'C100');
+    await t.ler('produto', 'OUTRO');
+    await t.ler('embalagem', 'BOMB20');
+    await t.ler('op', 'OP1');
+    // OP1: só o ácido está na estrutura; a bombona de 5 L entra no lugar, a confirmar.
+    expect(t.estado).toMatchObject({
+      produto: { codigo: 'ACIDO' },
+      produto_confirmado: false,
+      embalagem: { codigo: 'BOMB5' },
+      embalagem_confirmada: false,
+    });
+    expect(t.estado.erros).toEqual([
+      { campo: 'produto', valor: 'OUTRO', motivo: 'Não faz parte da OP OP1' },
+      { campo: 'embalagem', valor: 'BOMB20', motivo: 'Não é a embalagem da OP OP1' },
+    ]);
+    await t.ler('produto', 'ACIDO');
+    expect(t.estado.erros.map((e) => e.campo)).toEqual(['embalagem']);
+  });
+
+  it('campo selecionado: a leitura vai para ele, e não reconhecida fica vermelha nele', async () => {
+    const t = montar();
+    await t.motor.selecionar('op');
+    expect(t.estado.mensagem?.texto).toBe('Identifique o operador primeiro');
+    await t.ler('desconhecido', 'XYZ');
+    expect(t.estado.erros).toEqual([
+      { campo: 'operador', valor: 'XYZ', motivo: 'Código XYZ não reconhecido' },
+    ]);
+    await t.ler('desconhecido', 'C100');
+    await t.motor.selecionar('embalagem');
+    expect(t.estado.selecionado).toBe('embalagem');
+    await t.ler('desconhecido', 'ACIDO'); // é um produto, mas o campo é a embalagem
+    expect(t.estado).toMatchObject({ selecionado: null, produto: null });
+    expect(t.estado.erros).toEqual([
+      { campo: 'embalagem', valor: 'ACIDO', motivo: 'O código ACIDO não é de uma embalagem' },
+    ]);
+    await t.motor.selecionar('embalagem');
+    await t.ler('desconhecido', 'BOMB5');
+    expect(t.estado).toMatchObject({ embalagem: { codigo: 'BOMB5' }, erros: [] });
+  });
+
+  it('entrada.*: o modo que o administrador não permite é recusado', async () => {
+    const t = montar({
+      'entrada.op': ['lista'],
+      'entrada.produto': ['leitor'],
+      'entrada.embalagem': ['leitor', 'lista'],
+    });
+    await t.ler('operador', 'C100');
+    expect(t.estado.entradas).toEqual({
+      operador: ['leitor', 'pin'],
+      op: ['lista'],
+      produto: ['leitor'],
+      embalagem: ['leitor', 'lista'],
+    });
+    await t.ler('op', 'OP1'); // pelo leitor
+    expect(t.estado.op).toBeNull();
+    expect(t.estado.mensagem?.texto).toBe('OP pelo leitor bloqueado(a) pelo administrador');
+    await t.motor.ler({ tipo: 'op', valor: 'OP1', origem: 'digitado' });
+    expect(t.estado.op).toBeNull();
+    await t.motor.ler({ tipo: 'op', valor: 'OP-999', origem: 'lista' });
+    expect(t.estado).toMatchObject({ op: null, op_pendente: null });
+    await t.motor.ler({ tipo: 'op', valor: 'OP1', origem: 'lista' });
+    expect(t.estado.op?.codigo).toBe('OP1');
+    await t.motor.ler({ tipo: 'produto', valor: 'ACIDO', origem: 'lista' });
+    expect(t.estado.produto_confirmado).toBe(false);
+    await t.ler('produto', 'ACIDO');
+    expect(t.estado.produto_confirmado).toBe(true);
+  });
+
+  it('embalagem sem a OP da integração: só as vinculadas à estação, se houver', async () => {
+    const t = montar();
+    t.cadastro.embalagens = [BOMBONA];
+    await t.ler('operador', 'C100');
+    await t.ler('embalagem', 'BOMB20');
+    expect(t.estado.mensagem?.texto).toBe('Item bomb20 não é usada nesta estação');
+    await t.ler('embalagem', 'BOMB5');
+    expect(t.estado.embalagem_confirmada).toBe(true);
   });
 
   it('OP concluída, suspensa ou com o produto fora desta estação é recusada', async () => {
@@ -459,7 +565,7 @@ describe('identificação do operador', () => {
     t.avancar(8 * 3.6e6 + 1);
     await t.ler('op', 'OP1');
     expect(t.estado).toMatchObject({ fase: 'sem_operador', op: null });
-    expect(t.estado.mensagem?.texto).toBe('Turno encerrado: leia o crachá');
+    expect(t.estado.mensagem?.texto).toBe('Turno encerrado: identifique o operador');
   });
 
   it('trocar operador limpa tudo e derruba o Comando', async () => {
@@ -472,6 +578,34 @@ describe('identificação do operador', () => {
 });
 
 // ---------------------------------------------------------------- OP manual
+
+describe('PIN e senha', () => {
+  it('identifica o operador; errado fica vermelho e trava depois de 5 tentativas', async () => {
+    const t = montar();
+    await t.motor.identificar('1001', 'errada');
+    expect(t.estado.operador).toBeNull();
+    expect(t.estado.erros).toEqual([
+      { campo: 'operador', valor: 'PIN 1001', motivo: 'PIN ou senha inválidos' },
+    ]);
+    expect(t.producoes.eventos.at(-1)).toEqual({ tipo: 'pin_recusado', dados: { pin: '1001' } });
+    await t.motor.identificar('1001', '1234');
+    expect(t.estado).toMatchObject({ operador: { codigo: 'C100' }, erros: [] });
+
+    for (let i = 0; i < 5; i++) await t.motor.identificar('9999', 'x');
+    await t.motor.identificar('1001', '1234');
+    expect(t.estado.mensagem?.texto).toBe('Muitas tentativas erradas: tente de novo em 60 s');
+    t.avancar(60_001);
+    await t.motor.identificar('1001', '1234');
+    expect(t.estado.mensagem?.texto).toBe('Operador Ana');
+  });
+
+  it('bloqueado pelo administrador', async () => {
+    const t = montar({ 'entrada.operador': ['leitor'] });
+    await t.motor.identificar('1001', '1234');
+    expect(t.estado.operador).toBeNull();
+    expect(t.estado.mensagem?.texto).toBe('Identificação por PIN bloqueada pelo administrador');
+  });
+});
 
 describe('OP fora da integração', () => {
   it('confirmada como manual: escolhe o produto da estação, lê a embalagem e registra', async () => {

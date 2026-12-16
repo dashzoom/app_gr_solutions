@@ -1,5 +1,12 @@
 import { silencioso, type Registro } from '@envase/conector';
-import { da300Zerado, type Da300Valores, type Mensagem, type Sistema } from '@envase/shared';
+import {
+  conferirSenha,
+  da300Zerado,
+  type CampoLeitura,
+  type Da300Valores,
+  type Mensagem,
+  type Sistema,
+} from '@envase/shared';
 import { PARAMETROS_PADRAO, type Parametros } from './parametros.js';
 import type {
   Cadastro,
@@ -13,8 +20,9 @@ import type {
   Valvula,
 } from './portas.js';
 
-type Leitura = Pick<Mensagem<'leitorLeitura'>, 'valor' | 'tipo'>;
-type TipoLeitura = 'operador' | 'op' | 'produto' | 'embalagem';
+type Leitura = Pick<Mensagem<'leitorLeitura'>, 'valor' | 'tipo' | 'origem'>;
+type Origem = NonNullable<Leitura['origem']>;
+type Erro = { valor: string; motivo: string };
 type EstadoBalanca = Mensagem<'balancaEstado'>['valores'];
 type Envase = Pick<
   Mensagem<'balancaEnvase'>,
@@ -58,6 +66,10 @@ interface Contexto {
   opcoesProduto: ProdutoNaValvula[];
   opPendente: string | null;
   envasesNaOp: number;
+  /** Campo que o operador tocou: a próxima leitura vai para ele. */
+  selecionado: CampoLeitura | null;
+  /** Última leitura recusada de cada campo. */
+  erros: Partial<Record<CampoLeitura, Erro>>;
 }
 
 const contextoVazio = (): Contexto => ({
@@ -74,6 +86,8 @@ const contextoVazio = (): Contexto => ({
   opcoesProduto: [],
   opPendente: null,
   envasesNaOp: 0,
+  selecionado: null,
+  erros: {},
 });
 
 /** Só o que é da OP sai; o operador fica (identificação por turno). */
@@ -90,6 +104,27 @@ type Etapa =
 
 const igual = (a: number, b: number) => Math.abs(a - b) < 0.0005;
 
+const NOME: Record<CampoLeitura, string> = {
+  operador: 'Crachá',
+  op: 'OP',
+  produto: 'Produto',
+  embalagem: 'Embalagem',
+};
+const MODO: Record<Origem | 'pin', string> = {
+  leitor: 'pelo leitor',
+  digitado: 'digitado(a)',
+  lista: 'pela lista',
+  pin: 'por PIN',
+};
+/** Tentativas de PIN erradas seguidas até travar a identificação por PIN. */
+const PIN_TENTATIVAS = 5;
+const PIN_ESPERA_MS = 60_000;
+
+const semChave = <T extends object>(o: T, k: keyof T): T => {
+  const { [k]: _, ...resto } = o;
+  return resto as T;
+};
+
 /**
  * Ciclo de envase da estação (seção "Fluxos de dados" do doc):
  * crachá → OP (com reserva na unidade; produto e embalagem vêm da estrutura) → confirmação
@@ -99,6 +134,10 @@ const igual = (a: number, b: number) => Math.abs(a - b) < 0.0005;
  *
  * OP fora da integração: o operador aceita como OP manual, escolhe um produto das válvulas
  * da estação e lê a embalagem.
+ *
+ * Depois do operador, OP, produto e embalagem podem vir em qualquer ordem: o operador toca
+ * no campo que vai ler (selecionar) e cada leitura é validada com o que já foi lido. Cada
+ * campo aceita só os modos de entrada que o administrador permite (parâmetros entrada.*).
  *
  * As validações ligam os bits da Central[n] conforme acontecem; o Comando só vai a 1 com o
  * DA-300 mostrando o setpoint pedido e cai a 0 com qualquer bloqueio ou leitura que mude o
@@ -121,6 +160,8 @@ export class MotorEnvase {
   private ultimoEstado = '';
   private ultimoComando = '';
   private ultimoComandoEm = 0;
+  private pinFalhas = 0;
+  private pinTravadoAte = 0;
 
   constructor(
     private readonly cadastro: Cadastro,
@@ -167,6 +208,21 @@ export class MotorEnvase {
       this.voltarLeitura();
       this.avisar('info', 'Operador saiu');
     });
+  }
+
+  /** O operador tocou num campo: a próxima leitura do leitor vai para ele. */
+  selecionar(campo: CampoLeitura | null): Promise<void> {
+    return this.executar(async () => {
+      if (campo && campo !== 'operador' && !this.ctx.operador) {
+        return this.avisar('aviso', 'Identifique o operador primeiro');
+      }
+      this.ctx.selecionado = campo;
+    });
+  }
+
+  /** Identificação pela tela: PIN (usuario.login) e senha. */
+  identificar(pin: string, senha: string): Promise<void> {
+    return this.executar(() => this.aoIdentificar(pin, senha));
   }
 
   confirmarOpManual(): Promise<void> {
@@ -253,27 +309,52 @@ export class MotorEnvase {
       ultimo_envase: this.ultimoEnvase,
       preparo_falhou: this.preparoFalhou,
       bloqueios: [...this.bloqueios.values()],
+      selecionado: c.selecionado,
+      erros: (Object.entries(c.erros) as [CampoLeitura, Erro][]).map(([campo, e]) => ({
+        campo,
+        ...e,
+      })),
+      entradas: {
+        operador: this.params['entrada.operador'],
+        op: this.params['entrada.op'],
+        produto: this.params['entrada.produto'],
+        embalagem: this.params['entrada.embalagem'],
+      },
       mensagem: this.mensagem,
     };
   }
 
   // ------------------------------------------------------------ leituras
 
-  private async aoLer({ valor, tipo: informado }: Leitura): Promise<void> {
+  private async aoLer({ valor, tipo: informado, origem = 'leitor' }: Leitura): Promise<void> {
     // Uma leitura nova descarta a OP manual que esperava confirmação.
     this.ctx.opPendente = null;
-    const tipo = await this.classificar(valor, informado);
-    if (tipo === 'desconhecido') return this.avisar('erro', `Código ${valor} não reconhecido`);
-    if (tipo === 'operador') return this.lerOperador(valor);
-    if (!this.ctx.operador) return this.avisar('aviso', 'Leia o crachá do operador primeiro');
-    if (tipo === 'op') return this.lerOp(valor);
-    if (!this.ctx.op) return this.avisar('aviso', 'Leia a OP primeiro');
-    if (tipo === 'produto') return this.lerProduto(valor);
+    await this.carregarParametros();
+    const selecionado = this.ctx.selecionado;
+    this.ctx.selecionado = null;
+    const campo =
+      informado !== 'desconhecido' ? informado : (selecionado ?? (await this.classificar(valor)));
+    if (!campo) {
+      const esperado = this.esperado();
+      if (esperado) return this.recusar(esperado, valor, `Código ${valor} não reconhecido`);
+      return this.avisar('erro', `Código ${valor} não reconhecido`);
+    }
+    if (!this.params[`entrada.${campo}`].includes(origem)) {
+      return this.recusar(
+        campo,
+        valor,
+        `${NOME[campo]} ${MODO[origem]} bloqueado(a) pelo administrador`,
+      );
+    }
+    if (campo === 'operador') return this.lerOperador(valor);
+    if (!this.ctx.operador) return this.avisar('aviso', 'Identifique o operador primeiro');
+    if (campo === 'op') return this.lerOp(valor, origem);
+    if (campo === 'produto') return this.lerProduto(valor);
     return this.lerEmbalagem(valor);
   }
 
-  /** A próxima leitura que o processo espera. */
-  private esperado(): TipoLeitura | null {
+  /** O primeiro campo que falta, na ordem da tela. */
+  private esperado(): CampoLeitura | null {
     const c = this.ctx;
     if (!c.operador) return 'operador';
     if (!c.op) return 'op';
@@ -283,14 +364,13 @@ export class MotorEnvase {
   }
 
   /**
-   * O leitor nem sempre sabe o que leu (os formatos dos códigos ainda não estão definidos):
-   * procura o código no cadastro e, se servir para mais de um tipo, fica com o esperado.
-   * Código fora do cadastro, com a OP esperada, segue como OP (pode ser uma OP manual).
+   * Sem campo selecionado, o código é procurado no cadastro e, se servir para mais de um
+   * campo, fica com o esperado. Código fora do cadastro com a OP esperada segue como OP
+   * (pode ser uma OP manual).
    */
-  private async classificar(valor: string, tipo: Leitura['tipo']) {
-    if (tipo !== 'desconhecido') return tipo;
+  private async classificar(valor: string): Promise<CampoLeitura | null> {
     const esperado = this.esperado();
-    const candidatos: TipoLeitura[] = [];
+    const candidatos: CampoLeitura[] = [];
     if (await this.cadastro.operador(valor)) candidatos.push('operador');
     if (await this.cadastro.op(valor)) candidatos.push('op');
     const p = await this.cadastro.produto(valor);
@@ -298,28 +378,67 @@ export class MotorEnvase {
     if (p?.tipo === 'embalagem') candidatos.push('embalagem');
     if (esperado && candidatos.includes(esperado)) return esperado;
     if (candidatos[0]) return candidatos[0];
-    return esperado === 'op' ? 'op' : 'desconhecido';
+    return esperado === 'op' ? 'op' : null;
+  }
+
+  /** Leitura recusada: fica marcada no campo (vermelho na tela) e vira a mensagem. */
+  private recusar(campo: CampoLeitura, valor: string, motivo: string): void {
+    this.ctx = { ...this.ctx, erros: { ...this.ctx.erros, [campo]: { valor, motivo } } };
+    this.avisar('erro', motivo);
+  }
+
+  private aceito(campo: CampoLeitura): void {
+    this.ctx = { ...this.ctx, erros: semChave(this.ctx.erros, campo) };
   }
 
   private async lerOperador(codigo: string): Promise<void> {
     const u = await this.cadastro.operador(codigo);
-    if (!u) return this.avisar('erro', `Crachá ${codigo} não cadastrado`);
-    if (!u.ativo) return this.avisar('erro', `${u.nome}: usuário inativo`);
-    if (!u.pode_operar)
-      return this.avisar('erro', `${u.nome}: sem permissão para operar nesta estação`);
+    if (!u) return this.recusar('operador', codigo, `Crachá ${codigo} não cadastrado`);
+    this.aceitarOperador(u, codigo);
+  }
+
+  private async aoIdentificar(pin: string, senha: string): Promise<void> {
+    this.ctx.selecionado = null;
     await this.carregarParametros();
+    if (!this.params['entrada.operador'].includes('pin')) {
+      return this.avisar('erro', 'Identificação por PIN bloqueada pelo administrador');
+    }
+    const agora = this.o.agora();
+    if (agora < this.pinTravadoAte) {
+      const s = Math.ceil((this.pinTravadoAte - agora) / 1000);
+      return this.avisar('erro', `Muitas tentativas erradas: tente de novo em ${s} s`);
+    }
+    const u = await this.cadastro.operadorPorPin(pin);
+    if (!u || !(await conferirSenha(senha, u.senha_hash))) {
+      if (++this.pinFalhas >= PIN_TENTATIVAS) {
+        this.pinFalhas = 0;
+        this.pinTravadoAte = agora + PIN_ESPERA_MS;
+      }
+      await this.producoes.evento('pin_recusado', { pin });
+      return this.recusar('operador', `PIN ${pin}`, 'PIN ou senha inválidos');
+    }
+    this.pinFalhas = 0;
+    const { senha_hash: _, ...op } = u;
+    this.aceitarOperador(op, `PIN ${pin}`);
+  }
+
+  private aceitarOperador(u: Operador, lido: string): void {
+    if (!u.ativo) return this.recusar('operador', lido, `${u.nome}: usuário inativo`);
+    if (!u.pode_operar) {
+      return this.recusar('operador', lido, `${u.nome}: sem permissão para operar nesta estação`);
+    }
     const outro = this.ctx.operador?.id !== u.id;
-    // Identificação a cada OP: um crachá novo começa do zero.
+    // Identificação a cada OP: um operador novo começa do zero.
     if (outro && this.params['operador.identificacao'] === 'por_op') {
       this.ctx = contextoVazio();
       this.voltarLeitura();
     }
     this.ctx = { ...this.ctx, operador: u, operadorDesde: this.o.agora() };
+    this.aceito('operador');
     this.avisar('info', `Operador ${u.nome}`);
   }
 
-  private async lerOp(codigo: string): Promise<void> {
-    await this.carregarParametros();
+  private async lerOp(codigo: string, origem: Origem): Promise<void> {
     const c = this.ctx;
     const porTurno = this.params['operador.identificacao'] === 'por_turno';
     if (
@@ -328,26 +447,27 @@ export class MotorEnvase {
     ) {
       this.ctx = contextoVazio();
       this.voltarLeitura();
-      return this.avisar('aviso', 'Turno encerrado: leia o crachá');
+      return this.avisar('aviso', 'Turno encerrado: identifique o operador');
     }
     if (c.op?.codigo === codigo) return this.avisar('info', `OP ${codigo} já selecionada`);
     if (c.op && !porTurno) {
-      return this.avisar('erro', `Encerre a OP ${c.op.codigo} antes de iniciar outra`);
+      return this.recusar('op', codigo, `Encerre a OP ${c.op.codigo} antes de iniciar outra`);
     }
 
     const op = await this.cadastro.op(codigo);
     if (!op) {
-      if (!this.params['op.permitir_manual'])
-        return this.avisar('erro', `OP ${codigo} não encontrada`);
+      if (origem === 'lista' || !this.params['op.permitir_manual']) {
+        return this.recusar('op', codigo, `OP ${codigo} não encontrada`);
+      }
       this.ctx.opPendente = codigo;
       return this.avisar(
         'aviso',
         `OP ${codigo} não está na integração: confirme na tela para envasar como OP manual`,
       );
     }
-    if (op.data_conclusao) return this.avisar('erro', `OP ${codigo} já concluída`);
+    if (op.data_conclusao) return this.recusar('op', codigo, `OP ${codigo} já concluída`);
     if (!this.o.opStatusLiberados.includes(op.status)) {
-      return this.avisar('erro', `OP ${codigo} com status "${op.status}", não liberada`);
+      return this.recusar('op', codigo, `OP ${codigo} com status "${op.status}", não liberada`);
     }
 
     // A estrutura diz o produto e a embalagem; o produto precisa estar numa válvula daqui.
@@ -355,41 +475,71 @@ export class MotorEnvase {
     const daEstacao = await this.cadastro.produtosDaEstacao();
     const candidatos = daEstacao.filter((pv) => estrutura.some((p) => p.id === pv.produto.id));
     if (!estrutura.some((p) => p.tipo === 'produto')) {
-      return this.avisar('erro', `OP ${codigo} sem produto na estrutura`);
+      return this.recusar('op', codigo, `OP ${codigo} sem produto na estrutura`);
     }
     if (!candidatos.length) {
-      return this.avisar('erro', `Nenhum produto da OP ${codigo} está nas válvulas desta estação`);
+      return this.recusar(
+        'op',
+        codigo,
+        `Nenhum produto da OP ${codigo} está nas válvulas desta estação`,
+      );
     }
 
     let offline = false;
     const r = await this.reservas.pedir(op.id);
     if (r === 'sem_resposta') {
       if ((await this.cadastro.reservaLocal(op.id)) !== 'minha') {
-        return this.avisar(
-          'erro',
+        return this.recusar(
+          'op',
+          codigo,
           'Sem comunicação com a unidade: só OPs já reservadas para esta estação',
         );
       }
       offline = true;
     } else if (!r.concedida) {
-      return this.avisar('erro', `OP ${codigo}: ${r.motivo}`);
+      return this.recusar('op', codigo, `OP ${codigo}: ${r.motivo}`);
     }
 
+    // Trocando de OP, o que era da anterior sai; sem OP, vale o que já foi lido, se for da OP.
+    const base = c.op ? semOp(c) : c;
+    const erros = semChave(base.erros, 'op');
+    const naOp = (p: Produto | null) => !!p && estrutura.some((e) => e.id === p.id);
+    let { produto, valvula, produtoConfirmado, embalagem, embalagemConfirmada } = base;
+    if (produto && !naOp(produto)) {
+      erros.produto = { valor: produto.codigo, motivo: `Não faz parte da OP ${codigo}` };
+      produto = valvula = null;
+      produtoConfirmado = false;
+    }
     const unico = candidatos.length === 1 ? candidatos[0]! : null;
+    if (!produto && unico) {
+      produto = unico.produto;
+      valvula = unico.valvula;
+      produtoConfirmado = !this.params['op.confirmar_produto'];
+    }
+    if (embalagem && !naOp(embalagem)) {
+      erros.embalagem = { valor: embalagem.codigo, motivo: `Não é a embalagem da OP ${codigo}` };
+      embalagem = null;
+      embalagemConfirmada = false;
+    }
     const embalagens = estrutura.filter((p) => p.tipo === 'embalagem');
-    const embalagem = embalagens.length === 1 ? embalagens[0]! : null;
-    const erroEmbalagem = embalagem && this.semPeso(embalagem);
+    const daOp = embalagens.length === 1 ? embalagens[0]! : null;
+    const erroEmbalagem = !embalagem && daOp ? this.semPeso(daOp) : null;
+    if (!embalagem && daOp && !erroEmbalagem) {
+      embalagem = daOp;
+      embalagemConfirmada = !this.params['op.confirmar_embalagem'];
+    }
     this.ctx = {
-      ...semOp(this.ctx),
+      ...base,
       op: { id: op.id, codigo: op.codigo, descricao: op.descricao, manual: false },
       reservaOffline: offline,
       estrutura,
-      produto: unico?.produto ?? null,
-      valvula: unico?.valvula ?? null,
-      produtoConfirmado: !!unico && !this.params['op.confirmar_produto'],
-      opcoesProduto: unico ? [] : candidatos,
-      embalagem: erroEmbalagem ? null : embalagem,
-      embalagemConfirmada: !!embalagem && !erroEmbalagem && !this.params['op.confirmar_embalagem'],
+      produto,
+      valvula,
+      produtoConfirmado,
+      opcoesProduto: produto ? [] : candidatos,
+      embalagem,
+      embalagemConfirmada,
+      erros,
     };
     this.voltarLeitura();
     if (erroEmbalagem) return this.avisar('erro', erroEmbalagem);
@@ -407,43 +557,73 @@ export class MotorEnvase {
       this.ctx.opPendente = null;
       return this.avisar('erro', 'Nenhum produto nas válvulas desta estação');
     }
+    // Produto e embalagem lidos antes da OP continuam valendo (já foram validados na estação).
+    const base = this.ctx.op ? semOp(this.ctx) : this.ctx;
     this.ctx = {
-      ...semOp(this.ctx),
+      ...base,
       op: { id: null, codigo, descricao: 'OP manual (fora da integração)', manual: true },
-      opcoesProduto: daEstacao,
+      opPendente: null,
+      opcoesProduto: base.produto ? [] : daEstacao,
+      erros: semChave(base.erros, 'op'),
     };
     this.voltarLeitura();
-    this.avisar('aviso', `OP ${codigo} manual: escolha o produto`);
+    this.avisar(
+      'aviso',
+      base.produto ? `OP ${codigo} manual` : `OP ${codigo} manual: escolha o produto`,
+    );
   }
 
   private async lerProduto(codigo: string): Promise<void> {
     const c = this.ctx;
     const p = await this.cadastro.produto(codigo);
-    if (!p || !p.ativo) return this.avisar('erro', `Produto ${codigo} não encontrado`);
-    if (p.tipo !== 'produto') return this.avisar('erro', `O código ${codigo} não é de um produto`);
+    if (!p || !p.ativo) return this.recusar('produto', codigo, `Produto ${codigo} não encontrado`);
+    if (p.tipo !== 'produto') {
+      return this.recusar('produto', codigo, `O código ${codigo} não é de um produto`);
+    }
     if (c.estrutura && !c.estrutura.some((e) => e.id === p.id)) {
-      return this.avisar('erro', `${p.descricao} não faz parte da OP ${c.op!.codigo}`);
+      return this.recusar('produto', codigo, `${p.descricao} não faz parte da OP ${c.op!.codigo}`);
     }
     const v = await this.cadastro.valvulaComProduto(p.id);
-    if (!v) return this.avisar('erro', `${p.descricao} não está em nenhuma válvula desta estação`);
+    if (!v) {
+      return this.recusar('produto', codigo, `${p.descricao} não está em nenhuma válvula daqui`);
+    }
+    const mudou = c.produto?.id !== p.id || !c.produtoConfirmado;
     this.ctx = { ...c, produto: p, valvula: v, produtoConfirmado: true, opcoesProduto: [] };
-    this.voltarLeitura();
+    this.aceito('produto');
+    if (mudou) this.voltarLeitura();
     this.avisar('info', `${p.descricao} na válvula ${v.nome}`);
   }
 
   private async lerEmbalagem(codigo: string): Promise<void> {
     const c = this.ctx;
     const p = await this.cadastro.produto(codigo);
-    if (!p || !p.ativo) return this.avisar('erro', `Embalagem ${codigo} não encontrada`);
-    if (p.tipo !== 'embalagem')
-      return this.avisar('erro', `O código ${codigo} não é de uma embalagem`);
-    if (c.estrutura && !c.estrutura.some((e) => e.id === p.id)) {
-      return this.avisar('erro', `${p.descricao} não é a embalagem da OP ${c.op!.codigo}`);
+    if (!p || !p.ativo) {
+      return this.recusar('embalagem', codigo, `Embalagem ${codigo} não encontrada`);
+    }
+    if (p.tipo !== 'embalagem') {
+      return this.recusar('embalagem', codigo, `O código ${codigo} não é de uma embalagem`);
+    }
+    if (c.estrutura) {
+      if (!c.estrutura.some((e) => e.id === p.id)) {
+        return this.recusar(
+          'embalagem',
+          codigo,
+          `${p.descricao} não é a embalagem da OP ${c.op!.codigo}`,
+        );
+      }
+    } else {
+      // Sem a OP da integração: se a estação tem embalagens vinculadas, só elas.
+      const daEstacao = await this.cadastro.embalagensDaEstacao();
+      if (daEstacao.length && !daEstacao.some((e) => e.id === p.id)) {
+        return this.recusar('embalagem', codigo, `${p.descricao} não é usada nesta estação`);
+      }
     }
     const erro = this.semPeso(p);
-    if (erro) return this.avisar('erro', erro);
+    if (erro) return this.recusar('embalagem', codigo, erro);
+    const mudou = c.embalagem?.id !== p.id || !c.embalagemConfirmada;
     this.ctx = { ...c, embalagem: p, embalagemConfirmada: true };
-    this.voltarLeitura();
+    this.aceito('embalagem');
+    if (mudou) this.voltarLeitura();
     this.avisar('info', `Embalagem ${p.descricao}`);
   }
 

@@ -45,7 +45,8 @@ if [ "$BANCADA" = "--bancada" ]; then
     if [ "$(psql "$DATABASE_URL" -Atqc 'select count(*) from unidade')" = 0 ]; then
       psql "$DATABASE_URL" -q -v ON_ERROR_STOP=1 -f deploy/bancada/semente-unidade.sql
       echo "carga de teste aplicada"
-    fi )
+    fi
+    psql "$DATABASE_URL" -q -v ON_ERROR_STOP=1 -f deploy/bancada/semente-incremental.sql )
   cp deploy/bancada/*.service /etc/systemd/system/
   SERVICOS="envase-bancada-core-unidade envase-bancada-sync-unidade envase-bancada-clp-simulador $SERVICOS envase-conn-clp"
   grep -q '^CLP_HOST=127.0.0.1' /etc/envase/estacao.env ||

@@ -25,7 +25,6 @@ export interface Entrada {
   estado: EstadoCore | null;
   status: Partial<Record<Conector, Status>>;
   hoje: Hoje | null;
-  digitacao: readonly string[];
 }
 
 export interface Equipamento {
@@ -39,15 +38,24 @@ export interface Leitura {
   tipo: TipoLeitura;
   titulo: string;
   icone: string;
-  /** ok: lido e valendo; confirmar: veio da OP e falta ler; escolher: o operador escolhe na lista. */
-  situacao: 'ok' | 'confirmar' | 'escolher' | 'aguardando' | 'vazio';
+  /**
+   * ok: lido e valendo (fundo verde); erro: lido e recusado (fundo vermelho); confirmar: veio
+   * da OP e falta confirmar; escolher: o operador escolhe na lista; aguardando: o próximo.
+   */
+  situacao: 'ok' | 'erro' | 'confirmar' | 'escolher' | 'aguardando' | 'vazio';
   codigo: string | null;
   descricao: string | null;
   extra: string | null;
-  /** É a próxima leitura esperada. */
+  /** Leitura recusada: o código lido e o motivo. */
+  erro: { valor: string; motivo: string } | null;
+  /** É a próxima leitura esperada (sem campo selecionado). */
   proxima: boolean;
-  /** Toque abre o teclado (digitar) ou a lista (escolher). */
-  toque: 'digitar' | 'escolher' | null;
+  /** O operador tocou neste campo: a próxima leitura do leitor vai para ele. */
+  selecionado: boolean;
+  /** Pode tocar (selecionar e abrir lista, teclado ou PIN). */
+  toque: boolean;
+  /** Modos de entrada permitidos pelo administrador. */
+  modos: { leitor: boolean; digitado: boolean; lista: boolean; pin: boolean };
 }
 
 export type Acao =
@@ -61,7 +69,8 @@ export interface Painel {
   equipamentos: Equipamento[];
   fase: { texto: string; nivel: Nivel; icone: string };
   leituras: Leitura[];
-  opcoesProduto: { codigo: string; descricao: string; valvula: string }[];
+  /** Modos de entrada de cada campo (null sem estado do core). */
+  entradas: EstadoCore['entradas'] | null;
   /** OP fora da integração esperando o operador decidir. */
   opPendente: string | null;
   peso: { balanca: string | null; setpoint: string | null; frasco: string | null };
@@ -126,22 +135,26 @@ export function montarPainel(e: Entrada): Painel {
     embalagem: !!item.embalagem && !!est?.embalagem_confirmada,
   };
   const opcoes = est?.opcoes_produto ?? [];
+  const selecionado = est?.selecionado ?? null;
+  const erros = new Map((est?.erros ?? []).map((x) => [x.campo, x]));
   const proxima = est?.op_pendente ? undefined : LEITURAS.find((l) => !confirmado[l.tipo]);
 
   const leituras: Leitura[] = LEITURAS.map((l) => {
     const v = item[l.tipo];
+    const erro = erros.get(l.tipo);
     const escolher = l.tipo === 'produto' && opcoes.length > 0 && !confirmado.produto;
     const situacao: Leitura['situacao'] = confirmado[l.tipo]
       ? 'ok'
-      : escolher
-        ? 'escolher'
-        : v
-          ? 'confirmar'
-          : proxima?.tipo === l.tipo
-            ? 'aguardando'
-            : 'vazio';
-    // O core só aceita leitura com o operador já identificado (menos o próprio crachá).
-    const liberada = coreOnline && (l.tipo === 'operador' || !!item.operador);
+      : erro
+        ? 'erro'
+        : escolher
+          ? 'escolher'
+          : v
+            ? 'confirmar'
+            : (selecionado ?? proxima?.tipo) === l.tipo
+              ? 'aguardando'
+              : 'vazio';
+    const m = est?.entradas[l.tipo] ?? [];
     return {
       tipo: l.tipo,
       titulo: l.titulo,
@@ -157,19 +170,23 @@ export function montarPainel(e: Entrada): Painel {
             : l.tipo === 'op' && est?.reserva_offline
               ? 'Reserva local (unidade sem resposta)'
               : null,
-      proxima: proxima?.tipo === l.tipo,
-      toque: !liberada
-        ? null
-        : escolher
-          ? 'escolher'
-          : e.digitacao.includes(l.tipo) && (l.tipo !== 'produto' || !!item.op)
-            ? 'digitar'
-            : null,
+      erro: erro ? { valor: erro.valor, motivo: erro.motivo } : null,
+      proxima: !selecionado && proxima?.tipo === l.tipo,
+      selecionado: selecionado === l.tipo,
+      // O core só aceita os outros campos com o operador já identificado.
+      toque: coreOnline && (l.tipo === 'operador' || !!item.operador),
+      modos: {
+        leitor: m.includes('leitor'),
+        digitado: m.includes('digitado'),
+        lista: m.includes('lista'),
+        pin: m.includes('pin'),
+      },
     };
   });
 
   const bloqueios = est?.bloqueios ?? [];
-  const fase = montarFase(est, proxima, confirmado);
+  const alvo = LEITURAS.find((l) => l.tipo === selecionado) ?? proxima;
+  const fase = montarFase(est, alvo, confirmado);
 
   let principal: Painel['principal'] = null;
   if (est?.preparo_falhou && !bloqueios.length) {
@@ -191,7 +208,7 @@ export function montarPainel(e: Entrada): Painel {
     equipamentos: EQUIPAMENTOS.map((q) => equipamento(q.chave, q.nome, e.status[q.chave])),
     fase,
     leituras,
-    opcoesProduto: coreOnline ? opcoes : [],
+    entradas: coreOnline ? (est?.entradas ?? null) : null,
     opPendente: est?.op_pendente ?? null,
     peso: {
       balanca: formatarKg(est?.peso_balanca),
@@ -235,7 +252,7 @@ function montarFase(
     if (est.bloqueios.length) return { texto: 'Bloqueado', nivel: 'erro', icone: 'block' };
     return { texto: 'O DA-300 não confirmou o setpoint', nivel: 'erro', icone: 'error' };
   }
-  if (proxima?.tipo === 'produto' && est.opcoes_produto.length) {
+  if (proxima?.tipo === 'produto' && est.opcoes_produto.length && !confirmado.produto) {
     return { texto: 'Escolha o produto', nivel: 'info', icone: 'touch_app' };
   }
   if (
@@ -247,10 +264,13 @@ function montarFase(
     const pre = proxima.tipo === 'produto' ? est.produto : est.embalagem;
     if (pre)
       return {
-        texto: `Confirme ${proxima.dica}: leia o código`,
+        texto: `Confirme ${proxima.dica}`,
         nivel: 'info',
         icone: 'barcode_reader',
       };
   }
-  return { texto: `Leia ${proxima?.dica ?? 'o crachá'}`, nivel: 'info', icone: 'barcode_reader' };
+  if (!proxima || proxima.tipo === 'operador') {
+    return { texto: 'Identifique o operador', nivel: 'info', icone: 'badge' };
+  }
+  return { texto: `Informe ${proxima.dica}`, nivel: 'info', icone: 'barcode_reader' };
 }

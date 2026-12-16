@@ -29,6 +29,14 @@ const estadoCore = {
   ultimo_envase: null,
   preparo_falhou: false,
   bloqueios: [],
+  selecionado: null,
+  erros: [],
+  entradas: {
+    operador: ['leitor', 'pin'],
+    op: ['leitor', 'digitado', 'lista'],
+    produto: ['leitor', 'lista'],
+    embalagem: ['leitor'],
+  },
   mensagem: { nivel: 'info', texto: 'Operador Ana' },
 };
 
@@ -38,21 +46,28 @@ describe('servidor da tela', () => {
   let servidor: Server;
   let url: string;
   let consultasHoje: number;
+  let pedidosOpcoes: unknown[];
 
   beforeEach(async () => {
     mqtt = new BarramentoMemoria();
     consultasHoje = 0;
+    pedidosOpcoes = [];
     const dados: DadosEstacao = {
       info: async () => ({ estacaoId: 'e1', codigo: 'acido', nome: 'Ácido', unidade: 'Unidade 1' }),
       hoje: async () => {
         consultasHoje++;
         return { envases: 3, kg: 15 };
       },
+      opcoes: async (_id, campo, op) => {
+        pedidosOpcoes.push([campo, op]);
+        return campo === 'produto'
+          ? [{ codigo: 'P-ACIDO', descricao: 'Ácido', detalhe: 'Válvula 101-Y-003' }]
+          : [{ codigo: 'OP1', descricao: 'Ácido 5 L', detalhe: '' }];
+      },
     };
     tela = new TelaEstacao(mqtt, dados, {
       estacao,
       versao: 'v1',
-      digitacao: ['op', 'produto'],
       log: silencioso,
     });
     await tela.iniciar();
@@ -60,7 +75,6 @@ describe('servidor da tela', () => {
       estacao,
       tela,
       mqtt,
-      digitacao: ['op', 'produto'],
       log: silencioso,
     });
     servidor = app.listen(0, '127.0.0.1');
@@ -86,6 +100,7 @@ describe('servidor da tela', () => {
     expect(r.status).toBe(200);
     expect(html).toContain('"nome":"Ácido"');
     expect(html).toMatch(/\/css\/envase\.css\?v=[0-9a-f]{10}/);
+    expect(html).toMatch(/\/js\/estacao\.js\?v=[0-9a-f]{10}/);
     expect((await fetch(url + '/js/estacao.js')).status).toBe(200);
   });
 
@@ -102,7 +117,7 @@ describe('servidor da tela', () => {
     });
     const p = tela.painel();
     expect(p.coreOnline).toBe(true);
-    expect(p.fase.texto).toBe('Leia a OP');
+    expect(p.fase.texto).toBe('Informe a OP');
     expect(p.equipamentos.find((e) => e.chave === 'clp')?.nivel).toBe('erro');
     expect(p.hoje).toEqual({ envases: '3 envases', kg: '15,0 kg' });
   });
@@ -154,7 +169,7 @@ describe('servidor da tela', () => {
       msg_id: crypto.randomUUID(),
       estado: estadoCore,
     });
-    expect((await esperar((p) => p.coreOnline)).fase.texto).toBe('Leia a OP');
+    expect((await esperar((p) => p.coreOnline)).fase.texto).toBe('Informe a OP');
     ctl.abort();
   });
 
@@ -167,39 +182,58 @@ describe('servidor da tela', () => {
     expect(p?.qos).toBe(1);
   });
 
-  it('leitura digitada vai ao core como leitura da tela, só nos tipos permitidos', async () => {
-    expect((await postar('/api/leitura', { tipo: 'op', valor: '  OP1 ' })).status).toBe(202);
-    expect((await postar('/api/leitura', { tipo: 'operador', valor: 'C100' })).status).toBe(403);
-    expect((await postar('/api/leitura', { tipo: 'embalagem', valor: 'E-5L' })).status).toBe(403);
-    expect((await postar('/api/leitura', { tipo: 'op', valor: '' })).status).toBe(400);
-    const pubs = mqtt.em('/leitor/leitura');
-    expect(pubs).toHaveLength(1);
-    expect(mensagens.leitorLeitura.parse(pubs[0]?.payload)).toMatchObject({
-      valor: 'OP1',
-      tipo: 'op',
-      origem: 'tela',
-    });
-  });
-
-  it('escolha do produto: só um produto que está na lista agora', async () => {
-    expect((await postar('/api/escolher', { codigo: 'P-ACIDO' })).status).toBe(409);
+  const comCore = (extra: Record<string, unknown> = {}) =>
     mqtt.entregar(topicos.coreEstado(estacao), {
       ts: 1,
       msg_id: crypto.randomUUID(),
-      estado: {
-        ...estadoCore,
-        op: { codigo: 'X-1', descricao: 'OP manual' },
-        op_manual: true,
-        opcoes_produto: [{ codigo: 'P-ACIDO', descricao: 'Ácido', valvula: '101-Y-003' }],
-      },
+      estado: { ...estadoCore, ...extra },
     });
-    expect((await postar('/api/escolher', { codigo: 'P-ACIDO' })).status).toBe(202);
-    const [p] = mqtt.em('/leitor/leitura');
-    expect(mensagens.leitorLeitura.parse(p?.payload)).toMatchObject({
-      valor: 'P-ACIDO',
-      tipo: 'produto',
-      origem: 'tela',
+  const leituras = () =>
+    mqtt.em('/leitor/leitura').map((p) => mensagens.leitorLeitura.parse(p.payload));
+
+  it('digitado vai ao core como leitura digitada, só nos campos que o core permite', async () => {
+    expect((await postar('/api/leitura', { campo: 'op', valor: 'OP1' })).status).toBe(403);
+    comCore();
+    expect((await postar('/api/leitura', { campo: 'op', valor: '  OP1 ' })).status).toBe(202);
+    expect((await postar('/api/leitura', { campo: 'produto', valor: 'P-1' })).status).toBe(403);
+    expect((await postar('/api/leitura', { campo: 'operador', valor: 'C100' })).status).toBe(400);
+    expect((await postar('/api/leitura', { campo: 'op', valor: '' })).status).toBe(400);
+    expect(leituras().map((l) => [l.valor, l.tipo, l.origem])).toEqual([['OP1', 'op', 'digitado']]);
+  });
+
+  it('lista: as opções do campo, e só se escolhe o que está nela', async () => {
+    comCore({ op: { codigo: 'X-1', descricao: 'OP manual' }, op_manual: true });
+    const r = await fetch(`${url}/api/opcoes/produto`);
+    expect(await r.json()).toEqual({
+      opcoes: [{ codigo: 'P-ACIDO', descricao: 'Ácido', detalhe: 'Válvula 101-Y-003' }],
     });
+    expect(pedidosOpcoes).toEqual([['produto', { codigo: 'X-1', manual: true }]]);
+    expect((await fetch(`${url}/api/opcoes/embalagem`)).status).toBe(403);
+    expect((await fetch(`${url}/api/opcoes/operador`)).status).toBe(404);
+    expect((await postar('/api/escolher', { campo: 'produto', valor: 'P-X' })).status).toBe(409);
+    expect((await postar('/api/escolher', { campo: 'produto', valor: 'P-ACIDO' })).status).toBe(
+      202,
+    );
+    expect(leituras().map((l) => [l.valor, l.tipo, l.origem])).toEqual([
+      ['P-ACIDO', 'produto', 'lista'],
+    ]);
+  });
+
+  it('selecionar e identificar por PIN viram comandos ao core', async () => {
+    comCore();
+    expect((await postar('/api/selecionar', { campo: 'embalagem' })).status).toBe(202);
+    expect((await postar('/api/selecionar', { campo: null })).status).toBe(202);
+    expect((await postar('/api/selecionar', { campo: 'x' })).status).toBe(400);
+    expect((await postar('/api/identificar', { pin: '1001', senha: '1234' })).status).toBe(202);
+    expect((await postar('/api/identificar', { pin: '1001' })).status).toBe(400);
+    const cmds = mqtt.em('/core/cmd').map((p) => mensagens.coreCmd.parse(p.payload));
+    expect(cmds.map(({ acao, campo, pin, senha }) => ({ acao, campo, pin, senha }))).toEqual([
+      { acao: 'selecionar', campo: 'embalagem', pin: undefined, senha: undefined },
+      { acao: 'selecionar', campo: undefined, pin: undefined, senha: undefined },
+      { acao: 'identificar', campo: undefined, pin: '1001', senha: '1234' },
+    ]);
+    comCore({ entradas: { ...estadoCore.entradas, operador: ['leitor'] } });
+    expect((await postar('/api/identificar', { pin: '1001', senha: '1234' })).status).toBe(403);
   });
 
   it('broker fora: 503', async () => {
@@ -218,11 +252,11 @@ describe('tela numa IHM nova', () => {
       info: async () =>
         chegou ? { estacaoId: 'e1', codigo: 'acido', nome: 'Ácido', unidade: 'U1' } : null,
       hoje: async () => ({ envases: 0, kg: 0 }),
+      opcoes: async () => [],
     };
     const tela = new TelaEstacao(mqtt, dados, {
       estacao,
       versao: 'v1',
-      digitacao: [],
       log: silencioso,
     });
     await tela.iniciar();

@@ -1,4 +1,5 @@
 import { configurarNo, migrar } from '@envase/migrations';
+import { conferirSenha } from '@envase/shared';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -74,6 +75,15 @@ describe.skipIf(!disponivel)('adaptadores Postgres da estação', () => {
     expect((await cadastro.operador('C300'))!.pode_operar).toBe(false); // supervisor não opera
     expect((await cadastro.operador('C400'))!.pode_operar).toBe(true); // escopo unidade
     expect(await cadastro.operador('C999')).toBeNull();
+    expect(await cadastro.operador('C100')).not.toHaveProperty('senha_hash');
+  });
+
+  it('operador pelo PIN, com o hash da senha', async () => {
+    const ana = await cadastro.operadorPorPin('1001');
+    expect(ana).toMatchObject({ codigo: 'C100', pode_operar: true });
+    expect(await conferirSenha('1234', ana!.senha_hash)).toBe(true);
+    expect(await conferirSenha('4321', ana!.senha_hash)).toBe(false);
+    expect(await cadastro.operadorPorPin('9999')).toBeNull();
   });
 
   it('OP, produto (com peso em número) e estrutura', async () => {
@@ -101,6 +111,7 @@ describe.skipIf(!disponivel)('adaptadores Postgres da estação', () => {
     expect(
       (await cadastro.produtosDaEstacao()).map((pv) => [pv.produto.codigo, pv.valvula.nome]),
     ).toEqual([['P-ACIDO', '101-Y-003']]);
+    expect((await cadastro.embalagensDaEstacao()).map((p) => p.codigo)).toEqual(['E-20L', 'E-5L']);
   });
 
   it('parâmetros: padrão, da unidade e da estação (que vence)', async () => {

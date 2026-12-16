@@ -1,17 +1,18 @@
 // Servidor da tela da estação: a página, o fluxo de painéis (SSE) e as ações, que viram
-// mensagens MQTT para o core (comandos) ou leituras digitadas (como se viessem do leitor).
+// mensagens MQTT para o core (comandos) ou leituras digitadas/escolhidas (como as do leitor).
+// Quem decide se o modo de entrada vale é o core (parâmetros entrada.*); aqui só se
+// recusa cedo o que a tela nem ofereceria.
 import type { Barramento, Registro } from '@envase/conector';
-import { mensagens, topicos, uuidv7, type EstacaoRef } from '@envase/shared';
+import { CAMPOS_LEITURA, mensagens, topicos, uuidv7, type EstacaoRef } from '@envase/shared';
 import express, { type Express } from 'express';
 import { z } from 'zod';
 import { PASTA_PUBLIC, render } from './render.js';
-import type { TelaEstacao } from './tela.js';
+import { CAMPOS_LISTA, type TelaEstacao } from './tela.js';
 
 export interface OpcoesServidor {
   estacao: EstacaoRef;
   tela: TelaEstacao;
   mqtt: Barramento;
-  digitacao: readonly string[];
   log: Registro;
   /** Intervalo do comentário que mantém o SSE vivo. */
   keepaliveMs?: number;
@@ -20,10 +21,15 @@ export interface OpcoesServidor {
 const pedidoCmd = z.object({
   acao: z.enum(['liberar', 'encerrar_op', 'sair', 'op_manual_confirmar', 'op_manual_descartar']),
 });
-const pedidoEscolha = z.object({ codigo: z.string().min(1).max(64) });
+const campoLista = z.enum(CAMPOS_LISTA as [string, ...string[]]);
 const pedidoLeitura = z.object({
-  tipo: z.enum(['operador', 'op', 'produto', 'embalagem']),
+  campo: campoLista,
   valor: z.string().trim().min(1).max(64),
+});
+const pedidoSelecao = z.object({ campo: z.enum(CAMPOS_LEITURA).nullable() });
+const pedidoPin = z.object({
+  pin: z.string().trim().min(1).max(32),
+  senha: z.string().min(1).max(128),
 });
 
 export function criarServidor(o: OpcoesServidor): Express {
@@ -61,46 +67,92 @@ export function criarServidor(o: OpcoesServidor): Express {
     });
   });
 
+  const cmd = (acao: string, extra: Record<string, unknown> = {}) =>
+    mensagens.coreCmd.parse({ ts: Date.now(), msg_id: uuidv7(), acao, ...extra });
+
   app.post('/api/cmd', async (req, res) => {
     const r = pedidoCmd.safeParse(req.body);
     if (!r.success) return void res.status(400).json({ erro: 'ação inválida' });
-    const msg = mensagens.coreCmd.parse({ ts: Date.now(), msg_id: uuidv7(), acao: r.data.acao });
-    await publicar(res, topicos.coreCmd(o.estacao), msg);
+    await publicar(res, topicos.coreCmd(o.estacao), cmd(r.data.acao));
   });
 
+  // O operador tocou num campo: a próxima leitura do leitor vai para ele.
+  app.post('/api/selecionar', async (req, res) => {
+    const r = pedidoSelecao.safeParse(req.body);
+    if (!r.success) return void res.status(400).json({ erro: 'campo inválido' });
+    const extra = r.data.campo ? { campo: r.data.campo } : {};
+    await publicar(res, topicos.coreCmd(o.estacao), cmd('selecionar', extra));
+  });
+
+  // PIN e senha: quem confere é o core (o hash está no banco dele).
+  app.post('/api/identificar', async (req, res) => {
+    const r = pedidoPin.safeParse(req.body);
+    if (!r.success) return void res.status(400).json({ erro: 'informe o PIN e a senha' });
+    if (!modos('operador').includes('pin')) {
+      return void res.status(403).json({ erro: 'identificação por PIN bloqueada' });
+    }
+    await publicar(res, topicos.coreCmd(o.estacao), cmd('identificar', r.data));
+  });
+
+  app.get('/api/opcoes/:campo', async (req, res) => {
+    const c = campoLista.safeParse(req.params.campo);
+    if (!c.success) return void res.status(404).json({ erro: 'campo sem lista' });
+    if (!modos(c.data).includes('lista')) {
+      return void res.status(403).json({ erro: 'lista bloqueada pelo administrador' });
+    }
+    try {
+      res.json({ opcoes: await o.tela.opcoes(c.data as 'op') });
+    } catch (e) {
+      o.log.erro(`opções de ${c.data}: ${(e as Error).message}`);
+      res.status(500).json({ erro: 'falha ao ler o cadastro' });
+    }
+  });
+
+  // Digitado no teclado da tela.
   app.post('/api/leitura', async (req, res) => {
     const r = pedidoLeitura.safeParse(req.body);
     if (!r.success) return void res.status(400).json({ erro: 'leitura inválida' });
-    if (!o.digitacao.includes(r.data.tipo)) {
-      return void res.status(403).json({ erro: `${r.data.tipo}: digitação não permitida` });
+    if (!modos(r.data.campo).includes('digitado')) {
+      return void res.status(403).json({ erro: 'digitação bloqueada pelo administrador' });
     }
-    const msg = mensagens.leitorLeitura.parse({
-      ts: Date.now(),
-      msg_id: uuidv7(),
-      valor: r.data.valor,
-      tipo: r.data.tipo,
-      origem: 'tela',
-    });
-    await publicar(res, topicos.leitorLeitura(o.estacao), msg);
+    await publicarLeitura(res, r.data.campo, r.data.valor, 'digitado');
   });
 
-  // Escolha do produto na lista (OP manual ou mais de um produto da OP nesta estação):
-  // vale mesmo sem digitação, mas só um produto que está na lista agora.
+  // Escolhido na lista: só um código que está na lista agora.
   app.post('/api/escolher', async (req, res) => {
-    const r = pedidoEscolha.safeParse(req.body);
+    const r = pedidoLeitura.safeParse(req.body);
     if (!r.success) return void res.status(400).json({ erro: 'escolha inválida' });
-    if (!o.tela.painel().opcoesProduto.some((p) => p.codigo === r.data.codigo)) {
-      return void res.status(409).json({ erro: `${r.data.codigo} não está entre os produtos` });
+    if (!modos(r.data.campo).includes('lista')) {
+      return void res.status(403).json({ erro: 'lista bloqueada pelo administrador' });
     }
+    const lista = await o.tela.opcoes(r.data.campo as 'op').catch(() => []);
+    if (!lista.some((x) => x.codigo === r.data.valor)) {
+      return void res.status(409).json({ erro: `${r.data.valor} não está na lista` });
+    }
+    await publicarLeitura(res, r.data.campo, r.data.valor, 'lista');
+  });
+
+  /** Modos que o core informa para o campo (sem estado do core, nenhum). */
+  function modos(campo: string): string[] {
+    const e = o.tela.painel().entradas;
+    return e?.[campo as keyof typeof e] ?? [];
+  }
+
+  async function publicarLeitura(
+    res: express.Response,
+    campo: string,
+    valor: string,
+    origem: 'digitado' | 'lista',
+  ): Promise<void> {
     const msg = mensagens.leitorLeitura.parse({
       ts: Date.now(),
       msg_id: uuidv7(),
-      valor: r.data.codigo,
-      tipo: 'produto',
-      origem: 'tela',
+      valor,
+      tipo: campo,
+      origem,
     });
     await publicar(res, topicos.leitorLeitura(o.estacao), msg);
-  });
+  }
 
   async function publicar(res: express.Response, topico: string, msg: unknown): Promise<void> {
     try {

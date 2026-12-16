@@ -48,6 +48,19 @@ const itemValidado = z.object({
   descricao: z.string(),
 });
 
+/** As quatro leituras da estação. */
+export const CAMPOS_LEITURA = ['operador', 'op', 'produto', 'embalagem'] as const;
+export type CampoLeitura = (typeof CAMPOS_LEITURA)[number];
+
+/**
+ * Como cada campo pode ser preenchido (parâmetros entrada.*): leitor, digitado na tela,
+ * escolhido numa lista ou, só no operador, PIN e senha.
+ */
+export const MODOS_ENTRADA = ['leitor', 'digitado', 'lista', 'pin'] as const;
+export type ModoEntrada = (typeof MODOS_ENTRADA)[number];
+
+const modos = z.array(z.enum(MODOS_ENTRADA));
+
 export const estacaoEstadoSchema = z.object({
   fase: z.enum(FASES_ESTACAO),
   /** Parâmetro operador.identificacao: a cada OP ou uma vez no turno. */
@@ -88,6 +101,14 @@ export const estacaoEstadoSchema = z.object({
   preparo_falhou: z.boolean(),
   /** O que impede liberar o envase agora (equipamento parado, alarme...). */
   bloqueios: z.array(z.string()),
+  /** Campo que o operador tocou: a próxima leitura do leitor vai para ele. */
+  selecionado: z.enum(CAMPOS_LEITURA).nullable(),
+  /** Última leitura recusada de cada campo (lida e não identificada, ou fora da OP). */
+  erros: z.array(
+    z.object({ campo: z.enum(CAMPOS_LEITURA), valor: z.string(), motivo: z.string() }),
+  ),
+  /** Modos de entrada que o administrador permite em cada campo. */
+  entradas: z.object({ operador: modos, op: modos, produto: modos, embalagem: modos }),
   /** Última mensagem para o operador. */
   mensagem: z.object({ nivel: z.enum(['info', 'aviso', 'erro']), texto: z.string() }).nullable(),
 });
@@ -110,8 +131,8 @@ export const mensagens = {
     ...envelope,
     valor: z.string().min(1),
     tipo: z.enum(TIPOS_LEITURA),
-    /** De onde veio: o leitor (padrão) ou digitado na tela. */
-    origem: z.enum(['leitor', 'tela']).optional(),
+    /** De onde veio: o leitor (padrão), digitado na tela ou escolhido numa lista. */
+    origem: z.enum(['leitor', 'digitado', 'lista']).optional(),
   }),
 
   balancaEstado: z.object({
@@ -161,7 +182,14 @@ export const mensagens = {
       'sair',
       'op_manual_confirmar',
       'op_manual_descartar',
+      /** O operador tocou num campo (campo) ou desfez a seleção (sem campo). */
+      'selecionar',
+      /** Identificação pela tela: PIN (usuario.login) e senha. */
+      'identificar',
     ]),
+    campo: z.enum(CAMPOS_LEITURA).optional(),
+    pin: z.string().min(1).max(32).optional(),
+    senha: z.string().min(1).max(128).optional(),
   }),
 
   impressoraCmdImprimir: z.object({

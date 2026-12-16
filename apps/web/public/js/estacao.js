@@ -40,6 +40,23 @@
     off: 'text-dz-cinza',
   };
   const ICONE_MENSAGEM = { info: 'info', aviso: 'warning', erro: 'error' };
+  // Fundo do cartão de cada leitura: verde validado, vermelho recusado.
+  const CARTAO = {
+    ok: 'bg-emerald-600/25 ring-2 ring-emerald-400/70',
+    erro: 'bg-red-600/30 ring-2 ring-red-400/80',
+    confirmar: 'bg-dz-slate ring-2 ring-dz-ciano',
+    escolher: 'bg-dz-slate ring-2 ring-dz-ciano',
+    aguardando: 'bg-dz-slate ring-2 ring-dz-ciano',
+    vazio: 'bg-dz-slate',
+  };
+  const STATUS = {
+    ok: '<span class="icone text-3xl text-emerald-300">check_circle</span>',
+    erro: '<span class="icone text-3xl text-red-300">cancel</span>',
+    confirmar: '<span class="icone text-3xl text-dz-ciano animate-pulse">barcode_reader</span>',
+    escolher: '<span class="icone text-3xl text-dz-ciano animate-pulse">touch_app</span>',
+    aguardando: '<span class="icone text-3xl text-dz-ciano animate-pulse">barcode_reader</span>',
+    vazio: '<span class="icone text-3xl text-white/20">radio_button_unchecked</span>',
+  };
 
   let painel = window.PAINEL_INICIAL;
   let versao = painel ? painel.versao : null;
@@ -125,58 +142,64 @@
     // OP fora da integração: pergunta ao operador.
     mostrar('op-manual', !!p.opPendente && p.coreOnline);
     $('op-manual-codigo').textContent = p.opPendente || '';
-    // A lista de produtos fecha sozinha quando deixa de valer.
-    if (!p.opcoesProduto.length) mostrar('escolha', false);
+
+    // O painel de entrada fecha sozinho quando o campo deixa de estar selecionado
+    // (a leitura chegou, pelo leitor, pela lista ou digitada).
+    if (entradaAberta) {
+      const l = p.leituras.find((x) => x.tipo === entradaAberta);
+      if (l && l.selecionado) entradaVista = true;
+      if (!l || !l.toque || (entradaVista && !l.selecionado && !digitando)) fecharEntrada();
+    }
 
     cortina();
   }
 
   function cartao(l) {
-    const anel =
-      l.proxima || l.situacao === 'confirmar' || l.situacao === 'escolher'
-        ? 'ring-2 ring-dz-ciano'
-        : l.situacao === 'ok'
-          ? 'ring-1 ring-emerald-400/30'
-          : '';
-    const status = {
-      ok: '<span class="icone text-3xl text-emerald-400">check_circle</span>',
-      confirmar: '<span class="icone text-3xl text-dz-ciano animate-pulse">barcode_reader</span>',
-      escolher: '<span class="icone text-3xl text-dz-ciano animate-pulse">touch_app</span>',
-      aguardando: '<span class="icone text-3xl text-dz-ciano animate-pulse">barcode_reader</span>',
-      vazio: '<span class="icone text-3xl text-white/20">radio_button_unchecked</span>',
-    }[l.situacao];
     let corpo;
-    if (l.codigo) {
+    if (l.situacao === 'erro') {
+      corpo =
+        `<div class="truncate text-2xl font-extrabold text-red-100">${esc(l.erro.valor)}</div>` +
+        `<div class="line-clamp-2 text-sm font-semibold text-red-200">${esc(l.erro.motivo)}</div>`;
+    } else if (l.codigo) {
       const apagado = l.situacao === 'confirmar' ? 'opacity-60' : '';
       corpo =
         `<div class="truncate text-2xl font-extrabold ${apagado}">${esc(l.codigo)}</div>` +
         `<div class="line-clamp-2 text-sm font-medium text-white/80 ${apagado}">${esc(l.descricao)}</div>` +
         (l.situacao === 'confirmar'
-          ? '<div class="mt-1 text-xs font-semibold text-dz-ciano">Confirme lendo o código</div>'
+          ? '<div class="mt-1 text-xs font-semibold text-dz-ciano">Confirme: leia ou escolha</div>'
           : l.extra
-            ? `<div class="mt-1 truncate text-xs font-semibold text-dz-ciano">${esc(l.extra)}</div>`
-            : '');
+            ? `<div class="mt-1 truncate text-xs font-semibold ${l.situacao === 'ok' ? 'text-emerald-200' : 'text-dz-ciano'}">${esc(l.extra)}</div>`
+            : '') +
+        (l.situacao === 'ok' && l.erro
+          ? `<div class="mt-1 truncate text-xs font-semibold text-red-300">Recusado: ${esc(l.erro.valor)}</div>`
+          : '');
     } else if (l.situacao === 'escolher') {
       corpo = '<div class="text-base font-semibold text-dz-ciano">Toque para escolher</div>';
+    } else if (l.selecionado) {
+      corpo = '<div class="text-base font-semibold text-dz-ciano">Leia agora</div>';
     } else {
-      corpo = `<div class="text-base font-medium ${l.proxima ? 'text-dz-ciano' : 'text-white/30'}">${l.proxima ? 'Aguardando leitura' : 'Não lido'}</div>`;
+      corpo = `<div class="text-base font-medium ${l.proxima ? 'text-dz-ciano' : 'text-white/30'}">${l.proxima ? 'Aguardando' : 'Não lido'}</div>`;
     }
-    const canto =
-      l.toque === 'digitar'
-        ? '<span class="icone text-lg">keyboard</span>Digitar'
-        : l.toque === 'escolher'
-          ? '<span class="icone text-lg">list</span>Escolher'
-          : '';
+    const modos = [
+      l.modos.leitor ? '<span class="icone text-lg">barcode_reader</span>' : '',
+      l.modos.lista ? '<span class="icone text-lg">list</span>' : '',
+      l.modos.digitado ? '<span class="icone text-lg">keyboard</span>' : '',
+      l.modos.pin ? '<span class="icone text-lg">pin</span>' : '',
+    ].join('');
+    const selo = l.selecionado
+      ? '<span class="absolute left-3 top-3 rounded-full bg-dz-ciano px-2 py-0.5 text-[10px] font-extrabold uppercase text-dz-grafite">selecionado</span>'
+      : '';
     return (
       `<button type="button" data-tipo="${esc(l.tipo)}" ${l.toque ? '' : 'disabled'} ` +
-      `class="relative flex min-h-0 flex-col rounded-2xl bg-dz-slate p-4 text-left shadow-lg shadow-black/20 transition ${anel} ${l.toque ? 'active:scale-[0.98]' : ''}">` +
+      `class="relative flex min-h-0 flex-col rounded-2xl p-4 text-left shadow-lg shadow-black/20 transition ${CARTAO[l.situacao]} ${l.selecionado ? 'ring-4' : ''} ${l.toque ? 'active:scale-[0.98]' : ''}">` +
+      selo +
       `<div class="mb-2 flex items-center gap-3">` +
       `<span class="flex h-10 w-10 items-center justify-center rounded-full bg-dz-grafite/70"><span class="icone text-2xl text-dz-ciano">${esc(l.icone)}</span></span>` +
       `<span class="text-xs font-semibold uppercase tracking-wider text-dz-cinza">${esc(l.titulo)}</span>` +
-      `<span class="ml-auto">${status}</span></div>` +
+      `<span class="ml-auto">${STATUS[l.situacao]}</span></div>` +
       `<div class="min-h-0">${corpo}</div>` +
-      (canto
-        ? `<span class="absolute bottom-3 right-3 flex h-9 items-center gap-1 rounded-full bg-white/10 px-3 text-xs font-semibold text-white/70">${canto}</span>`
+      (l.toque && modos
+        ? `<span class="absolute bottom-3 right-3 flex h-9 items-center gap-1.5 rounded-full bg-black/20 px-3 text-white/70">${modos}</span>`
         : '') +
       `</button>`
     );
@@ -212,8 +235,10 @@
         const j = await r.json().catch(() => ({}));
         avisoLocal(j.erro || `falha (${r.status})`);
       }
+      return r.ok;
     } catch {
       avisoLocal('sem conexão com o servidor da tela');
+      return false;
     }
   }
 
@@ -237,12 +262,14 @@
     if (b) comando(b.dataset.acao);
   });
 
+  // Tocar num campo: o leitor passa a ler para ele, e abre a lista, o teclado ou o PIN.
   $('leituras').addEventListener('click', (ev) => {
     const b = ev.target.closest('button[data-tipo]');
     if (!b || b.disabled) return;
     const l = painel.leituras.find((x) => x.tipo === b.dataset.tipo);
-    if (l && l.toque === 'digitar') abrirTeclado(l);
-    if (l && l.toque === 'escolher') abrirEscolha();
+    if (!l) return;
+    enviar('/api/selecionar', { campo: l.tipo });
+    if (l.modos.lista || l.modos.digitado || l.modos.pin) abrirEntrada(l);
   });
 
   // ---------- confirmação ----------
@@ -262,29 +289,101 @@
     acaoConfirmada = null;
   });
 
-  // ---------- escolha do produto ----------
+  // ---------- painel de entrada do campo ----------
 
-  function abrirEscolha() {
-    $('escolha-lista').innerHTML = painel.opcoesProduto
-      .map(
-        (o) =>
-          `<button type="button" data-codigo="${esc(o.codigo)}" class="flex min-h-[64px] items-center gap-4 rounded-2xl bg-dz-grafite px-4 text-left active:bg-dz-ciano active:text-dz-grafite">` +
-          `<span class="text-xl font-extrabold">${esc(o.codigo)}</span>` +
-          `<span class="min-w-0 flex-1 truncate text-base">${esc(o.descricao)}</span>` +
-          `<span class="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold">Válvula ${esc(o.valvula)}</span></button>`,
-      )
-      .join('');
-    mostrar('escolha', true);
+  let entradaAberta = null;
+  // O core já mostrou o campo selecionado (antes disso, o painel ainda é o anterior ao toque).
+  let entradaVista = false;
+  const BOTAO =
+    'flex h-14 items-center justify-center gap-2 rounded-2xl border border-white/15 text-lg font-semibold active:bg-white/10';
+
+  function abrirEntrada(l) {
+    entradaAberta = l.tipo;
+    entradaVista = false;
+    $('entrada-icone').textContent = l.icone;
+    $('entrada-titulo').textContent = l.titulo;
+    mostrar('entrada-leitor', l.modos.leitor);
+    const botoes = [];
+    if (l.modos.pin) {
+      botoes.push(
+        `<button type="button" data-entrada="pin" class="${BOTAO}"><span class="icone text-2xl">pin</span>PIN e senha</button>`,
+      );
+    }
+    if (l.modos.digitado) {
+      botoes.push(
+        `<button type="button" data-entrada="digitar" class="${BOTAO}"><span class="icone text-2xl">keyboard</span>Digitar o código</button>`,
+      );
+    }
+    $('entrada-botoes').innerHTML = botoes.join('');
+    $('entrada-botoes').classList.toggle('hidden', !botoes.length);
+    const lista = $('entrada-lista');
+    lista.innerHTML = '';
+    if (l.modos.lista) {
+      lista.innerHTML = '<div class="p-4 text-center text-dz-cinza">Carregando…</div>';
+      carregarLista(l.tipo);
+    }
+    mostrar('entrada', true);
   }
-  $('escolha').addEventListener('click', (ev) => {
-    if (ev.target.closest('[data-fechar]')) return mostrar('escolha', false);
-    const b = ev.target.closest('[data-codigo]');
-    if (!b) return;
-    mostrar('escolha', false);
-    enviar('/api/escolher', { codigo: b.dataset.codigo });
+
+  async function carregarLista(campo) {
+    const lista = $('entrada-lista');
+    try {
+      const r = await fetch(`/api/opcoes/${campo}`);
+      const j = await r.json();
+      if (entradaAberta !== campo) return;
+      if (!r.ok) {
+        lista.innerHTML = `<div class="p-4 text-center text-red-300">${esc(j.erro || 'falha')}</div>`;
+        return;
+      }
+      lista.innerHTML = j.opcoes.length
+        ? j.opcoes
+            .map(
+              (o) =>
+                `<button type="button" data-codigo="${esc(o.codigo)}" class="flex min-h-[64px] shrink-0 items-center gap-4 rounded-2xl bg-dz-grafite px-4 text-left active:bg-dz-ciano active:text-dz-grafite">` +
+                `<span class="text-xl font-extrabold">${esc(o.codigo)}</span>` +
+                `<span class="min-w-0 flex-1 truncate text-base">${esc(o.descricao)}</span>` +
+                (o.detalhe
+                  ? `<span class="shrink-0 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold">${esc(o.detalhe)}</span>`
+                  : '') +
+                `</button>`,
+            )
+            .join('')
+        : '<div class="p-4 text-center text-dz-cinza">Nada para escolher nesta estação</div>';
+    } catch {
+      lista.innerHTML =
+        '<div class="p-4 text-center text-red-300">Sem conexão com o servidor da tela</div>';
+    }
+  }
+
+  function fecharEntrada() {
+    entradaAberta = null;
+    mostrar('entrada', false);
+  }
+
+  $('entrada').addEventListener('click', (ev) => {
+    if (ev.target.closest('[data-fechar]')) return fecharEntrada();
+    const campo = entradaAberta;
+    const l = painel.leituras.find((x) => x.tipo === campo);
+    if (!l) return;
+    const e = ev.target.closest('[data-entrada]');
+    if (e && e.dataset.entrada === 'digitar') {
+      return abrirTeclado(l.icone, `Digitar: ${l.titulo}`, [{ rotulo: 'Código' }], ([valor]) =>
+        enviar('/api/leitura', { campo, valor }),
+      );
+    }
+    if (e && e.dataset.entrada === 'pin') {
+      return abrirTeclado(
+        'pin',
+        'Identificação por PIN',
+        [{ rotulo: 'PIN' }, { rotulo: 'Senha', mascarar: true }],
+        ([pin, senha]) => enviar('/api/identificar', { pin, senha }),
+      );
+    }
+    const o = ev.target.closest('[data-codigo]');
+    if (o) enviar('/api/escolher', { campo, valor: o.dataset.codigo });
   });
 
-  // ---------- teclado ----------
+  // ---------- teclado (um ou mais campos) ----------
 
   const LINHAS = [
     ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'],
@@ -294,8 +393,7 @@
   ];
   const TECLA =
     'flex h-14 flex-1 items-center justify-center rounded-xl bg-dz-grafite text-2xl font-bold active:bg-dz-ciano active:text-dz-grafite';
-  let digitando = null;
-  let valor = '';
+  let digitando = null; // { campos, valores, ativo, aoConfirmar }
 
   $('teclado-teclas').innerHTML =
     LINHAS.map(
@@ -313,12 +411,11 @@
     `<button type="button" data-tecla="ok" class="h-14 flex-[2] rounded-xl bg-dz-ciano text-xl font-extrabold text-dz-grafite active:opacity-80">Confirmar</button>` +
     `</div>`;
 
-  function abrirTeclado(l) {
-    digitando = l;
-    valor = '';
-    $('teclado-icone').textContent = l.icone;
-    $('teclado-titulo').textContent = `Digitar: ${l.titulo}`;
-    mostrarValor();
+  function abrirTeclado(icone, titulo, campos, aoConfirmar) {
+    digitando = { campos, valores: campos.map(() => ''), ativo: 0, aoConfirmar };
+    $('teclado-icone').textContent = icone;
+    $('teclado-titulo').textContent = titulo;
+    mostrarCampos();
     mostrar('teclado', true);
   }
 
@@ -327,26 +424,53 @@
     mostrar('teclado', false);
   }
 
-  function mostrarValor() {
-    $('teclado-valor').innerHTML = valor
-      ? esc(valor)
-      : '<span class="text-white/25">Digite o código</span>';
+  function mostrarCampos() {
+    const d = digitando;
+    $('teclado-campos').innerHTML = d.campos
+      .map((c, i) => {
+        const v = d.valores[i];
+        const texto = v
+          ? esc(c.mascarar ? '•'.repeat(v.length) : v)
+          : `<span class="text-white/25">${esc(c.rotulo)}</span>`;
+        const ativo = i === d.ativo ? 'border-dz-ciano' : 'border-white/10';
+        return (
+          `<button type="button" data-campo="${i}" class="flex h-14 items-center gap-4 rounded-xl border-2 ${ativo} bg-dz-grafite px-4 text-left">` +
+          (d.campos.length > 1
+            ? `<span class="w-20 text-sm font-semibold uppercase text-dz-cinza">${esc(c.rotulo)}</span>`
+            : '') +
+          `<span class="text-3xl font-bold tracking-wide">${texto}</span></button>`
+        );
+      })
+      .join('');
   }
+
+  $('teclado-campos').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-campo]');
+    if (!b || !digitando) return;
+    digitando.ativo = Number(b.dataset.campo);
+    mostrarCampos();
+  });
 
   $('teclado-teclas').addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-tecla]');
-    if (!b || !digitando) return;
+    const d = digitando;
+    if (!b || !d) return;
     const t = b.dataset.tecla;
+    const v = d.valores[d.ativo];
     if (t === 'cancelar') return fecharTeclado();
-    if (t === 'limpar') valor = '';
-    else if (t === '⌫') valor = valor.slice(0, -1);
+    if (t === 'limpar') d.valores[d.ativo] = '';
+    else if (t === '⌫') d.valores[d.ativo] = v.slice(0, -1);
     else if (t === 'ok') {
-      if (!valor) return;
-      const tipo = digitando.tipo;
-      fecharTeclado();
-      return enviar('/api/leitura', { tipo, valor });
-    } else if (valor.length < 64) valor += t;
-    mostrarValor();
+      if (!v) return;
+      // Com mais de um campo, Confirmar passa ao próximo vazio antes de enviar.
+      const vazio = d.valores.findIndex((x) => !x);
+      if (vazio >= 0) d.ativo = vazio;
+      else {
+        fecharTeclado();
+        return d.aoConfirmar(d.valores);
+      }
+    } else if (v.length < 64) d.valores[d.ativo] = v + t;
+    mostrarCampos();
   });
 
   // ---------- relógio e eventos ----------
@@ -374,10 +498,6 @@
     if (versao && p.versao !== versao) return location.reload();
     versao = p.versao;
     painel = p;
-    // A leitura deixou de aceitar digitação: fecha o teclado.
-    if (digitando && !p.leituras.some((l) => l.tipo === digitando.tipo && l.toque === 'digitar')) {
-      fecharTeclado();
-    }
     desenhar();
   };
 

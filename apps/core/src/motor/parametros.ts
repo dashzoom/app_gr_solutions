@@ -2,6 +2,14 @@
 // estação podendo sobrepor). Chave ausente ou com valor inválido fica no padrão.
 import { z } from 'zod';
 
+const modo = (permitidos: readonly string[], padrao: string[]) =>
+  z
+    .array(z.string())
+    .transform((v) => [...new Set(v.filter((m) => permitidos.includes(m)))])
+    .catch(padrao)
+    .pipe(z.array(z.enum(['leitor', 'digitado', 'lista', 'pin'])));
+const CAMPO = ['leitor', 'digitado', 'lista'];
+
 export const esquemaParametros = z.object({
   /** por_op: o operador se identifica a cada OP; por_turno: uma vez, para várias OPs. */
   'operador.identificacao': z.enum(['por_op', 'por_turno']).catch('por_op'),
@@ -13,6 +21,15 @@ export const esquemaParametros = z.object({
   'op.confirmar_embalagem': z.boolean().catch(true),
   /** OP fora da integração pode ser lida ou digitada e envasada como OP manual. */
   'op.permitir_manual': z.boolean().catch(true),
+  /**
+   * Como cada campo pode ser preenchido. Ex.: só o leitor em tudo (["leitor"]), ou a OP só
+   * escolhida na lista das OPs prontas para esta estação (entrada.op = ["lista"]).
+   * Operador: leitor (crachá) e/ou pin (PIN e senha na tela).
+   */
+  'entrada.operador': modo(['leitor', 'pin'], ['leitor', 'pin']),
+  'entrada.op': modo(CAMPO, CAMPO),
+  'entrada.produto': modo(CAMPO, CAMPO),
+  'entrada.embalagem': modo(CAMPO, CAMPO),
   /** Confirmações refeitas depois de cada envase. */
   'envase.reler': z.array(z.enum(['produto', 'embalagem'])).catch([]),
 });

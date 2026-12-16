@@ -60,6 +60,7 @@ describe.skipIf(!disponivel)('schema no nó unidade', () => {
       '0002_modelo.sql',
       '0003_papeis_padrao.sql',
       '0004_parametros_consumo.sql',
+      '0005_embalagem_estacao.sql',
     ]);
   });
 

@@ -1,5 +1,5 @@
 // Cenário de ponta a ponta da estação "acido": faz o papel do leitor (códigos sem tipo) e do
-// operador na tela (pela API da web: confirma a embalagem digitando e encerra a OP). A estação
+// operador na tela (pela API da web: PIN e senha, embalagem escolhida na lista, encerrar a OP). A estação
 // libera sozinha, registra dois envases com os consumos, e tudo é conferido no banco da
 // estação, no painel da tela e, depois do sync, no banco da unidade.
 // Uso: node dev/e2e/cenario.ts <mqtt url> <banco da estação> <banco da unidade> <fifo do DA-300> <url da web>
@@ -87,14 +87,18 @@ try {
     15000,
     'equipamentos ok',
   );
+  log('tela: PIN 1001 e senha da Ana');
+  await naTela('/api/identificar', { pin: '1001', senha: '1234' });
+  await esperar(() => estado.operador !== null, 3000, 'operador identificado');
   // O leitor não sabe o tipo do código: o core reconhece pelo cadastro.
-  for (const valor of ['C100', 'OP1', 'P-ACIDO']) {
+  for (const valor of ['OP1', 'P-ACIDO']) {
     log(`leitor: ${valor}`);
     await publicar('leitor/leitura', { tipo: 'desconhecido', valor });
     await new Promise((r) => setTimeout(r, 300));
   }
-  log('tela: digita a embalagem E-5L (confirmação)');
-  await naTela('/api/leitura', { tipo: 'embalagem', valor: 'E-5L' });
+  log('tela: escolhe a embalagem E-5L na lista (confirmação)');
+  await naTela('/api/selecionar', { campo: 'embalagem' });
+  await naTela('/api/escolher', { campo: 'embalagem', valor: 'E-5L' });
   // Tudo confirmado: o core prepara o DA-300 e libera sozinho.
   await esperar(() => estado.fase === 'liberado', 5000, 'fase liberado');
   for (const [peso, tempo] of [
