@@ -94,12 +94,11 @@ async function iniciarEstacao(
     new SaidasMqtt(mqtt, estacao, modelo.rows[0]?.modelo_etiqueta_id ?? null, log),
     {
       opStatusLiberados: cfg.OP_STATUS_LIBERADOS,
-      relerAposEnvase: cfg.RELER_APOS_ENVASE,
       preparoTimeoutMs: cfg.PREPARO_TIMEOUT_MS,
-      envaseTimeoutMs: cfg.ENVASE_TIMEOUT_MS,
       log,
     },
   );
+  await motor.atualizarParametros();
   await ligarEntradas(mqtt, estacao, motor, log);
   const tick = setInterval(() => void motor.tick(), 100);
   log.info(

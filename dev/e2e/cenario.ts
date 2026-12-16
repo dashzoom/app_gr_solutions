@@ -1,6 +1,7 @@
-// Cenário de ponta a ponta da estação "acido": faz o papel do leitor e do operador na tela
-// (pela API da web: a embalagem digitada e o início do envase), e confere o envase no banco
-// da estação, no painel da tela e, depois do sync, no banco da unidade.
+// Cenário de ponta a ponta da estação "acido": faz o papel do leitor (códigos sem tipo) e do
+// operador na tela (pela API da web: confirma a embalagem digitando e encerra a OP). A estação
+// libera sozinha, registra dois envases com os consumos, e tudo é conferido no banco da
+// estação, no painel da tela e, depois do sync, no banco da unidade.
 // Uso: node dev/e2e/cenario.ts <mqtt url> <banco da estação> <banco da unidade> <fifo do DA-300> <url da web>
 import { appendFileSync } from 'node:fs';
 import mqtt from 'mqtt';
@@ -86,34 +87,45 @@ try {
     15000,
     'equipamentos ok',
   );
-  for (const [tipo, valor] of [
-    ['operador', 'C100'],
-    ['op', 'OP1'],
-    ['produto', 'P-ACIDO'],
-  ]) {
-    log(`leitor: ${tipo} ${valor}`);
-    await publicar('leitor/leitura', { tipo, valor });
+  // O leitor não sabe o tipo do código: o core reconhece pelo cadastro.
+  for (const valor of ['C100', 'OP1', 'P-ACIDO']) {
+    log(`leitor: ${valor}`);
+    await publicar('leitor/leitura', { tipo: 'desconhecido', valor });
     await new Promise((r) => setTimeout(r, 300));
   }
-  log('tela: digita a embalagem E-5L');
+  log('tela: digita a embalagem E-5L (confirmação)');
   await naTela('/api/leitura', { tipo: 'embalagem', valor: 'E-5L' });
-  await esperar(() => estado.fase === 'pronto', 3000, 'fase pronto');
-  log('tela: Iniciar envase');
-  await naTela('/api/cmd', { acao: 'confirmar' });
-  await esperar(() => estado.fase === 'envasando', 5000, 'fase envasando');
-  await new Promise((r) => setTimeout(r, 1000));
-  log('DA-300: envase de 5.003 kg em 6.2 s');
-  appendFileSync(fifoDa300, 'e 5.003 6.2\n');
-  await esperar(
-    () => estado.fase === 'pronto' && estado.ultimo_envase !== null,
-    5000,
-    'envase registrado',
-  );
+  // Tudo confirmado: o core prepara o DA-300 e libera sozinho.
+  await esperar(() => estado.fase === 'liberado', 5000, 'fase liberado');
+  for (const [peso, tempo] of [
+    ['5.003', '6.2'],
+    ['4.998', '6.0'],
+  ]) {
+    await new Promise((r) => setTimeout(r, 500));
+    log(`DA-300: envase de ${peso} kg em ${tempo} s`);
+    appendFileSync(fifoDa300, `e ${peso} ${tempo}\n`);
+    await esperar(
+      () =>
+        (estado.ultimo_envase as { peso_envasado?: number } | null)?.peso_envasado === Number(peso),
+      5000,
+      `envase de ${peso} registrado`,
+    );
+  }
   await new Promise((r) => setTimeout(r, 300));
+  const html = await (await fetch(web + '/')).text();
+  const painel = JSON.parse(/window\.PAINEL_INICIAL = (.*);<\/script>/.exec(html)?.[1] ?? 'null');
+  log('tela: nesta OP', painel?.nestaOp, '| hoje', JSON.stringify(painel?.hoje));
+  log('tela: Encerrar OP');
+  await naTela('/api/cmd', { acao: 'encerrar_op' });
+  await esperar(() => estado.fase === 'sem_operador', 3000, 'OP encerrada');
 
-  const consulta = `select p.id, p.status, p.peso_alvo::float, p.peso_frasco::float, p.peso_envasado::float,
-            p.tempo_envase::float, v.id_global as valvula, u.nome as operador, p.versao, p.origem_no_id
-       from producao p join valvula v on v.id = p.valvula_id join usuario u on u.id = p.operador_id`;
+  const consulta = `select p.id, p.status, p.op_codigo, p.peso_alvo::float, p.peso_envasado::float,
+            v.id_global as valvula, u.nome as operador,
+            (select json_agg(json_build_object('q', c.quantidade::float, 'u', c.unidade_medida)
+                             order by c.unidade_medida)
+               from consumo c where c.producao_id = p.id) as consumos
+       from producao p join valvula v on v.id = p.valvula_id join usuario u on u.id = p.operador_id
+      order by p.inicio`;
   const ler = async (url: string) => {
     const db = new pg.Client({ connectionString: url });
     await db.connect();
@@ -125,23 +137,24 @@ try {
   log('estação: producao', JSON.stringify(naEstacao));
   let naUnidade: unknown[] = [];
   const fim = Date.now() + 5000;
-  while (naUnidade.length === 0 || JSON.stringify(naUnidade) !== JSON.stringify(naEstacao)) {
+  while (JSON.stringify(naUnidade) !== JSON.stringify(naEstacao)) {
     if (Date.now() > fim) break;
     await new Promise((r) => setTimeout(r, 200));
     naUnidade = await ler(bancoUnidade);
   }
   log('unidade: producao', JSON.stringify(naUnidade));
-  const p = naEstacao[0];
-  const html = await (await fetch(web + '/')).text();
-  const painel = JSON.parse(/window\.PAINEL_INICIAL = (.*);<\/script>/.exec(html)?.[1] ?? 'null');
-  log('tela: hoje', JSON.stringify(painel?.hoje), '| último', JSON.stringify(painel?.ultimo));
   const ok =
-    painel?.hoje?.envases === '1 envase' &&
+    painel?.nestaOp === '2 envases' &&
+    painel?.hoje?.envases === '2 envases' &&
     painel?.estacao?.nome === 'Ácido' &&
-    naEstacao.length === 1 &&
-    p.status === 'concluido' &&
-    p.peso_envasado === 5.003 &&
-    p.valvula === 3 &&
+    naEstacao.length === 2 &&
+    naEstacao.every((p) => p.status === 'concluido' && p.valvula === 3 && p.op_codigo === 'OP1') &&
+    naEstacao[0].peso_envasado === 5.003 &&
+    JSON.stringify(naEstacao[1].consumos) ===
+      JSON.stringify([
+        { q: 4.998, u: 'kg' },
+        { q: 1, u: 'un' },
+      ]) &&
     JSON.stringify(naUnidade) === JSON.stringify(naEstacao);
   log(ok ? 'RESULTADO: OK' : 'RESULTADO: FALHOU');
   process.exitCode = ok ? 0 : 1;

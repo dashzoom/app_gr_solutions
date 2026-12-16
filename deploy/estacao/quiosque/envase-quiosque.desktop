@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=Envase: tela da estação
+Exec=/usr/local/bin/envase-quiosque.sh
+X-GNOME-Autostart-enabled=true

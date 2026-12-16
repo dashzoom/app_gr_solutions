@@ -1,0 +1,17 @@
+[Unit]
+Description=Envase: tela da estação
+After=network-online.target mosquitto.service postgresql.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/envase/estacao.env
+EnvironmentFile=/etc/envase/db.env
+ExecStart=/userdata/envase/node/bin/node /userdata/envase/app/apps/web/dist/main.js
+Restart=always
+RestartSec=3
+# Saída no journal: journalctl -u envase-web -f
+
+[Install]
+WantedBy=multi-user.target

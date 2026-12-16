@@ -10,10 +10,10 @@
     <div id="relogio" class="w-16 text-right text-lg font-semibold tabular-nums"></div>
   </header>
 
-  <main class="grid min-h-0 flex-1 grid-cols-[1fr_340px] gap-3 p-3">
-    <section class="flex min-h-0 flex-col gap-3">
+  <main class="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_340px] gap-3 p-3">
+    <section class="flex min-h-0 min-w-0 flex-col gap-3">
       <div id="fase" class="flex h-14 shrink-0 items-center gap-3 rounded-2xl border px-5"></div>
-      <div id="leituras" class="grid min-h-0 flex-1 grid-cols-2 grid-rows-2 gap-3"></div>
+      <div id="leituras" class="grid min-h-0 flex-1 grid-cols-2 grid-rows-2 gap-3 [&>*]:min-w-0"></div>
       <div id="mensagem" class="flex h-12 shrink-0 items-center gap-3 rounded-2xl px-4"></div>
     </section>
 
@@ -35,10 +35,17 @@
         </dl>
       </div>
 
+      <div class="rounded-2xl bg-dz-slate px-4 py-3 shadow-lg shadow-black/20">
+        <div class="flex items-baseline text-[11px] font-semibold uppercase tracking-wider text-dz-cinza">
+          Último envase <span id="ultimo-id" class="ml-auto font-mono normal-case tracking-normal text-white/40"></span>
+        </div>
+        <div id="ultimo" class="mt-1 text-sm font-bold"></div>
+      </div>
+
       <div class="grid grid-cols-2 gap-3">
         <div class="rounded-2xl bg-dz-slate px-4 py-3 shadow-lg shadow-black/20">
-          <div class="text-[11px] font-semibold uppercase tracking-wider text-dz-cinza">Último envase</div>
-          <div id="ultimo" class="mt-1 text-sm font-bold"></div>
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-dz-cinza">Nesta OP</div>
+          <div id="nesta-op" class="mt-1 text-sm font-bold"></div>
         </div>
         <div class="rounded-2xl bg-dz-slate px-4 py-3 shadow-lg shadow-black/20">
           <div class="text-[11px] font-semibold uppercase tracking-wider text-dz-cinza">Hoje</div>
@@ -47,7 +54,7 @@
       </div>
 
       <div class="mt-auto flex flex-col gap-3">
-        <button id="principal" type="button" class="flex h-24 items-center justify-center gap-3 rounded-2xl text-2xl font-extrabold shadow-lg shadow-black/30 transition active:scale-[0.98]"></button>
+        <button id="principal" type="button" class="flex h-20 items-center justify-center gap-3 rounded-2xl text-2xl font-extrabold shadow-lg shadow-black/30 transition active:scale-[0.98]"></button>
         <button id="sair" type="button" class="flex h-12 items-center justify-center gap-2 rounded-2xl border border-white/15 text-base font-semibold text-dz-cinza transition active:bg-white/10">
           <span class="icone">logout</span> Trocar operador
         </button>
@@ -77,14 +84,41 @@
   </div>
 </div>
 
-<!-- Confirmação -->
+<!-- Confirmação de uma ação -->
 <div id="confirmar" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60">
-  <div class="w-[520px] rounded-3xl bg-dz-slate p-6 shadow-2xl">
+  <div class="w-[560px] rounded-3xl bg-dz-slate p-6 shadow-2xl">
     <div id="confirmar-texto" class="mb-6 text-xl font-bold"></div>
     <div class="grid grid-cols-2 gap-3">
       <button type="button" data-confirmar="nao" class="h-16 rounded-2xl border border-white/15 text-lg font-semibold active:bg-white/10">Voltar</button>
-      <button type="button" data-confirmar="sim" class="h-16 rounded-2xl bg-red-500 text-lg font-bold active:bg-red-600">Cancelar envase</button>
+      <button type="button" id="confirmar-sim" data-confirmar="sim" class="h-16 rounded-2xl bg-red-500 text-lg font-bold active:bg-red-600"></button>
     </div>
+  </div>
+</div>
+
+<!-- OP fora da integração -->
+<div id="op-manual" class="fixed inset-0 z-40 hidden items-center justify-center bg-black/60">
+  <div class="w-[600px] rounded-3xl bg-dz-slate p-6 shadow-2xl">
+    <div class="mb-2 flex items-center gap-3">
+      <span class="icone text-4xl text-amber-300">help</span>
+      <div class="text-2xl font-bold">OP <span id="op-manual-codigo"></span></div>
+    </div>
+    <p class="mb-6 text-base text-white/80">Esta OP não está na integração com o ERP. Envasar como OP manual? O produto sai da lista desta estação e a embalagem é lida ou digitada.</p>
+    <div class="grid grid-cols-2 gap-3">
+      <button type="button" data-acao="op_manual_descartar" class="h-16 rounded-2xl border border-white/15 text-lg font-semibold active:bg-white/10">Descartar</button>
+      <button type="button" data-acao="op_manual_confirmar" class="h-16 rounded-2xl bg-dz-ciano text-lg font-extrabold text-dz-grafite active:opacity-80">Usar OP manual</button>
+    </div>
+  </div>
+</div>
+
+<!-- Escolha do produto -->
+<div id="escolha" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60">
+  <div class="flex max-h-[560px] w-[720px] flex-col rounded-3xl bg-dz-slate p-5 shadow-2xl">
+    <div class="mb-3 flex items-center gap-3">
+      <span class="icone text-3xl text-dz-ciano">science</span>
+      <div class="text-xl font-bold">Escolha o produto</div>
+      <button type="button" data-fechar class="ml-auto flex h-12 w-12 items-center justify-center rounded-full bg-white/10 active:bg-white/20"><span class="icone text-2xl">close</span></button>
+    </div>
+    <div id="escolha-lista" class="flex min-h-0 flex-col gap-2 overflow-y-auto"></div>
   </div>
 </div>
 

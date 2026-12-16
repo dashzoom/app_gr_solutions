@@ -10,17 +10,24 @@ const estacao = { unidade: 'u1', estacao: 'acido' };
 
 const estadoCore = {
   fase: 'lendo',
+  identificacao: 'por_op',
   operador: { codigo: 'C100', descricao: 'Ana' },
   op: null,
+  op_manual: false,
+  op_pendente: null,
   produto: null,
+  produto_confirmado: false,
   embalagem: null,
+  embalagem_confirmada: false,
+  opcoes_produto: [],
   valvula: null,
   reserva_offline: false,
   setpoint: null,
   valor_frasco: null,
   peso_balanca: 0,
-  producao_id: null,
+  envases_na_op: 0,
   ultimo_envase: null,
+  preparo_falhou: false,
   bloqueios: [],
   mensagem: { nivel: 'info', texto: 'Operador Ana' },
 };
@@ -102,7 +109,12 @@ describe('servidor da tela', () => {
 
   it('recarrega o total do dia quando chega um envase novo', async () => {
     const antes = consultasHoje;
-    const envase = { peso_envasado: 5, tempo_envase: 6, fora_tolerancia: null };
+    const envase = {
+      id: '01a27f89-25cf-7d29-927e-baa5149ee73c',
+      peso_envasado: 5,
+      tempo_envase: 6,
+      fora_tolerancia: null,
+    };
     const m = (u: unknown) => ({
       ts: 1,
       msg_id: crypto.randomUUID(),
@@ -147,11 +159,11 @@ describe('servidor da tela', () => {
   });
 
   it('comandos viram core/cmd com envelope válido', async () => {
-    expect((await postar('/api/cmd', { acao: 'confirmar' })).status).toBe(202);
+    expect((await postar('/api/cmd', { acao: 'encerrar_op' })).status).toBe(202);
     expect((await postar('/api/cmd', { acao: 'explodir' })).status).toBe(400);
     const [p] = mqtt.em('/core/cmd');
     expect(p?.topico).toBe('u/u1/e/acido/core/cmd');
-    expect(mensagens.coreCmd.parse(p?.payload).acao).toBe('confirmar');
+    expect(mensagens.coreCmd.parse(p?.payload).acao).toBe('encerrar_op');
     expect(p?.qos).toBe(1);
   });
 
@@ -165,6 +177,27 @@ describe('servidor da tela', () => {
     expect(mensagens.leitorLeitura.parse(pubs[0]?.payload)).toMatchObject({
       valor: 'OP1',
       tipo: 'op',
+      origem: 'tela',
+    });
+  });
+
+  it('escolha do produto: só um produto que está na lista agora', async () => {
+    expect((await postar('/api/escolher', { codigo: 'P-ACIDO' })).status).toBe(409);
+    mqtt.entregar(topicos.coreEstado(estacao), {
+      ts: 1,
+      msg_id: crypto.randomUUID(),
+      estado: {
+        ...estadoCore,
+        op: { codigo: 'X-1', descricao: 'OP manual' },
+        op_manual: true,
+        opcoes_produto: [{ codigo: 'P-ACIDO', descricao: 'Ácido', valvula: '101-Y-003' }],
+      },
+    });
+    expect((await postar('/api/escolher', { codigo: 'P-ACIDO' })).status).toBe(202);
+    const [p] = mqtt.em('/leitor/leitura');
+    expect(mensagens.leitorLeitura.parse(p?.payload)).toMatchObject({
+      valor: 'P-ACIDO',
+      tipo: 'produto',
       origem: 'tela',
     });
   });

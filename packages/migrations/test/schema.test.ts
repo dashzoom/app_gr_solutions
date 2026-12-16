@@ -59,6 +59,7 @@ describe.skipIf(!disponivel)('schema no nó unidade', () => {
       '0001_fundacao.sql',
       '0002_modelo.sql',
       '0003_papeis_padrao.sql',
+      '0004_parametros_consumo.sql',
     ]);
   });
 
@@ -144,8 +145,8 @@ describe.skipIf(!disponivel)('schema no nó unidade', () => {
     await db.c.query(`set local envase.sync_origem = 'filho'`);
     const p = await um<{ id: string; versao: string; origem_no_id: string }>(
       `insert into producao (id, origem_no_id, versao, estacao_id, ordem_producao_id, produto_id, embalagem_id,
-                             valvula_id, operador_id, peso_alvo, peso_envasado, status)
-       values (uuid_generate_v7(), $1, 3, $2, $3, $4, $5, $6, $7, 1, 1.002, 'concluido') returning *`,
+                             valvula_id, operador_id, peso_alvo, peso_envasado, status, op_codigo)
+       values (uuid_generate_v7(), $1, 3, $2, $3, $4, $5, $6, $7, 1, 1.002, 'concluido', 'OP-1') returning *`,
       [NO_ESTACAO, ids.est, ids.op, ids.prod, ids.emb, ids.val, ids.usr],
     );
     await db.c.query('commit');

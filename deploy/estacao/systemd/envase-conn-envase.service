@@ -1,0 +1,16 @@
+[Unit]
+Description=Envase: conector do DA-300
+After=network-online.target mosquitto.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/envase/estacao.env
+ExecStart=/userdata/envase/node/bin/node /userdata/envase/app/connectors/conn-envase/dist/main.js
+Restart=always
+RestartSec=3
+# Saída no journal: journalctl -u envase-conn-envase -f
+
+[Install]
+WantedBy=multi-user.target

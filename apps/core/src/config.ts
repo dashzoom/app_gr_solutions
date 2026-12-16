@@ -26,11 +26,8 @@ const esquema = z.object({
   MQTT_SENHA: z.string().optional(),
   /** Status de OP do Totvs que contam como liberada (a mapear com o Totvs). */
   OP_STATUS_LIBERADOS: lista('liberada'),
-  /** Leituras refeitas a cada envase: produto, embalagem (vazio = nenhuma). */
-  RELER_APOS_ENVASE: lista('').pipe(z.array(z.enum(['produto', 'embalagem']))),
   RESERVA_TIMEOUT_MS: inteiro(3000),
   PREPARO_TIMEOUT_MS: inteiro(5000),
-  ENVASE_TIMEOUT_MS: inteiro(300_000),
 });
 
 export type Config = z.infer<typeof esquema>;

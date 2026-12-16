@@ -49,7 +49,7 @@ export class SaidasMqtt implements Saidas {
   constructor(
     private readonly mqtt: Barramento,
     private readonly estacao: EstacaoRef,
-    /** Modelo de etiqueta da impressora da estação; null = sem impressora configurada. */
+    /** Modelo de etiqueta da impressora da estação; null = ainda sem layout. */
     private readonly modeloEtiquetaId: string | null,
     private readonly log: Registro,
   ) {}
@@ -68,14 +68,11 @@ export class SaidasMqtt implements Saidas {
     this.enviar(topicos.clpCmdEnvase(this.estacao), msg, 0);
   }
 
+  /** Sempre publica: sem modelo de etiqueta configurado, o conn-impressora usa o padrão. */
   imprimir(producaoId: string, dados: Record<string, string | number>): void {
-    if (!this.modeloEtiquetaId) {
-      this.log.erro(`sem impressora configurada: etiqueta da produção ${producaoId} não impressa`);
-      return;
-    }
     const msg = mensagens.impressoraCmdImprimir.parse({
       ...envelope(),
-      modelo_etiqueta_id: this.modeloEtiquetaId,
+      ...(this.modeloEtiquetaId ? { modelo_etiqueta_id: this.modeloEtiquetaId } : {}),
       dados: { ...dados, producao_id: producaoId },
     });
     this.enviar(topicos.impressoraCmdImprimir(this.estacao), msg, 1);
@@ -142,8 +139,13 @@ export async function ligarEntradas(
   await assinar(topicos.clpEstado(estacao), mensagens.clpEstado, (m) => motor.estadoClp(m));
   await assinar(topicos.coreCmd(estacao), mensagens.coreCmd, async (m) => {
     if (!nova(m.msg_id)) return;
-    if (m.acao === 'confirmar') await motor.confirmar();
-    else if (m.acao === 'cancelar') await motor.cancelar();
-    else await motor.sair();
+    const acoes: Record<typeof m.acao, () => Promise<void>> = {
+      liberar: () => motor.liberar(),
+      encerrar_op: () => motor.encerrarOp(),
+      sair: () => motor.sair(),
+      op_manual_confirmar: () => motor.confirmarOpManual(),
+      op_manual_descartar: () => motor.descartarOpManual(),
+    };
+    await acoes[m.acao]();
   });
 }

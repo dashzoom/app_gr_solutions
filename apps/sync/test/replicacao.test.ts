@@ -138,11 +138,11 @@ describe.skipIf(!disponivel)('replicação estação ⇄ unidade', () => {
 
   it('a produção sobe da estação, a unidade aplica, repassa ao global e confirma', async () => {
     await estacao.query(`
-      insert into producao (id, estacao_id, ordem_producao_id, produto_id, embalagem_id, valvula_id, operador_id, peso_alvo)
+      insert into producao (id, estacao_id, ordem_producao_id, produto_id, embalagem_id, valvula_id, operador_id, peso_alvo, op_codigo)
       values ('0190a000-0000-7000-8000-0000000000f1', '0190a000-0000-7000-8000-000000000003',
               '0190a000-0000-7000-8000-000000000030', '0190a000-0000-7000-8000-000000000020',
               '0190a000-0000-7000-8000-000000000021', '0190a000-0000-7000-8000-000000000040',
-              '0190a000-0000-7000-8000-000000000010', 5);
+              '0190a000-0000-7000-8000-000000000010', 5, 'OP1');
       update producao set status = 'concluido', peso_envasado = 5.004, fim = now()
        where id = '0190a000-0000-7000-8000-0000000000f1';`);
     const broker = new BrokerMemoria();

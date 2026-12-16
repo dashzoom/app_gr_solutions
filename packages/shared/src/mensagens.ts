@@ -36,14 +36,12 @@ export const sistemaSchema = z.object({
   valvula_ativa: z.number().int().min(0).max(32767),
 });
 
-/** Fases do ciclo de envase da estação (ver apps/core). */
-export const FASES_ESTACAO = [
-  'sem_operador',
-  'lendo',
-  'pronto',
-  'preparando',
-  'envasando',
-] as const;
+/**
+ * Fases da estação (ver apps/core): sem operador; lendo (faltam leituras ou confirmações);
+ * pronto (tudo validado, mas bloqueado); preparando (setpoint enviado ao DA-300); liberado
+ * (Comando = 1: o operador envasa no DA-300 e cada envase é registrado).
+ */
+export const FASES_ESTACAO = ['sem_operador', 'lendo', 'pronto', 'preparando', 'liberado'] as const;
 
 const itemValidado = z.object({
   codigo: z.string(),
@@ -52,25 +50,43 @@ const itemValidado = z.object({
 
 export const estacaoEstadoSchema = z.object({
   fase: z.enum(FASES_ESTACAO),
+  /** Parâmetro operador.identificacao: a cada OP ou uma vez no turno. */
+  identificacao: z.enum(['por_op', 'por_turno']),
   operador: itemValidado.nullable(),
   op: itemValidado.nullable(),
+  /** OP fora da integração com o ERP, envasada só com o código. */
+  op_manual: z.boolean(),
+  /** Código lido que não é OP da integração, esperando o operador aceitar como OP manual. */
+  op_pendente: z.string().nullable(),
+  /** O produto (da estrutura da OP ou lido) e se já foi confirmado. */
   produto: itemValidado.nullable(),
+  produto_confirmado: z.boolean(),
   embalagem: itemValidado.nullable(),
+  embalagem_confirmada: z.boolean(),
+  /** Produtos para escolher na tela: os das válvulas da estação que valem para a OP. */
+  opcoes_produto: z.array(
+    z.object({ codigo: z.string(), descricao: z.string(), valvula: z.string() }),
+  ),
   valvula: z.object({ id_global: z.number().int(), nome: z.string() }).nullable(),
   /** OP aceita sem resposta da unidade, por já ter reserva local. */
   reserva_offline: z.boolean(),
   setpoint: kg.nullable(),
   valor_frasco: kg.nullable(),
   peso_balanca: kg.nullable(),
-  producao_id: z.uuid().nullable(),
+  /** Envases registrados desde que a OP foi lida nesta estação. */
+  envases_na_op: z.number().int().nonnegative(),
   ultimo_envase: z
     .object({
+      /** UUID da produção, o mesmo da etiqueta (rastreabilidade). */
+      id: z.uuid(),
       peso_envasado: kg,
       tempo_envase: z.number(),
       fora_tolerancia: z.enum(['alto', 'baixo']).nullable(),
     })
     .nullable(),
-  /** O que impede iniciar um envase agora (equipamento parado, alarme...). */
+  /** O DA-300 não confirmou o setpoint: a liberação espera o operador pedir de novo. */
+  preparo_falhou: z.boolean(),
+  /** O que impede liberar o envase agora (equipamento parado, alarme...). */
   bloqueios: z.array(z.string()),
   /** Última mensagem para o operador. */
   mensagem: z.object({ nivel: z.enum(['info', 'aviso', 'erro']), texto: z.string() }).nullable(),
@@ -136,14 +152,22 @@ export const mensagens = {
 
   coreCmd: z.object({
     ...envelope,
-    acao: z.enum(['confirmar', 'cancelar', 'sair']),
-    /** Quem pediu (cancelar pode exigir supervisor no futuro). */
-    usuario_id: z.uuid().optional(),
+    acao: z.enum([
+      /** Tenta de novo liberar, depois de o DA-300 não confirmar o setpoint. */
+      'liberar',
+      /** Termina a OP nesta estação (no modo por_op, o operador sai junto). */
+      'encerrar_op',
+      /** Troca de operador: limpa tudo. */
+      'sair',
+      'op_manual_confirmar',
+      'op_manual_descartar',
+    ]),
   }),
 
   impressoraCmdImprimir: z.object({
     ...envelope,
-    modelo_etiqueta_id: z.uuid(),
+    /** Modelo da impressora da estação; ausente enquanto não há layout (o conector usa o padrão). */
+    modelo_etiqueta_id: z.uuid().optional(),
     dados: z.record(z.string(), z.union([z.string(), z.number()])),
   }),
 

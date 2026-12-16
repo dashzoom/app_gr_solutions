@@ -15,5 +15,8 @@
   "dependencies": {
     "@envase/shared": "0.1.0",
     "mqtt": "^5.18.0"
-  }
+  },
+  "files": [
+    "dist"
+  ]
 }

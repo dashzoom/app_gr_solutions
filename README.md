@@ -12,17 +12,17 @@ A arquitetura, as decisões e o cronograma estão no documento
 Monorepo TypeScript com npm workspaces. Todo nó roda o mesmo código; o papel (estação,
 unidade ou global) vem da configuração.
 
-| Pasta                 | O que é                                                                                                      |
-| --------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `apps/core`           | Core do nó: na estação, o ciclo de envase; na unidade, as reservas de OP                                     |
-| `apps/web`            | Telas: na estação, a tela de operação do envase (1024×600, toque), no visual DashZoom                        |
-| `apps/sync`           | Sync-agent: replica o banco entre estação e unidade pelo MQTT (subida com confirmação, descida por pedido)   |
-| `packages/shared`     | Contratos compartilhados: tópicos e mensagens MQTT (zod), registros do DA-300, layout da DB3 do CLP, UUID v7 |
-| `packages/conector`   | Base comum dos conectores: MQTT com status retido e LWT, status do equipamento, barramento em memória        |
-| `packages/migrations` | Schema Postgres (igual em todos os nós), replicação por outbox e o executor `envase-migrate`                 |
-| `connectors/`         | Conectores de hardware: `conn-envase` (DA-300), `conn-clp` (S7, DB3); a criar: conn-leitor, conn-impressora  |
-| `dev/`                | Postgres 13 e Mosquitto em Docker, só para desenvolvimento                                                   |
-| `docs/`, `db/`        | Material de referência: manual do DA-300, DB3 do CLP, desenho do quadro, ERD original                        |
+| Pasta                 | O que é                                                                                                                    |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `apps/core`           | Core do nó: na estação, o ciclo de envase; na unidade, as reservas de OP                                                   |
+| `apps/web`            | Telas: na estação, a tela de operação do envase (1024×600, toque), no visual DashZoom                                      |
+| `apps/sync`           | Sync-agent: replica o banco entre estação e unidade pelo MQTT (subida com confirmação, descida por pedido)                 |
+| `packages/shared`     | Contratos compartilhados: tópicos e mensagens MQTT (zod), registros do DA-300, layout da DB3 do CLP, UUID v7               |
+| `packages/conector`   | Base comum dos conectores: MQTT com status retido e LWT, status do equipamento, barramento em memória                      |
+| `packages/migrations` | Schema Postgres (igual em todos os nós), replicação por outbox e o executor `envase-migrate`                               |
+| `connectors/`         | Conectores de hardware: `conn-envase` (DA-300), `conn-clp` (S7, DB3), `conn-leitor` (leitor USB); a criar: conn-impressora |
+| `dev/`                | Postgres 13 e Mosquitto em Docker, só para desenvolvimento                                                                 |
+| `docs/`, `db/`        | Material de referência: manual do DA-300, DB3 do CLP, desenho do quadro, ERD original                                      |
 
 Os equipamentos não usam Docker: lá os serviços sobem pelo systemd, com o pacote de instalação
 adaptado do deploy da borda OEE Box.
@@ -105,6 +105,32 @@ UNIDADE=dev ESTACAO=e1 CENTRAL=1 CLP_HOST=127.0.0.1 CLP_PORTA=10102 MQTT_URL=mqt
   node connectors/conn-clp/dist/main.js
 ```
 
+## conn-leitor (leitor de código USB)
+
+Cada código lido vai a `.../leitor/leitura` com tipo `desconhecido` e `origem: 'leitor'`; o mesmo
+código repetido dentro de `LEITOR_REPETIDO_MS` (1000) é ignorado. Status retido `ok` com o leitor
+aberto; desplugado, `sem_resposta`, e tenta abrir de novo a cada 2 s.
+
+- `LEITOR_MODO=teclado` (padrão): lê os eventos de tecla do `/dev/input` (teclado americano, Shift,
+  Enter ou Tab fecham a leitura). `LEITOR_DISPOSITIVO=auto` pega o primeiro teclado USB em
+  `/dev/input/by-id` (o Keyence HR-X é `usb-KEYENCE_HR-X_Series_…-if02-event-kbd`).
+- `LEITOR_MODO=serial`: USB CDC (`/dev/ttyACM0`, `LEITOR_BAUD` 9600), uma leitura por linha.
+
+## Instalar numa IHM
+
+```bash
+npm run build
+deploy/instalar-estacao.sh root@<ihm>            # estação
+deploy/instalar-estacao.sh root@<ihm> --bancada  # + unidade local com carga de teste e CLP simulado
+```
+
+Envia só o que roda (os `files` de cada workspace) para `/userdata/envase/app` (a versão anterior fica
+em `app.anterior`), roda `npm ci --omit=dev`, as migrations, instala as units `envase-*` e o quiosque
+(autostart do usuário `dashzoom`, `/usr/local/bin/envase-quiosque.sh`). Configuração em
+`/etc/envase/estacao.env` (modelo em `deploy/estacao/estacao.env.exemplo`) e o `DATABASE_URL` em
+`/etc/envase/db.env` (600). A bancada (`deploy/bancada/`) é provisória: some quando o IOT2050 tiver a
+unidade e a IHM ligar no CLP real.
+
 ## Core (apps/core)
 
 O papel sai de `no_local.tipo`: numa IHM o core roda o ciclo de envase; no IOT2050, responde às
@@ -112,23 +138,33 @@ reservas de OP da unidade.
 
 ### Na estação
 
-O ciclo de envase, ligado aos conectores pelo MQTT e ao banco local:
+O ciclo de envase, ligado aos conectores pelo MQTT e ao banco local. O leitor manda os códigos sem
+tipo (`desconhecido`); o core reconhece pelo cadastro, preferindo a leitura esperada agora.
 
-1. Crachá: usuário ativo com `envase.operar` num escopo que cubra a estação.
-2. OP: existe, sem conclusão, com status em `OP_STATUS_LIBERADOS`, e a unidade concede a reserva
-   (`u/{unidade}/op/reserva`, MQTT 5 com resposta). Sem resposta da unidade, só OP já reservada
-   para esta estação no banco local.
-3. Produto: na estrutura da OP e hoje numa válvula ativa da estação (dá a ValvulaAtiva).
-4. Embalagem: na estrutura da OP.
-5. Cada validação liga o seu bit na Central[n] na hora; com as quatro, a tela confirma
-   (`.../core/cmd` `confirmar`), o core manda setpoint e frasco ao DA-300 e espera o DA-300 mostrá-los
-   antes de abrir a `producao` e mandar Comando = 1.
-6. O DA-300 envasa e corta; ao `balanca/envase`, o core conclui a `producao`, volta o Comando a 0 e
-   pede a etiqueta. As leituras continuam valendo para o próximo envase (exceto `RELER_APOS_ENVASE`).
+1. Crachá: usuário ativo com `envase.operar` num escopo que cubra a estação. Com
+   `operador.identificacao = por_op`, o crachá é lido a cada OP (encerrar a OP tira o operador); com
+   `por_turno`, vale por `operador.turno_horas` e várias OPs seguem sem novo crachá.
+2. OP: na integração (existe, sem conclusão, status em `OP_STATUS_LIBERADOS`) e com a reserva
+   concedida pela unidade (`u/{unidade}/op/reserva`, MQTT 5 com resposta; sem resposta, só OP já
+   reservada para esta estação). Produto e embalagem vêm da estrutura: os produtos da OP que estão nas
+   válvulas da estação (um só: já preenchido; vários: o operador escolhe na tela). Com
+   `op.confirmar_produto` / `op.confirmar_embalagem`, o operador confirma lendo o código.
+3. OP fora da integração (`op.permitir_manual`): a tela pergunta; confirmada, vira OP manual (sem
+   reserva), o produto sai da lista dos produtos da estação e a embalagem é lida ou digitada.
+4. Tudo confirmado e sem bloqueio: o core manda setpoint e frasco ao DA-300 e, quando o DA-300 os
+   mostra, libera (Comando = 1). Cada `balanca/envase` vira uma `producao` concluída com os
+   `consumo`s (produto em kg, embalagem 1 un) numa transação, e a etiqueta é pedida com o UUID da
+   produção. A estação segue liberada para o próximo envase até encerrar a OP; `envase.reler` lista
+   as leituras a confirmar de novo a cada envase.
 
-DA-300 ou CLP sem resposta, alarme do DA-300 ou LifeBit parado bloqueiam o início; durante um envase,
-encerram a `producao` como `falha` e voltam o Comando a 0. O estado da estação sai retido em
-`.../core/estado`, para as telas.
+Cada validação liga o seu bit na Central[n] na hora. DA-300 ou CLP sem resposta, alarme do DA-300 ou
+LifeBit parado bloqueiam: o Comando volta a 0 e a estação libera de novo sozinha quando o bloqueio
+some. Se o DA-300 não confirmar o setpoint, a tela oferece tentar de novo (`core/cmd liberar`). O
+estado da estação sai retido em `.../core/estado`, para as telas.
+
+Parâmetros na tabela `parametro` (valor da unidade, sobrescrito pelo da estação): `operador.identificacao`
+(`por_op`), `operador.turno_horas` (8), `op.confirmar_produto` (true), `op.confirmar_embalagem` (true),
+`op.permitir_manual` (true), `envase.reler` ([]).
 
 Provisório até definir a receita: setpoint = peso nominal da embalagem e frasco =
 `equipamento_envase.parametros.valor_frasco`.
@@ -136,8 +172,7 @@ Provisório até definir a receita: setpoint = peso nominal da embalagem e frasc
 Numa IHM nova o core espera o cadastro da estação chegar pelo sync antes de começar.
 
 Configuração por ambiente: `UNIDADE`, `ESTACAO`, `DATABASE_URL` (obrigatórias), `MQTT_*`,
-`OP_STATUS_LIBERADOS` (`liberada`), `RELER_APOS_ENVASE` (vazio; `produto,embalagem`),
-`RESERVA_TIMEOUT_MS`, `PREPARO_TIMEOUT_MS`, `ENVASE_TIMEOUT_MS`.
+`OP_STATUS_LIBERADOS` (`liberada`), `RESERVA_TIMEOUT_MS`, `PREPARO_TIMEOUT_MS`.
 
 ### Na unidade
 
@@ -150,8 +185,8 @@ desconhecida). A reserva concedida desce às estações pelo sync. Configuraçã
 
 Sobe a unidade (core e sync, com a carga de teste) e uma estação com o banco vazio (sync, core, web,
 conectores e os simuladores do DA-300 e do CLP). Faz o papel do leitor e do operador (pela API da
-tela: digita a embalagem e inicia o envase) e confere o envase no banco da estação, no painel da tela
-e, depois de subir, no banco da unidade (precisa de `npm run build`, `npm run db:up` e
+tela: confirma a embalagem digitando e encerra a OP), registra dois envases e confere produções e
+consumos no banco da estação, no painel da tela e, depois de subir, no banco da unidade (precisa de `npm run build`, `npm run db:up` e
 `socat`):
 
 ```bash
@@ -162,14 +197,18 @@ dev/e2e/estacao.sh
 
 Express + Handlebars + Tailwind 3.4 pré-compilado, no visual DashZoom (grafite, ciano, Poppins e
 Material Symbols servidos localmente: a IHM fica sem internet). O Chromium do quiosque abre
-`http://localhost`.
+`http://127.0.0.1:8080`.
 
 - O servidor assina o estado do core (`.../core/estado`) e o status dos conectores e monta o painel
   em `src/painel.ts` (toda a regra de apresentação, testada). O navegador recebe o painel pronto por
   SSE (`/eventos`) e só desenha (`public/js/estacao.js`).
-- Botões: Iniciar envase (`core/cmd confirmar`), Cancelar envase (com confirmação) e Trocar operador
-  (`sair`). As leituras de `DIGITACAO` podem ser digitadas num teclado na tela e vão ao core como
-  leitura com `origem: 'tela'`; o crachá fica de fora por padrão.
+- Botões: Encerrar OP (com confirmação), Tentar de novo quando o DA-300 não confirma o setpoint
+  (`core/cmd liberar`) e Trocar operador (`sair`). OP fora da integração abre a pergunta (usar como OP
+  manual ou descartar); produto com várias opções abre a lista (`/api/escolher`). As leituras de
+  `DIGITACAO` podem ser digitadas num teclado na tela e vão ao core como leitura com
+  `origem: 'tela'`; o crachá fica de fora por padrão.
+- O leitor USB também digita como teclado no Chromium: a página descarta as teclas, para um Enter do
+  leitor não apertar um botão.
 - Do banco local: o nome da estação e os envases do dia. Com o core parado ou a conexão caída, uma
   cortina cobre a tela. Se a versão das telas mudar (atualização com o quiosque aberto), a página
   recarrega sozinha.
@@ -177,7 +216,7 @@ Material Symbols servidos localmente: a IHM fica sem internet). O Chromium do qu
 
 Mudou classe numa view ou no script? `npm run css -w @envase/web` e commite o `public/css/envase.css`.
 
-Configuração: `UNIDADE`, `ESTACAO`, `DATABASE_URL`, `MQTT_*`, `PORTA` (8080; 80 na IHM), `HOST`,
+Configuração: `UNIDADE`, `ESTACAO`, `DATABASE_URL`, `MQTT_*`, `PORTA` (8080), `HOST`,
 `DIGITACAO` (`op,produto,embalagem`).
 
 ## Sync-agent (apps/sync)

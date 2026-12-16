@@ -1,0 +1,52 @@
+-- Carga de teste da unidade da bancada (gerada de apps/core/test/semente.ts).
+-- A reserva da OP1 fica fechada: a estação a pede à unidade, como em produção.
+begin;
+    insert into unidade (id, codigo, nome) values ('0190a000-0000-7000-8000-000000000001', 'u1', 'Unidade 1');
+    insert into clp (id, unidade_id, nome, endereco)
+      values ('0190a000-0000-7000-8000-000000000002', '0190a000-0000-7000-8000-000000000001', 'CLP', '192.168.11.10');
+    insert into estacao (id, unidade_id, codigo, nome, clp_id, posicao_central) values
+      ('0190a000-0000-7000-8000-000000000003', '0190a000-0000-7000-8000-000000000001', 'acido', 'Ácido',
+       '0190a000-0000-7000-8000-000000000002', 1),
+      ('0190a000-0000-7000-8000-000000000004', '0190a000-0000-7000-8000-000000000001', 'alcalinos', 'Alcalinos',
+       '0190a000-0000-7000-8000-000000000002', 2);
+
+    insert into usuario (id, codigo, nome) values
+      ('0190a000-0000-7000-8000-000000000010', 'C100', 'Ana'),       -- operadora da estação
+      ('0190a000-0000-7000-8000-000000000011', 'C200', 'Bia'),       -- operadora de outra estação
+      ('0190a000-0000-7000-8000-000000000012', 'C300', 'Caio'),      -- supervisor da unidade (sem envase.operar)
+      ('0190a000-0000-7000-8000-000000000013', 'C400', 'Duda');      -- operadora da unidade toda
+    insert into atribuicao (usuario_id, papel_id, escopo_tipo, escopo_id) values
+      ('0190a000-0000-7000-8000-000000000010', md5('envase:papel:Operador')::uuid, 'estacao', '0190a000-0000-7000-8000-000000000003'),
+      ('0190a000-0000-7000-8000-000000000011', md5('envase:papel:Operador')::uuid, 'estacao', '0190a000-0000-7000-8000-000000000004'),
+      ('0190a000-0000-7000-8000-000000000012', md5('envase:papel:Supervisor')::uuid, 'unidade', '0190a000-0000-7000-8000-000000000001'),
+      ('0190a000-0000-7000-8000-000000000013', md5('envase:papel:Operador')::uuid, 'unidade', '0190a000-0000-7000-8000-000000000001');
+
+    insert into produto (id, unidade_id, codigo, descricao, tipo, peso_nominal) values
+      ('0190a000-0000-7000-8000-000000000020', '0190a000-0000-7000-8000-000000000001', 'P-ACIDO', 'Ácido 30%', 'produto', null),
+      ('0190a000-0000-7000-8000-000000000021', '0190a000-0000-7000-8000-000000000001', 'E-5L', 'Bombona 5 L', 'embalagem', 5.000),
+      ('0190a000-0000-7000-8000-000000000022', '0190a000-0000-7000-8000-000000000001', 'P-FINAL', 'Ácido 30% 5 L', 'produto', null);
+    insert into ordem_producao (id, unidade_id, codigo, produto_final_id, quantidade, status) values
+      ('0190a000-0000-7000-8000-000000000030', '0190a000-0000-7000-8000-000000000001', 'OP1',
+       '0190a000-0000-7000-8000-000000000022', 100, 'liberada');
+    insert into estrutura_ordem_producao (ordem_producao_id, produto_id, quantidade, produto_tipo) values
+      ('0190a000-0000-7000-8000-000000000030', '0190a000-0000-7000-8000-000000000020', 500, 'produto'),
+      ('0190a000-0000-7000-8000-000000000030', '0190a000-0000-7000-8000-000000000021', 100, 'embalagem');
+
+    insert into valvula (id, clp_id, id_global, nome, estacao_id) values
+      ('0190a000-0000-7000-8000-000000000040', '0190a000-0000-7000-8000-000000000002', 3, '101-Y-003',
+       '0190a000-0000-7000-8000-000000000003'),
+      ('0190a000-0000-7000-8000-000000000041', '0190a000-0000-7000-8000-000000000002', 9, '101-Y-009',
+       '0190a000-0000-7000-8000-000000000004');
+    -- O ácido esteve na válvula 3 e saiu; hoje está na 3 de novo e também na 9 (outra estação).
+    insert into valvula_produto (valvula_id, produto_id, inicio, fim) values
+      ('0190a000-0000-7000-8000-000000000040', '0190a000-0000-7000-8000-000000000020', now() - interval '2 days', now() - interval '1 day'),
+      ('0190a000-0000-7000-8000-000000000040', '0190a000-0000-7000-8000-000000000020', now() - interval '1 hour', null),
+      ('0190a000-0000-7000-8000-000000000041', '0190a000-0000-7000-8000-000000000020', now() - interval '1 hour', null);
+
+    insert into equipamento_envase (estacao_id, porta_serial, parametros)
+      values ('0190a000-0000-7000-8000-000000000003', '/dev/ttyS5', '{"valor_frasco": 0.05}');
+    insert into reserva_op (ordem_producao_id, estacao_id)
+      values ('0190a000-0000-7000-8000-000000000030', '0190a000-0000-7000-8000-000000000003');
+  
+    update reserva_op set fim = now();
+commit;

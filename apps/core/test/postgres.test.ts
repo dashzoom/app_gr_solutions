@@ -81,14 +81,47 @@ describe.skipIf(!disponivel)('adaptadores Postgres da estação', () => {
       codigo: 'OP1',
       status: 'liberada',
       data_conclusao: null,
+      descricao: 'Ácido 30% 5 L',
     });
     expect(await cadastro.produto('E-5L')).toMatchObject({ tipo: 'embalagem', peso_nominal: 5 });
     expect((await cadastro.produto('P-ACIDO'))!.peso_nominal).toBeNull();
     const op = (await cadastro.op('OP1'))!.id;
     const acido = (await cadastro.produto('P-ACIDO'))!.id;
     const final = (await cadastro.produto('P-FINAL'))!.id;
-    expect(await cadastro.naEstrutura(op, acido)).toBe(true);
-    expect(await cadastro.naEstrutura(op, final)).toBe(false);
+    const estrutura = await cadastro.estrutura(op);
+    expect(estrutura.map((p) => [p.codigo, p.tipo, p.peso_nominal])).toEqual([
+      ['E-5L', 'embalagem', 5],
+      ['P-ACIDO', 'produto', null],
+    ]);
+    expect(estrutura.some((p) => p.id === acido)).toBe(true);
+    expect(estrutura.some((p) => p.id === final)).toBe(false);
+  });
+
+  it('produtos nas válvulas da estação', async () => {
+    expect(
+      (await cadastro.produtosDaEstacao()).map((pv) => [pv.produto.codigo, pv.valvula.nome]),
+    ).toEqual([['P-ACIDO', '101-Y-003']]);
+  });
+
+  it('parâmetros: padrão, da unidade e da estação (que vence)', async () => {
+    expect((await cadastro.parametros())['operador.identificacao']).toBe('por_op');
+    await c.query(
+      `insert into parametro (unidade_id, estacao_id, chave, valor) values
+         ($1, null, 'operador.identificacao', '"por_turno"'),
+         ($1, null, 'op.confirmar_produto', 'false'),
+         ($1, $2, 'op.confirmar_produto', 'true'),
+         ($1, null, 'envase.reler', '"invalido"')`,
+      [id.unidadeId, id.estacaoId],
+    );
+    const p = await cadastro.parametros();
+    expect(p).toMatchObject({
+      'operador.identificacao': 'por_turno',
+      'op.confirmar_produto': true,
+      'envase.reler': [],
+    });
+    const outra = new CadastroPg(c, { ...id, estacaoId: '0190a000-0000-7000-8000-000000000004' });
+    expect((await outra.parametros())['op.confirmar_produto']).toBe(false);
+    await c.query('update parametro set excluido_em = now()');
   });
 
   it('válvula atual do produto, só desta estação', async () => {
@@ -111,51 +144,78 @@ describe.skipIf(!disponivel)('adaptadores Postgres da estação', () => {
     expect(await cadastro.parametrosEnvase()).toEqual({ valor_frasco: 0.05 });
   });
 
-  it('abre, conclui e encerra produções, que entram no outbox', async () => {
+  it('registra o envase com os consumos numa transação, e tudo entra no outbox', async () => {
     const op = (await cadastro.op('OP1'))!;
-    const nova = {
+    const acido = (await cadastro.produto('P-ACIDO'))!.id;
+    const bombona = (await cadastro.produto('E-5L'))!.id;
+    const envase = {
       ordem_producao_id: op.id,
-      produto_id: (await cadastro.produto('P-ACIDO'))!.id,
-      embalagem_id: (await cadastro.produto('E-5L'))!.id,
+      op_codigo: 'OP1',
+      op_manual: false,
+      produto_id: acido,
+      embalagem_id: bombona,
       valvula_id: '0190a000-0000-7000-8000-000000000040',
       operador_id: '0190a000-0000-7000-8000-000000000010',
       peso_alvo: 5,
       peso_frasco: 0.05,
-    };
-    const p1 = await producoes.abrir(nova);
-    await producoes.concluir(p1, {
       peso_envasado: 5.002,
       tempo_envase: 6.5,
       fora_tolerancia: null,
-    });
+      consumos: [
+        { produto_id: acido, quantidade: 5.002, unidade_medida: 'kg' },
+        { produto_id: bombona, quantidade: 1, unidade_medida: 'un' },
+      ],
+    };
+    const p1 = await producoes.registrar(envase);
     const r = await c.query(
-      `select status, peso_envasado::float as peso, tempo_envase::float as tempo, fim is not null as fim, versao
+      `select status, op_codigo, op_manual, peso_envasado::float as peso,
+              round(extract(epoch from fim - inicio)::numeric, 1)::float as duracao
          from producao where id = $1`,
       [p1],
     );
     expect(r.rows[0]).toEqual({
       status: 'concluido',
+      op_codigo: 'OP1',
+      op_manual: false,
       peso: 5.002,
-      tempo: 6.5,
-      fim: true,
-      versao: '2',
+      duracao: 6.5,
     });
-    await expect(producoes.encerrar(p1, 'cancelado')).rejects.toThrow(/não está em andamento/);
+    const consumos = await c.query(
+      `select quantidade::float, unidade_medida from consumo where producao_id = $1 order by unidade_medida`,
+      [p1],
+    );
+    expect(consumos.rows).toEqual([
+      { quantidade: 5.002, unidade_medida: 'kg' },
+      { quantidade: 1, unidade_medida: 'un' },
+    ]);
 
-    const p2 = await producoes.abrir(nova);
-    await producoes.encerrar(p2, 'falha');
-    await producoes.evento('envase_falha', { producao_id: p2, motivo: 'teste' });
+    // OP manual: sem ordem_producao_id, só o código.
+    await producoes.registrar({
+      ...envase,
+      ordem_producao_id: null,
+      op_codigo: 'X-1',
+      op_manual: true,
+    });
+    // Sem OP e sem ser manual, o banco recusa, e nada fica gravado (nem o consumo).
+    await expect(
+      producoes.registrar({ ...envase, ordem_producao_id: null, op_codigo: 'X-2' }),
+    ).rejects.toThrow(/producao_op/);
+    expect((await c.query(`select count(*)::int as n from consumo`)).rows[0].n).toBe(4);
 
+    await producoes.evento('envase_bloqueado', { motivo: 'teste' });
     const out = await c.query(
       `select entidade, operacao, sobe, desce from sync_outbox
-        where entidade in ('producao', 'evento') order by seq`,
+        where entidade in ('producao', 'consumo', 'evento') order by seq`,
     );
+    const subida = { operacao: 'INSERT', sobe: true, desce: false };
     expect(out.rows).toEqual([
-      { entidade: 'producao', operacao: 'INSERT', sobe: true, desce: false },
-      { entidade: 'producao', operacao: 'UPDATE', sobe: true, desce: false },
-      { entidade: 'producao', operacao: 'INSERT', sobe: true, desce: false },
-      { entidade: 'producao', operacao: 'UPDATE', sobe: true, desce: false },
-      { entidade: 'evento', operacao: 'INSERT', sobe: true, desce: false },
+      { entidade: 'producao', ...subida },
+      { entidade: 'consumo', ...subida },
+      { entidade: 'consumo', ...subida },
+      { entidade: 'producao', ...subida },
+      { entidade: 'consumo', ...subida },
+      { entidade: 'consumo', ...subida },
+      { entidade: 'evento', ...subida },
     ]);
   });
 });

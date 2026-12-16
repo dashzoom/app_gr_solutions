@@ -1,16 +1,36 @@
 import type pg from 'pg';
+import { resolverParametros, type Parametros } from '../motor/parametros.js';
 import type {
   Cadastro,
-  NovaProducao,
+  NovoEnvase,
   Operador,
   OrdemProducao,
   Producoes,
   Produto,
-  ResultadoEnvase,
+  ProdutoNaValvula,
   Valvula,
 } from '../motor/portas.js';
 
 type Banco = Pick<pg.Pool, 'query'>;
+
+/** Roda fn numa transação: com um Pool, num cliente só dele; com um Client, nele mesmo. */
+async function transacao<T>(db: Banco, fn: (q: Banco) => Promise<T>): Promise<T> {
+  const pool = 'connect' in db && 'totalCount' in db ? (db as pg.Pool) : null;
+  const q: Banco & { release?: () => void } = pool ? await pool.connect() : db;
+  try {
+    await q.query('begin');
+    const r = await fn(q);
+    await q.query('commit');
+    return r;
+  } catch (e) {
+    await q.query('rollback').catch(() => undefined);
+    throw e;
+  } finally {
+    q.release?.();
+  }
+}
+
+type LinhaProduto = Omit<Produto, 'peso_nominal'> & { peso_nominal: string | null };
 
 export interface IdentidadeEstacao {
   estacaoId: string;
@@ -70,16 +90,16 @@ export class CadastroPg implements Cadastro {
 
   async op(codigo: string): Promise<OrdemProducao | null> {
     const r = await this.db.query<OrdemProducao>(
-      `select id, codigo, status, data_conclusao
-         from ordem_producao
-        where unidade_id = $1 and codigo = $2 and excluido_em is null`,
+      `select o.id, o.codigo, o.status, o.data_conclusao, coalesce(p.descricao, '') as descricao
+         from ordem_producao o left join produto p on p.id = o.produto_final_id
+        where o.unidade_id = $1 and o.codigo = $2 and o.excluido_em is null`,
       [this.id.unidadeId, codigo],
     );
     return r.rows[0] ?? null;
   }
 
   async produto(codigo: string): Promise<Produto | null> {
-    const r = await this.db.query<Omit<Produto, 'peso_nominal'> & { peso_nominal: string | null }>(
+    const r = await this.db.query<LinhaProduto>(
       `select id, codigo, descricao, tipo, peso_nominal, ativo
          from produto
         where unidade_id = $1 and codigo = $2 and excluido_em is null`,
@@ -89,13 +109,16 @@ export class CadastroPg implements Cadastro {
     return p ? { ...p, peso_nominal: numero(p.peso_nominal) } : null;
   }
 
-  async naEstrutura(opId: string, produtoId: string): Promise<boolean> {
-    const r = await this.db.query(
-      `select 1 from estrutura_ordem_producao
-        where ordem_producao_id = $1 and produto_id = $2 and excluido_em is null`,
-      [opId, produtoId],
+  async estrutura(opId: string): Promise<Produto[]> {
+    const r = await this.db.query<LinhaProduto>(
+      `select p.id, p.codigo, p.descricao, p.tipo, p.peso_nominal, p.ativo
+         from estrutura_ordem_producao e join produto p on p.id = e.produto_id
+        where e.ordem_producao_id = $1 and e.excluido_em is null
+          and p.ativo and p.excluido_em is null
+        order by p.codigo`,
+      [opId],
     );
-    return r.rowCount !== null && r.rowCount > 0;
+    return r.rows.map((p) => ({ ...p, peso_nominal: numero(p.peso_nominal) }));
   }
 
   async valvulaComProduto(produtoId: string): Promise<Valvula | null> {
@@ -109,6 +132,28 @@ export class CadastroPg implements Cadastro {
       [this.id.estacaoId, produtoId],
     );
     return r.rows[0] ?? null;
+  }
+
+  async produtosDaEstacao(): Promise<ProdutoNaValvula[]> {
+    const r = await this.db.query<
+      LinhaProduto & { valvula_id: string; id_global: number; valvula_nome: string }
+    >(
+      `select distinct on (p.id)
+              p.id, p.codigo, p.descricao, p.tipo, p.peso_nominal, p.ativo,
+              v.id as valvula_id, v.id_global, v.nome as valvula_nome
+         from valvula v
+         join valvula_produto vp on vp.valvula_id = v.id and vp.fim is null and vp.excluido_em is null
+         join produto p on p.id = vp.produto_id and p.ativo and p.excluido_em is null
+        where v.estacao_id = $1 and v.ativa and v.excluido_em is null and p.tipo = 'produto'
+        order by p.id, v.id_global`,
+      [this.id.estacaoId],
+    );
+    return r.rows
+      .map(({ valvula_id, id_global, valvula_nome, ...p }) => ({
+        produto: { ...p, peso_nominal: numero(p.peso_nominal) },
+        valvula: { id: valvula_id, id_global, nome: valvula_nome },
+      }))
+      .sort((a, b) => a.valvula.id_global - b.valvula.id_global);
   }
 
   async reservaLocal(opId: string): Promise<'minha' | 'outra' | null> {
@@ -129,6 +174,16 @@ export class CadastroPg implements Cadastro {
     );
     return r.rows[0]?.parametros ?? {};
   }
+
+  async parametros(): Promise<Parametros> {
+    const r = await this.db.query<{ chave: string; valor: unknown; da_estacao: boolean }>(
+      `select chave, valor, estacao_id is not null as da_estacao
+         from parametro
+        where unidade_id = $1 and (estacao_id is null or estacao_id = $2) and excluido_em is null`,
+      [this.id.unidadeId, this.id.estacaoId],
+    );
+    return resolverParametros(r.rows);
+  }
 }
 
 export class ProducoesPg implements Producoes {
@@ -137,40 +192,42 @@ export class ProducoesPg implements Producoes {
     private readonly id: IdentidadeEstacao,
   ) {}
 
-  async abrir(p: NovaProducao): Promise<string> {
-    const r = await this.db.query<{ id: string }>(
-      `insert into producao (estacao_id, ordem_producao_id, produto_id, embalagem_id, valvula_id,
-                             operador_id, peso_alvo, peso_frasco)
-       values ($1, $2, $3, $4, $5, $6, $7, $8)
-       returning id`,
-      [
-        this.id.estacaoId,
-        p.ordem_producao_id,
-        p.produto_id,
-        p.embalagem_id,
-        p.valvula_id,
-        p.operador_id,
-        p.peso_alvo,
-        p.peso_frasco,
-      ],
-    );
-    return r.rows[0]!.id;
-  }
-
-  async concluir(id: string, r: ResultadoEnvase): Promise<void> {
-    await this.atualizar(
-      `update producao set status = 'concluido', fim = now(),
-              peso_envasado = $2, tempo_envase = $3, fora_tolerancia = $4
-        where id = $1 and status = 'em_andamento'`,
-      [id, r.peso_envasado, r.tempo_envase, r.fora_tolerancia],
-    );
-  }
-
-  async encerrar(id: string, status: 'cancelado' | 'falha'): Promise<void> {
-    await this.atualizar(
-      `update producao set status = $2, fim = now() where id = $1 and status = 'em_andamento'`,
-      [id, status],
-    );
+  async registrar(e: NovoEnvase): Promise<string> {
+    return transacao(this.db, async (q) => {
+      const r = await q.query<{ id: string }>(
+        `insert into producao (estacao_id, ordem_producao_id, op_codigo, op_manual, produto_id,
+                               embalagem_id, valvula_id, operador_id, peso_alvo, peso_frasco,
+                               peso_envasado, tempo_envase, fora_tolerancia, status, inicio, fim)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'concluido',
+                 now() - make_interval(secs => $14), now())
+         returning id`,
+        [
+          this.id.estacaoId,
+          e.ordem_producao_id,
+          e.op_codigo,
+          e.op_manual,
+          e.produto_id,
+          e.embalagem_id,
+          e.valvula_id,
+          e.operador_id,
+          e.peso_alvo,
+          e.peso_frasco,
+          e.peso_envasado,
+          e.tempo_envase,
+          e.fora_tolerancia,
+          e.tempo_envase,
+        ],
+      );
+      const id = r.rows[0]!.id;
+      for (const c of e.consumos) {
+        await q.query(
+          `insert into consumo (producao_id, produto_id, quantidade, unidade_medida)
+           values ($1, $2, $3, $4)`,
+          [id, c.produto_id, c.quantidade, c.unidade_medida],
+        );
+      }
+      return id;
+    });
   }
 
   async evento(tipo: string, dados: Record<string, unknown>): Promise<void> {
@@ -179,10 +236,5 @@ export class ProducoesPg implements Producoes {
       tipo,
       dados,
     ]);
-  }
-
-  private async atualizar(sql: string, params: unknown[]): Promise<void> {
-    const r = await this.db.query(sql, params);
-    if (r.rowCount !== 1) throw new Error(`produção ${params[0]} não está em andamento`);
   }
 }

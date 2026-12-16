@@ -17,7 +17,10 @@ export interface OpcoesServidor {
   keepaliveMs?: number;
 }
 
-const pedidoCmd = z.object({ acao: z.enum(['confirmar', 'cancelar', 'sair']) });
+const pedidoCmd = z.object({
+  acao: z.enum(['liberar', 'encerrar_op', 'sair', 'op_manual_confirmar', 'op_manual_descartar']),
+});
+const pedidoEscolha = z.object({ codigo: z.string().min(1).max(64) });
 const pedidoLeitura = z.object({
   tipo: z.enum(['operador', 'op', 'produto', 'embalagem']),
   valor: z.string().trim().min(1).max(64),
@@ -76,6 +79,24 @@ export function criarServidor(o: OpcoesServidor): Express {
       msg_id: uuidv7(),
       valor: r.data.valor,
       tipo: r.data.tipo,
+      origem: 'tela',
+    });
+    await publicar(res, topicos.leitorLeitura(o.estacao), msg);
+  });
+
+  // Escolha do produto na lista (OP manual ou mais de um produto da OP nesta estação):
+  // vale mesmo sem digitação, mas só um produto que está na lista agora.
+  app.post('/api/escolher', async (req, res) => {
+    const r = pedidoEscolha.safeParse(req.body);
+    if (!r.success) return void res.status(400).json({ erro: 'escolha inválida' });
+    if (!o.tela.painel().opcoesProduto.some((p) => p.codigo === r.data.codigo)) {
+      return void res.status(409).json({ erro: `${r.data.codigo} não está entre os produtos` });
+    }
+    const msg = mensagens.leitorLeitura.parse({
+      ts: Date.now(),
+      msg_id: uuidv7(),
+      valor: r.data.codigo,
+      tipo: 'produto',
       origem: 'tela',
     });
     await publicar(res, topicos.leitorLeitura(o.estacao), msg);

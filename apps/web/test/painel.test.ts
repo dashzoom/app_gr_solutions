@@ -3,17 +3,24 @@ import { montarPainel, type EstadoCore, type Entrada } from '../src/painel.js';
 
 const estado = (e: Partial<EstadoCore> = {}): EstadoCore => ({
   fase: 'sem_operador',
+  identificacao: 'por_op',
   operador: null,
   op: null,
+  op_manual: false,
+  op_pendente: null,
   produto: null,
+  produto_confirmado: false,
   embalagem: null,
+  embalagem_confirmada: false,
+  opcoes_produto: [],
   valvula: null,
   reserva_offline: false,
   setpoint: null,
   valor_frasco: null,
   peso_balanca: null,
-  producao_id: null,
+  envases_na_op: 0,
   ultimo_envase: null,
+  preparo_falhou: false,
   bloqueios: [],
   mensagem: null,
   ...e,
@@ -31,98 +38,139 @@ const entrada = (e: Partial<Entrada> = {}): Entrada => ({
 
 const lidos = {
   operador: { codigo: 'C100', descricao: 'Ana' },
-  op: { codigo: 'OP1', descricao: 'OP1' },
+  op: { codigo: 'OP1', descricao: 'Ácido 30% 5 L' },
   produto: { codigo: 'P-ACIDO', descricao: 'Ácido 30%' },
   embalagem: { codigo: 'E-5L', descricao: 'Bombona 5 L' },
 };
+const tudoConfirmado = {
+  ...lidos,
+  produto_confirmado: true,
+  embalagem_confirmada: true,
+  valvula: { id_global: 3, nome: '101-Y-003' },
+};
+const situacoes = (p: ReturnType<typeof montarPainel>) =>
+  Object.fromEntries(p.leituras.map((l) => [l.tipo, l.situacao]));
 
 describe('painel da estação', () => {
   it('sem estado do core: cortina e nada a fazer', () => {
     const p = montarPainel(entrada({ estado: null }));
     expect(p.coreOnline).toBe(false);
     expect(p.fase.texto).toBe('Aguardando o core da estação');
-    expect(p.principal).toMatchObject({ acao: 'confirmar', habilitado: false });
-    expect(p.leituras.every((l) => !l.digitavel)).toBe(true);
+    expect(p.principal).toBeNull();
+    expect(p.leituras.every((l) => !l.toque)).toBe(true);
   });
 
   it('core com status offline (LWT) também vira cortina', () => {
-    const p = montarPainel(entrada({ status: { core: { estado: 'offline' } } }));
-    expect(p.coreOnline).toBe(false);
+    expect(montarPainel(entrada({ status: { core: { estado: 'offline' } } })).coreOnline).toBe(
+      false,
+    );
   });
 
-  it('sem operador: pede o crachá, e o crachá não é digitável por padrão', () => {
+  it('sem operador: pede o crachá, que não é digitável por padrão', () => {
     const p = montarPainel(entrada());
     expect(p.fase.texto).toBe('Leia o crachá');
     expect(p.leituras.find((l) => l.proxima)?.tipo).toBe('operador');
-    expect(p.leituras.map((l) => l.digitavel)).toEqual([false, false, false, false]);
+    expect(p.leituras.map((l) => l.toque)).toEqual([null, null, null, null]);
     expect(p.sair).toBe(false);
   });
 
-  it('com operador: a próxima é a OP e as outras leituras podem ser digitadas', () => {
+  it('OP da integração: produto e embalagem a confirmar', () => {
     const p = montarPainel(
-      entrada({ estado: estado({ fase: 'lendo', operador: lidos.operador }) }),
+      entrada({ estado: estado({ fase: 'lendo', ...lidos, envases_na_op: 0 }) }),
     );
-    expect(p.fase.texto).toBe('Leia a OP');
-    expect(p.leituras.find((l) => l.proxima)?.tipo).toBe('op');
-    expect(p.leituras.filter((l) => l.digitavel).map((l) => l.tipo)).toEqual([
-      'op',
-      'produto',
-      'embalagem',
-    ]);
-    expect(p.sair).toBe(true);
+    expect(situacoes(p)).toEqual({
+      operador: 'ok',
+      op: 'ok',
+      produto: 'confirmar',
+      embalagem: 'confirmar',
+    });
+    expect(p.fase.texto).toBe('Confirme o produto: leia o código');
+    expect(p.leituras.find((l) => l.proxima)?.tipo).toBe('produto');
+    expect(p.principal).toMatchObject({ acao: 'encerrar_op', estilo: 'perigo' });
+    expect(p.principal?.confirmar).toBe('Encerrar a OP OP1? 0 envases nesta OP.');
+    expect(p.nestaOp).toBe('0 envases');
   });
 
-  it('mostra a válvula no produto e a reserva local na OP', () => {
+  it('produto para escolher na lista', () => {
+    const opcoes = [{ codigo: 'P-ACIDO', descricao: 'Ácido 30%', valvula: '101-Y-003' }];
     const p = montarPainel(
       entrada({
         estado: estado({
           fase: 'lendo',
-          ...lidos,
-          embalagem: null,
-          reserva_offline: true,
-          valvula: { id_global: 3, nome: '101-Y-003' },
+          operador: lidos.operador,
+          op: lidos.op,
+          opcoes_produto: opcoes,
         }),
       }),
     );
-    expect(p.leituras.find((l) => l.tipo === 'produto')?.extra).toBe('Válvula 101-Y-003');
-    expect(p.leituras.find((l) => l.tipo === 'op')?.extra).toMatch(/Reserva local/);
+    expect(p.fase.texto).toBe('Escolha o produto');
+    expect(p.leituras.find((l) => l.tipo === 'produto')).toMatchObject({
+      situacao: 'escolher',
+      toque: 'escolher',
+    });
+    expect(p.opcoesProduto).toEqual(opcoes);
   });
 
-  it('pronto sem bloqueio libera o início; com bloqueio, não', () => {
-    const pronto = estado({ fase: 'pronto', ...lidos, setpoint: 5, valor_frasco: 0.05 });
-    const p = montarPainel(entrada({ estado: pronto }));
-    expect(p.fase).toMatchObject({ texto: 'Pronto para envasar', nivel: 'ok' });
-    expect(p.principal).toMatchObject({ acao: 'confirmar', habilitado: true });
-    expect(p.peso.setpoint).toBe('5,000 kg');
-    expect(p.peso.frasco).toBe('0,050 kg');
-
-    const b = montarPainel(entrada({ estado: { ...pronto, bloqueios: ['conn-clp parado'] } }));
-    expect(b.fase).toMatchObject({ texto: 'Bloqueado', nivel: 'erro' });
-    expect(b.principal.habilitado).toBe(false);
-    expect(b.bloqueios).toEqual(['conn-clp parado']);
-  });
-
-  it('durante o envase: só cancelar, sem digitação nem troca de operador', () => {
-    const p = montarPainel(
-      entrada({ estado: estado({ fase: 'envasando', ...lidos, peso_balanca: 2.5 }) }),
+  it('OP manual: pergunta pendente e depois a marca na OP', () => {
+    const pendente = montarPainel(
+      entrada({ estado: estado({ fase: 'lendo', operador: lidos.operador, op_pendente: 'X-1' }) }),
     );
-    expect(p.principal).toMatchObject({ acao: 'cancelar', habilitado: true });
-    expect(p.leituras.some((l) => l.digitavel || l.proxima)).toBe(false);
-    expect(p.sair).toBe(false);
-    expect(p.peso.balanca).toBe('2,500 kg');
+    expect(pendente.opPendente).toBe('X-1');
+    expect(pendente.fase).toMatchObject({ texto: 'OP X-1 fora da integração', nivel: 'aviso' });
+    const manual = montarPainel(
+      entrada({ estado: estado({ fase: 'lendo', ...lidos, op_manual: true }) }),
+    );
+    expect(manual.leituras.find((l) => l.tipo === 'op')?.extra).toBe(
+      'OP manual (fora da integração)',
+    );
   });
 
-  it('último envase, fora da tolerância vira aviso; totais do dia', () => {
+  it('liberado: tudo confirmado, válvula no produto, contadores e último envase', () => {
     const p = montarPainel(
       entrada({
         estado: estado({
-          ultimo_envase: { peso_envasado: 5.003, tempo_envase: 6.2, fora_tolerancia: 'alto' },
+          fase: 'liberado',
+          ...tudoConfirmado,
+          setpoint: 5,
+          valor_frasco: 0.05,
+          peso_balanca: 2.5,
+          envases_na_op: 12,
+          ultimo_envase: {
+            id: '01a27f89-25cf-7d29-927e-baa5149ee73c',
+            peso_envasado: 5.003,
+            tempo_envase: 6.2,
+            fora_tolerancia: 'alto',
+          },
         }),
-        hoje: { envases: 12, kg: 60.04 },
+        hoje: { envases: 1, kg: 60.04 },
       }),
     );
-    expect(p.ultimo).toEqual({ texto: '5,003 kg em 6,2 s (peso alto)', nivel: 'aviso' });
-    expect(p.hoje).toEqual({ envases: '12 envases', kg: '60,0 kg' });
+    expect(p.fase).toMatchObject({ texto: 'Liberado: envase no DA-300', nivel: 'ok' });
+    expect(Object.values(situacoes(p))).toEqual(['ok', 'ok', 'ok', 'ok']);
+    expect(p.leituras.find((l) => l.tipo === 'produto')?.extra).toBe('Válvula 101-Y-003');
+    expect(p.peso).toEqual({ balanca: '2,500 kg', setpoint: '5,000 kg', frasco: '0,050 kg' });
+    expect(p.ultimo).toEqual({
+      texto: '5,003 kg em 6,2 s (peso alto)',
+      nivel: 'aviso',
+      id: '01a27f89-25cf-7d29-927e-baa5149ee73c',
+    });
+    expect(p.nestaOp).toBe('12 envases');
+    expect(p.hoje).toEqual({ envases: '1 envase', kg: '60,0 kg' });
+  });
+
+  it('bloqueado e preparo sem confirmação', () => {
+    const b = montarPainel(
+      entrada({
+        estado: estado({ fase: 'pronto', ...tudoConfirmado, bloqueios: ['conn-clp parado'] }),
+      }),
+    );
+    expect(b.fase).toMatchObject({ texto: 'Bloqueado', nivel: 'erro' });
+    expect(b.principal?.acao).toBe('encerrar_op');
+    const f = montarPainel(
+      entrada({ estado: estado({ fase: 'pronto', ...tudoConfirmado, preparo_falhou: true }) }),
+    );
+    expect(f.fase.texto).toBe('O DA-300 não confirmou o setpoint');
+    expect(f.principal).toMatchObject({ acao: 'liberar', estilo: 'primario', confirmar: null });
   });
 
   it('equipamentos: sem sinal, parado, sem resposta e ok', () => {

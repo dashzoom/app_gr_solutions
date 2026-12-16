@@ -1,40 +1,46 @@
 import { da300Zerado, type Da300Valores, type Sistema } from '@envase/shared';
 import { describe, expect, it } from 'vitest';
 import { MotorEnvase, type OpcoesMotor } from '../src/motor/motor.js';
+import { PARAMETROS_PADRAO, type Parametros } from '../src/motor/parametros.js';
 import type {
   Cadastro,
   EstadoEstacao,
-  NovaProducao,
+  NovoEnvase,
   Operador,
   OrdemProducao,
   Producoes,
   Produto,
+  ProdutoNaValvula,
   RespostaReserva,
-  ResultadoEnvase,
   Saidas,
   Valvula,
 } from '../src/motor/portas.js';
 
 // ---------------------------------------------------------------- dados de teste
 
-const OPERADOR: Operador = {
-  id: 'u1',
-  codigo: 'C100',
-  nome: 'Ana',
-  ativo: true,
-  pode_operar: true,
-};
+const ANA: Operador = { id: 'u1', codigo: 'C100', nome: 'Ana', ativo: true, pode_operar: true };
+const BIA: Operador = { ...ANA, id: 'u2', codigo: 'C200', nome: 'Bia' };
 const SEM_PERMISSAO: Operador = {
-  ...OPERADOR,
-  id: 'u2',
-  codigo: 'C200',
-  nome: 'Bia',
+  ...ANA,
+  id: 'u3',
+  codigo: 'C300',
+  nome: 'Caio',
   pode_operar: false,
 };
-const OP: OrdemProducao = { id: 'op1', codigo: 'OP1', status: 'liberada', data_conclusao: null };
-const OP2: OrdemProducao = { id: 'op2', codigo: 'OP2', status: 'liberada', data_conclusao: null };
-const OP_CONCLUIDA: OrdemProducao = { ...OP, id: 'op3', codigo: 'OP3', data_conclusao: new Date() };
-const OP_SUSPENSA: OrdemProducao = { ...OP, id: 'op4', codigo: 'OP4', status: 'suspensa' };
+const op = (id: string, codigo: string, extra: Partial<OrdemProducao> = {}): OrdemProducao => ({
+  id,
+  codigo,
+  status: 'liberada',
+  data_conclusao: null,
+  descricao: `Final ${codigo}`,
+  ...extra,
+});
+const OP1 = op('op1', 'OP1');
+const OP2 = op('op2', 'OP2');
+const OP_DOIS = op('op5', 'OP5'); // dois produtos da estrutura nas válvulas daqui
+const OP_FORA = op('op6', 'OP6'); // produto que não está em nenhuma válvula daqui
+const OP_CONCLUIDA = op('op3', 'OP3', { data_conclusao: new Date() });
+const OP_SUSPENSA = op('op4', 'OP4', { status: 'suspensa' });
 const prod = (id: string, tipo: Produto['tipo'], peso: number | null = null): Produto => ({
   id,
   codigo: id.toUpperCase(),
@@ -48,19 +54,27 @@ const OUTRO = prod('outro', 'produto');
 const SEM_VALVULA = prod('semv', 'produto');
 const BOMBONA = prod('bomb5', 'embalagem', 5);
 const BOMBONA_20 = prod('bomb20', 'embalagem', 20);
-const VALVULA: Valvula = { id: 'v7', id_global: 7, nome: '101-Y-007' };
+const SEM_PESO = prod('sempeso', 'embalagem');
+const V7: Valvula = { id: 'v7', id_global: 7, nome: '101-Y-007' };
+const V8: Valvula = { id: 'v8', id_global: 8, nome: '101-Y-008' };
 
 class CadastroFalso implements Cadastro {
-  operadores = [OPERADOR, SEM_PERMISSAO];
-  ops = [OP, OP2, OP_CONCLUIDA, OP_SUSPENSA];
-  produtos = [ACIDO, OUTRO, SEM_VALVULA, BOMBONA, BOMBONA_20];
-  estrutura = new Set(['op1:acido', 'op1:bomb5', 'op1:semv', 'op2:acido', 'op2:bomb20']);
-  valvulas = new Map([
-    ['acido', VALVULA],
-    ['outro', { ...VALVULA, id: 'v8', id_global: 8 }],
+  operadores = [ANA, BIA, SEM_PERMISSAO];
+  ops = [OP1, OP2, OP_DOIS, OP_FORA, OP_CONCLUIDA, OP_SUSPENSA];
+  produtos = [ACIDO, OUTRO, SEM_VALVULA, BOMBONA, BOMBONA_20, SEM_PESO];
+  estruturas = new Map<string, Produto[]>([
+    ['op1', [ACIDO, BOMBONA]],
+    ['op2', [ACIDO, BOMBONA_20]],
+    ['op5', [ACIDO, OUTRO, BOMBONA]],
+    ['op6', [SEM_VALVULA, BOMBONA]],
   ]);
+  naEstacao: ProdutoNaValvula[] = [
+    { produto: ACIDO, valvula: V7 },
+    { produto: OUTRO, valvula: V8 },
+  ];
   reservas = new Map<string, 'minha' | 'outra'>();
-  parametros: Record<string, unknown> = { valor_frasco: 0.05 };
+  envase: Record<string, unknown> = { valor_frasco: 0.05 };
+  params: Partial<Parametros> = {};
   async operador(c: string) {
     return this.operadores.find((u) => u.codigo === c) ?? null;
   }
@@ -70,35 +84,33 @@ class CadastroFalso implements Cadastro {
   async produto(c: string) {
     return this.produtos.find((p) => p.codigo === c) ?? null;
   }
-  async naEstrutura(op: string, p: string) {
-    return this.estrutura.has(`${op}:${p}`);
+  async estrutura(opId: string) {
+    return this.estruturas.get(opId) ?? [];
   }
   async valvulaComProduto(p: string) {
-    return this.valvulas.get(p) ?? null;
+    return this.naEstacao.find((pv) => pv.produto.id === p)?.valvula ?? null;
   }
-  async reservaLocal(op: string) {
-    return this.reservas.get(op) ?? null;
+  async produtosDaEstacao() {
+    return this.naEstacao;
+  }
+  async reservaLocal(opId: string) {
+    return this.reservas.get(opId) ?? null;
   }
   async parametrosEnvase() {
-    return this.parametros;
+    return this.envase;
+  }
+  async parametros() {
+    return { ...PARAMETROS_PADRAO, ...this.params };
   }
 }
 
 class ProducoesFalsas implements Producoes {
-  abertas: (NovaProducao & { id: string })[] = [];
-  concluidas = new Map<string, ResultadoEnvase>();
-  encerradas = new Map<string, string>();
+  registradas: (NovoEnvase & { id: string })[] = [];
   eventos: { tipo: string; dados: Record<string, unknown> }[] = [];
-  async abrir(p: NovaProducao) {
-    const id = `0190a000-0000-7000-8000-00000000000${this.abertas.length + 1}`;
-    this.abertas.push({ ...p, id });
+  async registrar(e: NovoEnvase) {
+    const id = `0190a000-0000-7000-8000-00000000000${this.registradas.length + 1}`;
+    this.registradas.push({ ...e, id });
     return id;
-  }
-  async concluir(id: string, r: ResultadoEnvase) {
-    this.concluidas.set(id, r);
-  }
-  async encerrar(id: string, status: string) {
-    this.encerradas.set(id, status);
   }
   async evento(tipo: string, dados: Record<string, unknown>) {
     this.eventos.push({ tipo, dados });
@@ -125,44 +137,57 @@ class SaidasFalsas implements Saidas {
   get ultimoClp() {
     return this.clps.at(-1)!.sistema;
   }
+  /** Validações operador/produto/embalagem e Comando, como "1101". */
+  get bits() {
+    const s = this.ultimoClp;
+    return [s.validacao_operador, s.validacao_produto, s.validacao_embalagem, s.comando]
+      .map(Number)
+      .join('');
+  }
 }
 
-function montar(opcoes: Partial<OpcoesMotor> = {}) {
+function montar(params: Partial<Parametros> = {}, opcoes: Partial<OpcoesMotor> = {}) {
   let agora = 1_000_000;
   const cadastro = new CadastroFalso();
+  cadastro.params = params;
   const producoes = new ProducoesFalsas();
   const saidas = new SaidasFalsas();
   let reserva: RespostaReserva = { concedida: true };
-  const motor = new MotorEnvase(cadastro, producoes, { pedir: async () => reserva }, saidas, {
-    opStatusLiberados: ['liberada'],
-    agora: () => agora,
-    ...opcoes,
-  });
+  const pedidos: string[] = [];
+  const motor = new MotorEnvase(
+    cadastro,
+    producoes,
+    {
+      pedir: async (id) => {
+        pedidos.push(id);
+        return reserva;
+      },
+    },
+    saidas,
+    { opStatusLiberados: ['liberada'], agora: () => agora, ...opcoes },
+  );
   const { valor_envasado: _, ...zerado } = da300Zerado();
+  /** O DA-300 mostrando setpoint e frasco. */
   const balanca = (sp: number, fr: number, extra: Partial<typeof zerado> = {}) =>
-    motor.estadoBalanca({
-      ...zerado,
-      setpoint: sp,
-      valor_frasco: fr,
-      envase_habilitado: true,
-      ...extra,
-    });
+    motor.estadoBalanca({ ...zerado, setpoint: sp, valor_frasco: fr, ...extra });
   const equipamentosOk = async () => {
     await motor.statusBalanca({ estado: 'online', equipamento: 'ok' });
     await motor.statusClp({ estado: 'online', equipamento: 'ok' });
     await balanca(1, 0);
   };
+  const ler = (tipo: 'operador' | 'op' | 'produto' | 'embalagem' | 'desconhecido', valor: string) =>
+    motor.ler({ tipo, valor });
+  /** Crachá, OP1 e as confirmações de produto e embalagem. */
   const lerTudo = async () => {
-    await motor.ler({ tipo: 'operador', valor: 'C100' });
-    await motor.ler({ tipo: 'op', valor: 'OP1' });
-    await motor.ler({ tipo: 'produto', valor: 'ACIDO' });
-    await motor.ler({ tipo: 'embalagem', valor: 'BOMB5' });
+    await ler('operador', 'C100');
+    await ler('op', 'OP1');
+    await ler('produto', 'ACIDO');
+    await ler('embalagem', 'BOMB5');
   };
-  /** Até a válvula liberada (fase envasando). */
+  /** Até a estação liberada (Comando = 1). */
   const liberar = async () => {
     await equipamentosOk();
     await lerTudo();
-    await motor.confirmar();
     await balanca(5, 0.05);
   };
   const envase = { peso_envasado: 5.002, tempo_envase: 6.5, peso_alto: false, peso_baixo: false };
@@ -173,9 +198,11 @@ function montar(opcoes: Partial<OpcoesMotor> = {}) {
     saidas,
     balanca,
     equipamentosOk,
+    ler,
     lerTudo,
     liberar,
     envase,
+    pedidos,
     setReserva: (r: RespostaReserva) => (reserva = r),
     avancar: (ms: number) => (agora += ms),
     get estado() {
@@ -187,308 +214,392 @@ function montar(opcoes: Partial<OpcoesMotor> = {}) {
 // ---------------------------------------------------------------- ciclo completo
 
 describe('ciclo de envase', () => {
-  it('leituras → validações no CLP → confirma → setpoint → Comando → envase → registro', async () => {
-    const m = montar();
-    await m.equipamentosOk();
-    expect(m.estado.fase).toBe('sem_operador');
+  it('OP da integração: estrutura preenche, operador confirma, libera e registra cada envase', async () => {
+    const t = montar();
+    await t.equipamentosOk();
+    expect(t.estado.fase).toBe('sem_operador');
 
-    await m.motor.ler({ tipo: 'operador', valor: 'C100' });
-    expect(m.saidas.ultimoClp).toMatchObject({
-      validacao_operador: true,
-      validacao_produto: false,
+    await t.ler('operador', 'C100');
+    expect(t.saidas.bits).toBe('1000');
+    await t.ler('op', 'OP1');
+    // Produto e embalagem vêm da estrutura, ainda sem confirmação.
+    expect(t.estado).toMatchObject({
+      fase: 'lendo',
+      op: { codigo: 'OP1', descricao: 'Final OP1' },
+      produto: { codigo: 'ACIDO' },
+      produto_confirmado: false,
+      embalagem: { codigo: 'BOMB5' },
+      embalagem_confirmada: false,
     });
-    await m.motor.ler({ tipo: 'op', valor: 'OP1' });
-    await m.motor.ler({ tipo: 'produto', valor: 'ACIDO' });
-    expect(m.saidas.ultimoClp).toMatchObject({
-      validacao_produto: true,
-      valvula_ativa: 7,
-      comando: false,
-    });
-    expect(m.estado.fase).toBe('lendo');
-    await m.motor.ler({ tipo: 'embalagem', valor: 'BOMB5' });
-    expect(m.estado.fase).toBe('pronto');
-    expect(m.saidas.ultimoClp).toEqual({
-      validacao_operador: true,
-      validacao_produto: true,
-      validacao_embalagem: true,
-      reserva01: false,
-      reserva02: false,
-      reserva03: false,
-      comando: false,
-      valvula_ativa: 7,
-    });
+    expect(t.saidas.bits).toBe('1000');
+    expect(t.saidas.ultimoClp.valvula_ativa).toBe(0);
 
-    await m.motor.confirmar();
-    expect(m.saidas.setpoints).toEqual([[5, 0.05]]);
-    expect(m.estado.fase).toBe('preparando');
-    expect(m.saidas.ultimoClp.comando).toBe(false);
+    await t.ler('produto', 'ACIDO');
+    expect(t.saidas.bits).toBe('1100');
+    expect(t.saidas.ultimoClp.valvula_ativa).toBe(7);
 
-    // O DA-300 ainda com o frasco antigo (as duas escritas são separadas): espera.
-    await m.balanca(5, 0);
-    expect(m.estado.fase).toBe('preparando');
-    expect(m.producoes.abertas).toHaveLength(0);
+    // Com a embalagem, o setpoint vai sozinho ao DA-300; o Comando espera ele mostrar.
+    await t.ler('embalagem', 'BOMB5');
+    expect(t.saidas.setpoints).toEqual([[5, 0.05]]);
+    expect(t.estado.fase).toBe('preparando');
+    expect(t.saidas.bits).toBe('1110');
+    await t.balanca(5, 0.05);
+    expect(t.estado.fase).toBe('liberado');
+    expect(t.saidas.bits).toBe('1111');
 
-    await m.balanca(5, 0.05);
-    expect(m.estado.fase).toBe('envasando');
-    expect(m.saidas.ultimoClp.comando).toBe(true);
-    expect(m.producoes.abertas[0]).toMatchObject({
+    // O operador envasa no DA-300 quantas vezes quiser; cada envase é registrado.
+    await t.motor.envaseConcluido(t.envase);
+    await t.motor.envaseConcluido({ ...t.envase, peso_envasado: 4.998 });
+    expect(t.producoes.registradas).toHaveLength(2);
+    expect(t.producoes.registradas[0]).toMatchObject({
       ordem_producao_id: 'op1',
+      op_codigo: 'OP1',
+      op_manual: false,
       produto_id: 'acido',
       embalagem_id: 'bomb5',
       valvula_id: 'v7',
       operador_id: 'u1',
       peso_alvo: 5,
       peso_frasco: 0.05,
-    });
-
-    await m.motor.envaseConcluido(m.envase);
-    const id = m.producoes.abertas[0]!.id;
-    expect(m.producoes.concluidas.get(id)).toEqual({
       peso_envasado: 5.002,
-      tempo_envase: 6.5,
       fora_tolerancia: null,
+      consumos: [
+        { produto_id: 'acido', quantidade: 5.002, unidade_medida: 'kg' },
+        { produto_id: 'bomb5', quantidade: 1, unidade_medida: 'un' },
+      ],
     });
-    expect(m.saidas.ultimoClp.comando).toBe(false);
-    expect(m.saidas.clps.at(-1)!.balanca.valor_envasado).toBe(5.002);
-    expect(m.saidas.etiquetas[0]).toMatchObject({
-      producaoId: id,
-      dados: {
-        op: 'OP1',
-        produto: 'ACIDO',
-        embalagem: 'BOMB5',
-        peso_envasado: 5.002,
-        operador: 'Ana',
-      },
-    });
-    // As leituras continuam: o próximo envase só pede a confirmação.
-    expect(m.estado.fase).toBe('pronto');
-    expect(m.estado.ultimo_envase).toEqual({
+    // Etiqueta com o UUID da produção.
+    const [et] = t.saidas.etiquetas;
+    expect(et!.producaoId).toBe(t.producoes.registradas[0]!.id);
+    expect(et!.dados).toMatchObject({
+      producao_id: et!.producaoId,
+      op: 'OP1',
       peso_envasado: 5.002,
-      tempo_envase: 6.5,
-      fora_tolerancia: null,
     });
+    expect(t.estado).toMatchObject({
+      fase: 'liberado',
+      envases_na_op: 2,
+      ultimo_envase: { id: t.producoes.registradas[1]!.id, peso_envasado: 4.998 },
+    });
+    expect(t.saidas.bits).toBe('1111');
   });
 
-  it('com relerAposEnvase, pede a embalagem de novo a cada envase', async () => {
-    const m = montar({ relerAposEnvase: ['embalagem'] });
-    await m.liberar();
-    await m.motor.envaseConcluido(m.envase);
-    expect(m.estado.fase).toBe('lendo');
-    expect(m.estado.embalagem).toBeNull();
-    expect(m.saidas.ultimoClp.validacao_embalagem).toBe(false);
+  it('sem confirmação nos parâmetros, a OP já libera', async () => {
+    const t = montar({ 'op.confirmar_produto': false, 'op.confirmar_embalagem': false });
+    await t.equipamentosOk();
+    await t.ler('operador', 'C100');
+    await t.ler('op', 'OP1');
+    expect(t.estado.fase).toBe('preparando');
+    await t.balanca(5, 0.05);
+    expect(t.saidas.bits).toBe('1111');
+  });
+
+  it('envase.reler: pede a embalagem de novo depois de cada envase', async () => {
+    const t = montar({ 'envase.reler': ['embalagem'] });
+    await t.liberar();
+    await t.motor.envaseConcluido(t.envase);
+    expect(t.estado).toMatchObject({ fase: 'lendo', embalagem_confirmada: false });
+    expect(t.saidas.bits).toBe('1100');
+    await t.ler('embalagem', 'BOMB5');
+    // O DA-300 já mostra o setpoint: libera na hora.
+    expect(t.estado.fase).toBe('liberado');
   });
 
   it('registra o envase fora da tolerância', async () => {
-    const m = montar();
-    await m.liberar();
-    await m.motor.envaseConcluido({ ...m.envase, peso_envasado: 5.2, peso_alto: true });
-    expect([...m.producoes.concluidas.values()][0]!.fora_tolerancia).toBe('alto');
-    expect(m.estado.mensagem).toMatchObject({ nivel: 'aviso' });
+    const t = montar();
+    await t.liberar();
+    await t.motor.envaseConcluido({ ...t.envase, peso_alto: true });
+    expect(t.producoes.registradas[0]!.fora_tolerancia).toBe('alto');
+    expect(t.estado.mensagem).toMatchObject({ nivel: 'aviso' });
   });
 
-  it('não libera sem os equipamentos respondendo', async () => {
-    const m = montar();
-    await m.lerTudo();
-    await m.motor.confirmar();
-    expect(m.estado.fase).toBe('pronto');
-    expect(m.saidas.setpoints).toHaveLength(0);
-    expect(m.estado.mensagem!.texto).toMatch(/aguardando o DA-300.*aguardando o CLP/);
+  it('não prepara sem os equipamentos respondendo', async () => {
+    const t = montar();
+    await t.lerTudo();
+    expect(t.estado.fase).toBe('pronto');
+    expect(t.estado.bloqueios).toEqual(['aguardando o DA-300', 'aguardando o CLP']);
+    expect(t.saidas.setpoints).toEqual([]);
+    await t.equipamentosOk();
+    expect(t.estado.fase).toBe('preparando');
   });
 
   it('repete o comando ao CLP mesmo sem mudança', async () => {
-    const m = montar();
-    await m.equipamentosOk();
-    const n = m.saidas.clps.length;
-    await m.motor.tick();
-    expect(m.saidas.clps.length).toBe(n);
-    m.avancar(500);
-    await m.motor.tick();
-    expect(m.saidas.clps.length).toBe(n + 1);
+    const t = montar();
+    await t.equipamentosOk();
+    const antes = t.saidas.clps.length;
+    await t.motor.tick();
+    expect(t.saidas.clps.length).toBe(antes);
+    t.avancar(500);
+    await t.motor.tick();
+    expect(t.saidas.clps.length).toBe(antes + 1);
   });
 });
 
-// ---------------------------------------------------------------- leituras e validações
+// ---------------------------------------------------------------- leituras
 
 describe('leituras', () => {
   it('exige o crachá antes, e a OP antes de produto e embalagem', async () => {
-    const m = montar();
-    await m.motor.ler({ tipo: 'op', valor: 'OP1' });
-    expect(m.estado.mensagem!.texto).toMatch(/crachá/);
-    await m.motor.ler({ tipo: 'operador', valor: 'C100' });
-    await m.motor.ler({ tipo: 'produto', valor: 'ACIDO' });
-    expect(m.estado.mensagem!.texto).toMatch(/OP primeiro/);
-    expect(m.estado.produto).toBeNull();
+    const t = montar();
+    await t.ler('op', 'OP1');
+    expect(t.estado.mensagem?.texto).toBe('Leia o crachá do operador primeiro');
+    await t.ler('operador', 'C300');
+    expect(t.estado.mensagem?.texto).toMatch(/sem permissão/);
+    await t.ler('operador', 'C100');
+    await t.ler('produto', 'ACIDO');
+    expect(t.estado.mensagem?.texto).toBe('Leia a OP primeiro');
   });
 
-  it.each([
-    ['operador', 'C999', /não cadastrado/],
-    ['operador', 'C200', /sem permissão/],
-    ['op', 'OP9', /não encontrada/],
-    ['op', 'OP3', /já concluída/],
-    ['op', 'OP4', /"suspensa", não liberada/],
-    ['desconhecido', 'XYZ', /não reconhecido/],
-  ] as const)('recusa %s %s', async (tipo, valor, erro) => {
-    const m = montar();
-    if (tipo !== 'operador') await m.motor.ler({ tipo: 'operador', valor: 'C100' });
-    await m.motor.ler({ tipo, valor });
-    expect(m.estado.mensagem).toMatchObject({ nivel: 'erro', texto: expect.stringMatching(erro) });
+  it('OP concluída, suspensa ou com o produto fora desta estação é recusada', async () => {
+    const t = montar();
+    await t.ler('operador', 'C100');
+    await t.ler('op', 'OP3');
+    expect(t.estado.mensagem?.texto).toBe('OP OP3 já concluída');
+    await t.ler('op', 'OP4');
+    expect(t.estado.mensagem?.texto).toMatch(/não liberada/);
+    await t.ler('op', 'OP6');
+    expect(t.estado.mensagem?.texto).toBe(
+      'Nenhum produto da OP OP6 está nas válvulas desta estação',
+    );
+    expect(t.pedidos).toEqual([]); // nem pede reserva
+    expect(t.estado.op).toBeNull();
   });
 
-  it.each([
-    ['produto', 'OUTRO', /não faz parte da OP/],
-    ['produto', 'SEMV', /não está em nenhuma válvula/],
-    ['produto', 'BOMB5', /não é de um produto/],
-    ['embalagem', 'ACIDO', /não é de uma embalagem/],
-    ['embalagem', 'BOMB20', /não é a embalagem da OP/],
-  ] as const)('recusa %s %s', async (tipo, valor, erro) => {
-    const m = montar();
-    await m.motor.ler({ tipo: 'operador', valor: 'C100' });
-    await m.motor.ler({ tipo: 'op', valor: 'OP1' });
-    await m.motor.ler({ tipo, valor });
-    expect(m.estado.mensagem).toMatchObject({ nivel: 'erro', texto: expect.stringMatching(erro) });
-    expect(m.estado.produto).toBeNull();
-    expect(m.estado.embalagem).toBeNull();
-  });
-
-  it('leitura recusada não desfaz o que já valia', async () => {
-    const m = montar();
-    await m.lerTudo();
-    await m.motor.ler({ tipo: 'operador', valor: 'C200' });
-    expect(m.estado.operador!.codigo).toBe('C100');
-    expect(m.estado.fase).toBe('pronto');
-  });
-
-  it('trocar de OP pede produto e embalagem de novo', async () => {
-    const m = montar();
-    await m.lerTudo();
-    await m.motor.ler({ tipo: 'op', valor: 'OP2' });
-    expect(m.estado).toMatchObject({
-      op: { codigo: 'OP2' },
-      produto: null,
-      embalagem: null,
-      valvula: null,
+  it('produto e embalagem fora da estrutura são recusados e não desfazem o que valia', async () => {
+    const t = montar();
+    await t.ler('operador', 'C100');
+    await t.ler('op', 'OP1');
+    await t.ler('produto', 'OUTRO');
+    expect(t.estado.mensagem?.texto).toBe('Item outro não faz parte da OP OP1');
+    await t.ler('embalagem', 'BOMB20');
+    expect(t.estado.mensagem?.texto).toBe('Item bomb20 não é a embalagem da OP OP1');
+    expect(t.estado).toMatchObject({
+      produto: { codigo: 'ACIDO' },
+      embalagem: { codigo: 'BOMB5' },
     });
-    expect(m.saidas.ultimoClp).toMatchObject({ validacao_produto: false, valvula_ativa: 0 });
   });
 
-  it('ignora leituras durante o envase', async () => {
-    const m = montar();
-    await m.liberar();
-    await m.motor.ler({ tipo: 'op', valor: 'OP2' });
-    expect(m.estado.op!.codigo).toBe('OP1');
-    expect(m.estado.mensagem!.texto).toMatch(/ignorada/);
+  it('OP com dois produtos nas válvulas daqui: o operador escolhe', async () => {
+    const t = montar();
+    await t.ler('operador', 'C100');
+    await t.ler('op', 'OP5');
+    expect(t.estado.produto).toBeNull();
+    expect(t.estado.opcoes_produto).toEqual([
+      { codigo: 'ACIDO', descricao: 'Item acido', valvula: '101-Y-007' },
+      { codigo: 'OUTRO', descricao: 'Item outro', valvula: '101-Y-008' },
+    ]);
+    await t.ler('produto', 'OUTRO');
+    expect(t.estado).toMatchObject({ produto: { codigo: 'OUTRO' }, opcoes_produto: [] });
+    expect(t.saidas.ultimoClp.valvula_ativa).toBe(8);
+  });
+
+  it('leitura sem tipo: o crachá, a OP e o produto são reconhecidos pelo cadastro', async () => {
+    const t = montar();
+    await t.ler('desconhecido', 'C100');
+    expect(t.estado.operador?.codigo).toBe('C100');
+    await t.ler('desconhecido', 'OP1');
+    expect(t.estado.op?.codigo).toBe('OP1');
+    await t.ler('desconhecido', 'ACIDO');
+    await t.ler('desconhecido', 'BOMB5');
+    expect(t.estado).toMatchObject({ produto_confirmado: true, embalagem_confirmada: true });
+    // Fora do cadastro, sem esperar a OP: não reconhecido.
+    await t.ler('desconhecido', 'XYZ');
+    expect(t.estado.mensagem?.texto).toBe('Código XYZ não reconhecido');
+  });
+
+  it('trocar de produto ou embalagem liberado derruba o Comando até preparar de novo', async () => {
+    const t = montar({ 'operador.identificacao': 'por_turno' });
+    await t.liberar();
+    await t.ler('op', 'OP2'); // por turno: troca de OP direto
+    expect(t.estado.fase).toBe('lendo');
+    expect(t.saidas.bits).toBe('1000');
+    await t.ler('produto', 'ACIDO');
+    await t.ler('embalagem', 'BOMB20');
+    expect(t.saidas.setpoints.at(-1)).toEqual([20, 0.05]);
+    expect(t.estado.fase).toBe('preparando');
   });
 });
 
+// ---------------------------------------------------------------- identificação
+
+describe('identificação do operador', () => {
+  it('por OP: encerrar a OP tira o operador; outra OP sem encerrar é recusada', async () => {
+    const t = montar();
+    await t.liberar();
+    await t.motor.envaseConcluido(t.envase);
+    await t.ler('op', 'OP2');
+    expect(t.estado.mensagem?.texto).toBe('Encerre a OP OP1 antes de iniciar outra');
+    await t.motor.encerrarOp();
+    expect(t.estado).toMatchObject({ fase: 'sem_operador', operador: null, op: null });
+    expect(t.estado.mensagem?.texto).toBe('OP OP1 encerrada: 1 envase');
+    expect(t.producoes.eventos.at(-1)).toMatchObject({
+      tipo: 'op_encerrada',
+      dados: { op_codigo: 'OP1', envases: 1 },
+    });
+    expect(t.saidas.bits).toBe('0000');
+  });
+
+  it('por OP: o crachá de outro operador recomeça do zero', async () => {
+    const t = montar();
+    await t.equipamentosOk();
+    await t.ler('operador', 'C100');
+    await t.ler('op', 'OP1');
+    await t.ler('operador', 'C200');
+    expect(t.estado).toMatchObject({ operador: { codigo: 'C200' }, op: null });
+  });
+
+  it('por turno: o operador fica entre as OPs até o turno vencer', async () => {
+    const t = montar({ 'operador.identificacao': 'por_turno', 'operador.turno_horas': 8 });
+    await t.liberar();
+    expect(t.estado.identificacao).toBe('por_turno');
+    await t.motor.encerrarOp();
+    expect(t.estado).toMatchObject({ fase: 'lendo', operador: { codigo: 'C100' }, op: null });
+    await t.ler('op', 'OP1');
+    expect(t.estado.op?.codigo).toBe('OP1');
+    await t.motor.encerrarOp();
+    t.avancar(8 * 3.6e6 + 1);
+    await t.ler('op', 'OP1');
+    expect(t.estado).toMatchObject({ fase: 'sem_operador', op: null });
+    expect(t.estado.mensagem?.texto).toBe('Turno encerrado: leia o crachá');
+  });
+
+  it('trocar operador limpa tudo e derruba o Comando', async () => {
+    const t = montar();
+    await t.liberar();
+    await t.motor.sair();
+    expect(t.estado.fase).toBe('sem_operador');
+    expect(t.saidas.bits).toBe('0000');
+  });
+});
+
+// ---------------------------------------------------------------- OP manual
+
+describe('OP fora da integração', () => {
+  it('confirmada como manual: escolhe o produto da estação, lê a embalagem e registra', async () => {
+    const t = montar();
+    await t.equipamentosOk();
+    await t.ler('operador', 'C100');
+    await t.ler('desconhecido', 'OP-999'); // não está no cadastro e a OP era esperada
+    expect(t.estado.op_pendente).toBe('OP-999');
+    expect(t.estado.op).toBeNull();
+    await t.motor.confirmarOpManual();
+    expect(t.estado).toMatchObject({
+      op: { codigo: 'OP-999' },
+      op_manual: true,
+      op_pendente: null,
+      produto: null,
+    });
+    expect(t.estado.opcoes_produto.map((o) => o.codigo)).toEqual(['ACIDO', 'OUTRO']);
+    expect(t.pedidos).toEqual([]); // OP manual não tem reserva na unidade
+    await t.ler('produto', 'OUTRO');
+    await t.ler('embalagem', 'BOMB20'); // qualquer embalagem cadastrada
+    await t.balanca(20, 0.05);
+    expect(t.estado.fase).toBe('liberado');
+    await t.motor.envaseConcluido(t.envase);
+    expect(t.producoes.registradas[0]).toMatchObject({
+      ordem_producao_id: null,
+      op_codigo: 'OP-999',
+      op_manual: true,
+      produto_id: 'outro',
+      valvula_id: 'v8',
+    });
+    expect(t.saidas.etiquetas[0]!.dados.op_manual).toBe('sim');
+  });
+
+  it('descartada, ou não permitida nos parâmetros', async () => {
+    const t = montar();
+    await t.ler('operador', 'C100');
+    await t.ler('op', 'OP-999');
+    await t.motor.descartarOpManual();
+    expect(t.estado).toMatchObject({ op_pendente: null, op: null });
+
+    const n = montar({ 'op.permitir_manual': false });
+    await n.ler('operador', 'C100');
+    await n.ler('op', 'OP-999');
+    expect(n.estado).toMatchObject({ op_pendente: null });
+    expect(n.estado.mensagem?.texto).toBe('OP OP-999 não encontrada');
+  });
+});
+
+// ---------------------------------------------------------------- reserva
+
 describe('reserva da OP', () => {
   it('recusada pela unidade', async () => {
-    const m = montar();
-    m.setReserva({ concedida: false, motivo: 'reservada na estação Alcalinos' });
-    await m.motor.ler({ tipo: 'operador', valor: 'C100' });
-    await m.motor.ler({ tipo: 'op', valor: 'OP1' });
-    expect(m.estado.op).toBeNull();
-    expect(m.estado.mensagem!.texto).toBe('OP OP1: reservada na estação Alcalinos');
+    const t = montar();
+    t.setReserva({ concedida: false, motivo: 'reservada na estação Alcalinos' });
+    await t.ler('operador', 'C100');
+    await t.ler('op', 'OP1');
+    expect(t.estado.op).toBeNull();
+    expect(t.estado.mensagem?.texto).toBe('OP OP1: reservada na estação Alcalinos');
   });
 
   it('sem resposta da unidade: só OP já reservada para esta estação', async () => {
-    const m = montar();
-    m.setReserva('sem_resposta');
-    await m.motor.ler({ tipo: 'operador', valor: 'C100' });
-    await m.motor.ler({ tipo: 'op', valor: 'OP1' });
-    expect(m.estado.op).toBeNull();
-    expect(m.estado.mensagem!.texto).toMatch(/Sem comunicação com a unidade/);
-    m.cadastro.reservas.set('op1', 'minha');
-    await m.motor.ler({ tipo: 'op', valor: 'OP1' });
-    expect(m.estado).toMatchObject({ op: { codigo: 'OP1' }, reserva_offline: true });
+    const t = montar();
+    t.setReserva('sem_resposta');
+    await t.ler('operador', 'C100');
+    await t.ler('op', 'OP1');
+    expect(t.estado.op).toBeNull();
+    t.cadastro.reservas.set('op1', 'minha');
+    await t.ler('op', 'OP1');
+    expect(t.estado).toMatchObject({ op: { codigo: 'OP1' }, reserva_offline: true });
   });
 });
 
 // ---------------------------------------------------------------- falhas
 
-describe('falhas e cancelamento', () => {
-  it('o DA-300 não confirma o setpoint: volta e registra', async () => {
-    const m = montar();
-    await m.equipamentosOk();
-    await m.lerTudo();
-    await m.motor.confirmar();
-    m.avancar(5001);
-    await m.motor.tick();
-    expect(m.estado.fase).toBe('pronto');
-    expect(m.producoes.eventos[0]!.tipo).toBe('preparo_sem_confirmacao');
-    expect(m.saidas.ultimoClp.comando).toBe(false);
+describe('falhas', () => {
+  it('bloqueio liberado: Comando = 0 e evento; libera sozinho quando o bloqueio sai', async () => {
+    const t = montar();
+    await t.liberar();
+    await t.balanca(5, 0.05, { alarme: 2 });
+    expect(t.estado.fase).toBe('pronto');
+    expect(t.saidas.bits).toBe('1110');
+    expect(t.estado.mensagem?.texto).toBe('Envase bloqueado: DA-300 em alarme 2');
+    expect(t.producoes.eventos.at(-1)?.tipo).toBe('envase_bloqueado');
+    await t.balanca(5, 0.05);
+    expect(t.estado.fase).toBe('liberado');
   });
 
-  it('embalagem sem peso nominal não inicia', async () => {
-    const m = montar();
-    m.cadastro.produtos = m.cadastro.produtos.map((p) =>
-      p.id === 'bomb5' ? { ...p, peso_nominal: null } : p,
-    );
-    await m.equipamentosOk();
-    await m.lerTudo();
-    await m.motor.confirmar();
-    expect(m.estado.fase).toBe('pronto');
-    expect(m.estado.mensagem!.texto).toMatch(/sem peso nominal/);
+  it('CLP sem resposta e LifeBit parado bloqueiam', async () => {
+    const t = montar();
+    await t.liberar();
+    await t.motor.statusClp({ estado: 'online', equipamento: 'sem_resposta', erro: 'timeout' });
+    expect(t.saidas.bits).toBe('1110');
+    expect(t.estado.bloqueios).toEqual(['CLP sem resposta (timeout)']);
+    await t.motor.statusClp({ estado: 'online', equipamento: 'ok' });
+    await t.motor.estadoClp({ conectado: false });
+    expect(t.estado.bloqueios).toEqual(['o CLP não responde ao LifeBit']);
+    expect(t.estado.fase).toBe('pronto');
   });
 
-  it('alarme do DA-300 durante o envase: falha e Comando = 0', async () => {
-    const m = montar();
-    await m.liberar();
-    await m.balanca(5, 0.05, { alarme: 2 });
-    const id = m.producoes.abertas[0]!.id;
-    expect(m.producoes.encerradas.get(id)).toBe('falha');
-    expect(m.saidas.ultimoClp.comando).toBe(false);
-    expect(m.estado.bloqueios).toContain('DA-300 em alarme 2');
-    await m.motor.confirmar();
-    expect(m.saidas.setpoints).toHaveLength(1); // bloqueado até o alarme sair
+  it('o DA-300 não confirma o setpoint: espera o operador pedir de novo', async () => {
+    const t = montar();
+    await t.equipamentosOk();
+    await t.lerTudo();
+    t.avancar(5001);
+    await t.motor.tick();
+    expect(t.estado).toMatchObject({ fase: 'pronto', preparo_falhou: true });
+    expect(t.producoes.eventos.at(-1)?.tipo).toBe('preparo_sem_confirmacao');
+    await t.motor.tick();
+    expect(t.saidas.setpoints).toHaveLength(1); // não insiste sozinho
+    await t.motor.liberar();
+    expect(t.saidas.setpoints).toHaveLength(2);
+    expect(t.estado.fase).toBe('preparando');
   });
 
-  it('CLP sem resposta durante o envase: falha', async () => {
-    const m = montar();
-    await m.liberar();
-    await m.motor.statusClp({ estado: 'online', equipamento: 'sem_resposta', erro: 'timeout' });
-    expect([...m.producoes.encerradas.values()]).toEqual(['falha']);
-    expect(m.estado.bloqueios).toContain('CLP sem resposta (timeout)');
-  });
-
-  it('LifeBit parado durante o envase: falha', async () => {
-    const m = montar();
-    await m.liberar();
-    await m.motor.estadoClp({ conectado: false });
-    expect([...m.producoes.encerradas.values()]).toEqual(['falha']);
-  });
-
-  it('cancelar durante o envase', async () => {
-    const m = montar();
-    await m.liberar();
-    await m.motor.cancelar();
-    expect([...m.producoes.encerradas.values()]).toEqual(['cancelado']);
-    expect(m.estado.fase).toBe('pronto');
-    expect(m.saidas.ultimoClp.comando).toBe(false);
-  });
-
-  it('envase sem conclusão no tempo limite vira falha', async () => {
-    const m = montar({ envaseTimeoutMs: 60_000 });
-    await m.liberar();
-    m.avancar(60_001);
-    await m.motor.tick();
-    expect([...m.producoes.encerradas.values()]).toEqual(['falha']);
+  it('embalagem sem peso nominal é recusada', async () => {
+    const t = montar();
+    await t.ler('operador', 'C100');
+    await t.ler('op', 'OP1');
+    t.cadastro.estruturas.get('op1')!.push(SEM_PESO);
+    await t.ler('embalagem', 'SEMPESO');
+    expect(t.estado.mensagem?.texto).toBe('Embalagem SEMPESO sem peso nominal cadastrado');
   });
 
   it('envase que o sistema não liberou vira evento', async () => {
-    const m = montar();
-    await m.equipamentosOk();
-    await m.motor.envaseConcluido(m.envase);
-    expect(m.producoes.eventos[0]).toMatchObject({ tipo: 'envase_fora_do_ciclo' });
-  });
-
-  it('não deixa sair no meio do envase', async () => {
-    const m = montar();
-    await m.liberar();
-    await m.motor.sair();
-    expect(m.estado.operador).not.toBeNull();
-    await m.motor.cancelar();
-    await m.motor.sair();
-    expect(m.estado.fase).toBe('sem_operador');
-    expect(m.saidas.ultimoClp.validacao_operador).toBe(false);
+    const t = montar();
+    await t.equipamentosOk();
+    await t.motor.envaseConcluido(t.envase);
+    expect(t.producoes.registradas).toEqual([]);
+    expect(t.producoes.eventos.at(-1)?.tipo).toBe('envase_fora_do_ciclo');
   });
 });
