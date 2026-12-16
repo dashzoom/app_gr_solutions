@@ -9,7 +9,10 @@
 //   do manual (-12,5 = C1 48 00 00 "chega como 00 00 C1 48") não vale para este
 //   firmware;
 // - cada resposta vem com 1 byte a mais depois do CRC (ruído do RS-485): o
-//   quadro deve ser cortado pelo tamanho esperado.
+//   quadro deve ser cortado pelo tamanho esperado;
+// - escrita só pela função 16 e com exatamente 2 registros (um float) por vez:
+//   com 4 registros ele não responde nem grava; a função 06 não responde;
+// - escrita num registro só de leitura é confirmada e ignorada: sempre ler de volta.
 
 /** Valores do DA-300. Pesos em kg, tempo em segundos. */
 export interface Da300Valores {

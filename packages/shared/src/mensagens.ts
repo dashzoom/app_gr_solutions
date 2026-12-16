@@ -89,6 +89,10 @@ export const mensagens = {
     estado: z.enum(['online', 'offline']),
     versao: z.string().optional(),
     ts: z.number().int().positive().optional(),
+    /** O equipamento do conector (DA-300, CLP...) responde? Ausente no LWT. */
+    equipamento: z.enum(['ok', 'sem_resposta']).optional(),
+    /** Última falha com o equipamento, para diagnóstico. */
+    erro: z.string().optional(),
   }),
 
   opReservaPedido: z.object({

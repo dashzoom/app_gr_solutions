@@ -16,7 +16,7 @@ unidade ou global) vem da configuração.
 | --------------------- | ------------------------------------------------------------------------------------------------------------ |
 | `packages/shared`     | Contratos compartilhados: tópicos e mensagens MQTT (zod), registros do DA-300, layout da DB3 do CLP, UUID v7 |
 | `packages/migrations` | Schema Postgres (igual em todos os nós), replicação por outbox e o executor `envase-migrate`                 |
-| `connectors/`         | Conectores de hardware (a criar: conn-envase, conn-clp, conn-leitor, conn-impressora)                        |
+| `connectors/`         | Conectores de hardware: `conn-envase` (DA-300); a criar: conn-clp, conn-leitor, conn-impressora              |
 | `dev/`                | Postgres 13 e Mosquitto em Docker, só para desenvolvimento                                                   |
 | `docs/`, `db/`        | Material de referência: manual do DA-300, DB3 do CLP, desenho do quadro, ERD original                        |
 
@@ -52,6 +52,27 @@ basta, sem superusuário. Trocar o `NODE_ID` de um banco já configurado só com
 | `npm run lint` / `npm run format`   | ESLint e Prettier                                          |
 | `npm run db:up` / `npm run db:down` | Sobe e derruba o ambiente de desenvolvimento               |
 | `npm run migrate`                   | Aplica as migrations pendentes (`DATABASE_URL`, `NODE_ID`) |
+
+## conn-envase (DA-300)
+
+Lê o DA-300 pela RS-485 (Modbus RTU) e conversa com o core pelo MQTT da estação:
+
+- publica `u/{unidade}/e/{estacao}/balanca/estado` quando muda e a cada segundo;
+- publica `.../balanca/envase` (QoS 1) uma vez por envase, ao ver o FIM ENVASE APÓS LEITURA;
+- aplica `.../balanca/cmd/setpoint` (setpoint e frasco) e confere lendo de volta;
+- mantém `.../balanca/status` retido: `online` com `equipamento` `ok` ou `sem_resposta`, e `offline` no LWT.
+
+Configuração por ambiente: `UNIDADE`, `ESTACAO` (obrigatórias), `MQTT_URL`, `MQTT_USUARIO`, `MQTT_SENHA`,
+`DA300_PORTA` (`/dev/ttyS5`, a COM5 da IXHUB), `DA300_BAUD` (19200), `DA300_ID` (1), `CICLO_MS`.
+
+Sem o equipamento, use o simulador numa serial virtual:
+
+```bash
+socat pty,raw,echo=0,link=/tmp/da300-sim pty,raw,echo=0,link=/tmp/da300-mestre &
+node connectors/conn-envase/dist/simulador-cli.js /tmp/da300-sim   # "e 1.002" simula um envase
+DA300_PORTA=/tmp/da300-mestre UNIDADE=dev ESTACAO=e1 MQTT_URL=mqtt://localhost:1884 \
+  node connectors/conn-envase/dist/main.js
+```
 
 ## Convenções
 

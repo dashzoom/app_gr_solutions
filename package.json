@@ -12,8 +12,8 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "tsc -b packages/shared packages/migrations",
-    "clean": "tsc -b --clean packages/shared packages/migrations",
+    "build": "tsc -b packages/shared packages/migrations connectors/conn-envase",
+    "clean": "tsc -b --clean packages/shared packages/migrations connectors/conn-envase",
     "typecheck": "tsc -p tsconfig.test.json",
     "test": "vitest run",
     "test:watch": "vitest",
