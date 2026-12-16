@@ -41,6 +41,9 @@ DATABASE_URL=postgres://envase:envase@localhost:5433/envase \
 NODE_ID=<uuid do nó> NODE_TIPO=estacao npm run migrate
 ```
 
+A identidade fica na tabela `no_local` (uma linha, não replica), então o usuário dono do banco
+basta, sem superusuário. Trocar o `NODE_ID` de um banco já configurado só com `NODE_TROCAR=1`.
+
 | Comando                             | Faz                                                        |
 | ----------------------------------- | ---------------------------------------------------------- |
 | `npm run build`                     | Compila os pacotes para `dist/`                            |

@@ -1,8 +1,8 @@
 -- Fundação: UUID v7, colunas e gatilhos de replicação, outbox e cursor.
 --
--- Configuração do nó (gravada no banco pelo `migrate`, com ALTER DATABASE):
---   envase.no_id    UUID deste nó; vai em origem_no_id de tudo que ele cria
---   envase.no_tipo  estacao | unidade | global
+-- Identidade do nó: tabela no_local (uma linha), gravada pelo `migrate`
+-- (NODE_ID, NODE_TIPO). Fica numa tabela, não em ALTER DATABASE SET, porque no
+-- Postgres 13 só superusuário grava parâmetro customizado no banco.
 -- Por sessão, o sync-agent define ao aplicar dados recebidos:
 --   envase.sync_origem  local (padrão) | pai | filho | semente
 
@@ -19,14 +19,36 @@ begin
 end
 $$;
 
+-- Não replica: cada nó tem a sua.
+create table no_local (
+  unico         boolean primary key default true check (unico),
+  no_id         uuid not null,
+  tipo          text not null check (tipo in ('estacao', 'unidade', 'global')),
+  atualizado_em timestamptz not null default now()
+);
+comment on table no_local is 'Identidade deste nó (uma linha); gravada pelo migrate.';
+
 create function envase_no_id() returns uuid
 language plpgsql stable as $$
-declare v text := current_setting('envase.no_id', true);
+declare v uuid;
 begin
-  if v is null or v = '' then
-    raise exception 'envase.no_id não configurado (rode o migrate com NODE_ID)';
+  select no_id into v from no_local;
+  if v is null then
+    raise exception 'identidade do nó não configurada em no_local (rode o migrate com NODE_ID)';
   end if;
-  return v::uuid;
+  return v;
+end
+$$;
+
+create function envase_no_tipo() returns text
+language plpgsql stable as $$
+declare v text;
+begin
+  select tipo into v from no_local;
+  if v is null then
+    raise exception 'identidade do nó não configurada em no_local (rode o migrate com NODE_TIPO)';
+  end if;
+  return v;
 end
 $$;
 
@@ -111,13 +133,14 @@ language plpgsql as $$
 declare
   regra sync_entidade%rowtype;
   origem text := envase_sync_origem();
-  tipo text := coalesce(nullif(current_setting('envase.no_tipo', true), ''), 'estacao');
+  tipo text;
   v_sobe boolean;
   v_desce boolean;
 begin
   if origem = 'semente' then
     return null;
   end if;
+  tipo := envase_no_tipo();
   select * into regra from sync_entidade where entidade = tg_table_name;
   if not found then
     raise exception 'tabela % sem regra em sync_entidade', tg_table_name;

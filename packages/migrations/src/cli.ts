@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Uso: DATABASE_URL=... NODE_ID=<uuid> NODE_TIPO=estacao|unidade|global envase-migrate
+// Uso: DATABASE_URL=... NODE_ID=<uuid> NODE_TIPO=estacao|unidade|global [NODE_TROCAR=1] envase-migrate
 import pg from 'pg';
 import { configurarNo, migrar, type TipoNo } from './index.js';
 
@@ -13,8 +13,8 @@ async function main(): Promise<void> {
   const cliente = new pg.Client({ connectionString: url });
   await cliente.connect();
   try {
-    await configurarNo(cliente, { noId, tipo });
     const r = await migrar(cliente);
+    await configurarNo(cliente, { noId, tipo }, { trocar: process.env.NODE_TROCAR === '1' });
     console.log(`nó ${noId} (${tipo})`);
     console.log(`aplicadas: ${r.aplicadas.join(', ') || 'nenhuma'}`);
     console.log(`já estavam: ${r.jaAplicadas.length}`);

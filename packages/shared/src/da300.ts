@@ -1,10 +1,15 @@
 // Alltronic DA-300 Touch: escravo Modbus RTU em RS-485 (manual rev. 23, maio de 2023).
-// 12 valores, cada um em 2 registros, float IEEE-754 com as palavras invertidas:
-// -12,5 = C1 48 00 00 chega como 00 00 C1 48 (1º registro = palavra baixa).
-// Os estados também chegam como float (0 ou 1).
+// 12 valores, cada um em 2 registros, float IEEE-754. Os estados também chegam
+// como float (0 ou 1).
 //
-// Pendente (ver doc): confirmar na maleta o código de função (03 ou 04) e se o
-// endereço 22 do manual é o do protocolo ou começa em 1.
+// Confirmado no equipamento (IHM de teste, 2026-12-16), contra o manual:
+// - função 03 (holding registers); a 04 não responde;
+// - o endereço 22 do manual é o endereço do protocolo (base 0);
+// - palavra ALTA primeiro (ABCD): setpoint 5,0 chegou como 40A0 0000. O exemplo
+//   do manual (-12,5 = C1 48 00 00 "chega como 00 00 C1 48") não vale para este
+//   firmware;
+// - cada resposta vem com 1 byte a mais depois do CRC (ruído do RS-485): o
+//   quadro deve ser cortado pelo tamanho esperado.
 
 /** Valores do DA-300. Pesos em kg, tempo em segundos. */
 export interface Da300Valores {
@@ -72,17 +77,17 @@ export const DA300_ALARMES: Readonly<Record<number, string>> = {
 
 const buf = new DataView(new ArrayBuffer(4));
 
-/** Dois registros (palavra baixa primeiro) → float. */
-export function floatDeRegistros(baixo: number, alto: number): number {
+/** Dois registros, na ordem do DA-300 (palavra alta primeiro) → float. */
+export function floatDeRegistros(alto: number, baixo: number): number {
   buf.setUint16(0, alto & 0xffff);
   buf.setUint16(2, baixo & 0xffff);
   return buf.getFloat32(0);
 }
 
-/** Float → [palavra baixa, palavra alta], na ordem em que vão para o DA-300. */
+/** Float → [palavra alta, palavra baixa], na ordem em que vão para o DA-300. */
 export function registrosDeFloat(valor: number): [number, number] {
   buf.setFloat32(0, valor);
-  return [buf.getUint16(2), buf.getUint16(0)];
+  return [buf.getUint16(0), buf.getUint16(2)];
 }
 
 /** Arredonda o ruído do float32 (o DA-300 trabalha com até 3 casas). */
@@ -102,10 +107,10 @@ export function decodificarRegistros(
   const saida: Partial<Record<Da300Campo, number | boolean>> = {};
   for (const [campo, endereco] of Object.entries(DA300_REGISTROS) as [Da300Campo, number][]) {
     const i = endereco - inicio;
-    const baixo = registros[i];
-    const alto = registros[i + 1];
-    if (i < 0 || baixo === undefined || alto === undefined) continue;
-    const v = floatDeRegistros(baixo, alto);
+    const alto = registros[i];
+    const baixo = registros[i + 1];
+    if (i < 0 || alto === undefined || baixo === undefined) continue;
+    const v = floatDeRegistros(alto, baixo);
     if (BOOLEANOS.has(campo)) saida[campo] = v >= 0.5;
     else if (campo === 'alarme' || campo === 'contador_envase') saida[campo] = Math.round(v);
     else saida[campo] = casas(v);
@@ -119,9 +124,9 @@ export function codificarRegistros(valores: Da300Valores): number[] {
   for (const [campo, endereco] of Object.entries(DA300_REGISTROS) as [Da300Campo, number][]) {
     const v = valores[campo];
     const num = typeof v === 'boolean' ? (v ? 1 : 0) : v;
-    const [baixo, alto] = registrosDeFloat(num);
-    regs[endereco - 22] = baixo;
-    regs[endereco - 22 + 1] = alto;
+    const [alto, baixo] = registrosDeFloat(num);
+    regs[endereco - 22] = alto;
+    regs[endereco - 22 + 1] = baixo;
   }
   return regs;
 }

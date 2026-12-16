@@ -96,25 +96,31 @@ export interface IdentidadeNo {
 }
 
 /**
- * Grava a identidade do nó no banco (vale para as próximas conexões) e na sessão atual.
- * É ela que preenche origem_no_id e decide para onde o outbox envia.
+ * Grava a identidade do nó em no_local (rode depois de migrar). É ela que preenche
+ * origem_no_id e decide para onde o outbox envia. Não precisa de superusuário.
+ *
+ * Trocar o NODE_ID de um nó já configurado é recusado, a não ser com `trocar`:
+ * os registros já criados continuam com o id antigo em origem_no_id.
  */
 export async function configurarNo(
   cliente: ClientBase,
   { noId, tipo }: IdentidadeNo,
+  { trocar = false }: { trocar?: boolean } = {},
 ): Promise<void> {
   if (!UUID.test(noId)) throw new Error(`NODE_ID não é um UUID: ${noId}`);
   if (!TIPOS.includes(tipo)) throw new Error(`NODE_TIPO deve ser ${TIPOS.join(', ')}: ${tipo}`);
-  const { rows } = await cliente.query<{ banco: string }>('select current_database() as banco');
-  const banco = cliente.escapeIdentifier(rows[0]!.banco);
-  await cliente.query(`alter database ${banco} set envase.no_id = ${cliente.escapeLiteral(noId)}`);
-  await cliente.query(
-    `alter database ${banco} set envase.no_tipo = ${cliente.escapeLiteral(tipo)}`,
+  const atual = await cliente.query<{ no_id: string; tipo: string }>(
+    'select no_id, tipo from no_local',
   );
-  await cliente.query('select set_config($1, $2, false), set_config($3, $4, false)', [
-    'envase.no_id',
-    noId,
-    'envase.no_tipo',
-    tipo,
-  ]);
+  const linha = atual.rows[0];
+  if (linha && (linha.no_id !== noId || linha.tipo !== tipo) && !trocar) {
+    throw new Error(
+      `este banco já é o nó ${linha.no_id} (${linha.tipo}); para trocar, use NODE_TROCAR=1`,
+    );
+  }
+  await cliente.query(
+    `insert into no_local (no_id, tipo) values ($1, $2)
+     on conflict (unico) do update set no_id = excluded.no_id, tipo = excluded.tipo, atualizado_em = now()`,
+    [noId, tipo],
+  );
 }

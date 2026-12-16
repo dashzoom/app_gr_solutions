@@ -30,8 +30,8 @@ async function bancoNovo(tipo: 'estacao' | 'unidade') {
   url.pathname = `/${nome}`;
   const c = new pg.Client({ connectionString: url.toString() });
   await c.connect();
-  await configurarNo(c, { noId: tipo === 'unidade' ? NO_UNIDADE : NO_ESTACAO, tipo });
   await migrar(c);
+  await configurarNo(c, { noId: tipo === 'unidade' ? NO_UNIDADE : NO_ESTACAO, tipo });
   return {
     c,
     async fim() {
@@ -211,19 +211,54 @@ describe.skipIf(!disponivel)('schema no nó estação', () => {
     expect(o.rows[0]).toEqual({ sobe: true, desce: false });
   });
 
-  it('sem NODE_ID configurado, recusa gravar', async () => {
+  it('sem identidade configurada, recusa gravar', async () => {
+    await db.c.query('begin');
+    try {
+      await db.c.query('delete from no_local');
+      await expect(db.c.query(`insert into evento (tipo) values ('x')`)).rejects.toThrow(
+        /no_local/,
+      );
+    } finally {
+      await db.c.query('rollback');
+    }
+  });
+
+  it('recusa trocar o NODE_ID sem pedir, e troca com trocar', async () => {
+    const outro = '0190a000-0000-7000-8000-0000000000ff';
+    await expect(configurarNo(db.c, { noId: outro, tipo: 'estacao' })).rejects.toThrow(/já é o nó/);
+    await configurarNo(db.c, { noId: NO_ESTACAO, tipo: 'estacao' }); // mesmo valor: ok
+    await configurarNo(db.c, { noId: outro, tipo: 'estacao' }, { trocar: true });
+    const r = await db.c.query<{ no_id: string }>('select no_id from no_local');
+    expect(r.rows[0]!.no_id).toBe(outro);
+    await configurarNo(db.c, { noId: NO_ESTACAO, tipo: 'estacao' }, { trocar: true });
+  });
+
+  it('migra e configura com um usuário sem superusuário (como na IHM)', async () => {
+    const sufixo = Math.random().toString(36).slice(2, 10);
+    const papel = `envase_p_${sufixo}`;
+    const nome = `envase_t_${sufixo}`;
+    const admin = new pg.Client({ connectionString: URL_ADMIN });
+    await admin.connect();
+    await admin.query(`create role ${papel} login password 'x'`);
+    await admin.query(`create database ${nome} owner ${papel}`);
     const url = new URL(URL_ADMIN);
-    const { rows } = await db.c.query<{ banco: string }>('select current_database() banco');
-    url.pathname = `/${rows[0]!.banco}`;
+    url.username = papel;
+    url.password = 'x';
+    url.pathname = `/${nome}`;
     const c = new pg.Client({ connectionString: url.toString() });
     await c.connect();
     try {
-      await c.query(`set envase.no_id = ''`);
-      await expect(c.query(`insert into evento (tipo) values ('x')`)).rejects.toThrow(
-        /envase.no_id/,
+      await migrar(c);
+      await configurarNo(c, { noId: NO_ESTACAO, tipo: 'estacao' });
+      const r = await c.query<{ origem_no_id: string }>(
+        `insert into evento (tipo) values ('x') returning origem_no_id`,
       );
+      expect(r.rows[0]!.origem_no_id).toBe(NO_ESTACAO);
     } finally {
       await c.end();
+      await admin.query(`drop database ${nome}`);
+      await admin.query(`drop role ${papel}`);
+      await admin.end();
     }
   });
 });
