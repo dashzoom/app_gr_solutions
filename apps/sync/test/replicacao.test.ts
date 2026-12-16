@@ -1,0 +1,229 @@
+import { configurarNo, migrar } from '@envase/migrations';
+import pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { semear } from '../../core/test/semente.js';
+import { DescidaFilho, DescidaPai, RecepcaoFilhos, Subida } from '../src/agente.js';
+import { aplicar, cursor, itensDescida } from '../src/banco.js';
+import { BrokerMemoria } from './broker.js';
+
+// Dois bancos do Postgres de desenvolvimento (npm run db:up): uma unidade e uma estação.
+const URL_ADMIN = process.env.TEST_DATABASE_URL ?? 'postgres://envase:envase@localhost:5433/envase';
+const NO_UNIDADE = '0190a000-0000-7000-8000-0000000000a1';
+const NO_ESTACAO = '0190a000-0000-7000-8000-0000000000e1';
+
+async function postgresDisponivel(): Promise<boolean> {
+  const c = new pg.Client({ connectionString: URL_ADMIN, connectionTimeoutMillis: 1500 });
+  try {
+    await c.connect();
+    await c.end();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const disponivel = await postgresDisponivel();
+const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function ate(cond: () => Promise<boolean>, ms = 3000): Promise<void> {
+  const fim = Date.now() + ms;
+  while (!(await cond())) {
+    if (Date.now() > fim) throw new Error('condição não atingida');
+    await esperar(20);
+  }
+}
+
+describe.skipIf(!disponivel)('replicação estação ⇄ unidade', () => {
+  let admin: pg.Client;
+  const nomes: string[] = [];
+  let unidade: pg.Pool;
+  let estacao: pg.Pool;
+
+  async function banco(noId: string, tipo: 'unidade' | 'estacao'): Promise<pg.Pool> {
+    const nome = `envase_t_${Math.random().toString(36).slice(2, 10)}`;
+    nomes.push(nome);
+    await admin.query(`create database ${nome}`);
+    const url = new URL(URL_ADMIN);
+    url.pathname = `/${nome}`;
+    const pool = new pg.Pool({ connectionString: url.toString(), max: 3 });
+    const c = await pool.connect();
+    await migrar(c);
+    await configurarNo(c, { noId, tipo });
+    c.release();
+    return pool;
+  }
+
+  const um = async (db: pg.Pool, sql: string, p: unknown[] = []) =>
+    (await db.query(sql, p)).rows[0];
+  const conta = async (db: pg.Pool, sql: string, p: unknown[] = []) =>
+    Number((await db.query(sql, p)).rows[0].n);
+
+  beforeAll(async () => {
+    admin = new pg.Client({ connectionString: URL_ADMIN });
+    await admin.connect();
+    unidade = await banco(NO_UNIDADE, 'unidade');
+    estacao = await banco(NO_ESTACAO, 'estacao');
+    await semear(unidade); // cadastro da unidade: gravação local, vai para o outbox a descer
+  });
+
+  afterAll(async () => {
+    await unidade?.end();
+    await estacao?.end();
+    for (const n of nomes) await admin.query(`drop database if exists ${n}`);
+    await admin?.end();
+  });
+
+  it('a estação vazia puxa o cadastro da unidade, em páginas, com ids, versões e origem', async () => {
+    const broker = new BrokerMemoria();
+    const pai = new DescidaPai(unidade, broker.cliente(), NO_UNIDADE, 'u1');
+    await pai.iniciar();
+    const filho = new DescidaFilho(estacao, broker.cliente(), NO_ESTACAO, 'u1', { lote: 5 });
+    await filho.puxar();
+    pai.parar();
+
+    const total = await conta(unidade, 'select count(*) as n from sync_outbox where desce');
+    expect(total).toBeGreaterThan(20);
+    expect(await cursor(estacao, NO_UNIDADE)).toBe(
+      Number((await um(unidade, 'select max(seq) as s from sync_outbox')).s),
+    );
+    for (const t of [
+      'unidade',
+      'estacao',
+      'usuario',
+      'atribuicao',
+      'produto',
+      'ordem_producao',
+      'valvula',
+      'valvula_produto',
+      'reserva_op',
+    ]) {
+      const naUnidade = await conta(unidade, `select count(*) as n from ${t}`);
+      expect(await conta(estacao, `select count(*) as n from ${t}`), t).toBe(naUnidade);
+    }
+    const u = await um(
+      estacao,
+      `select nome, versao, origem_no_id from usuario where codigo = 'C100'`,
+    );
+    expect(u).toEqual({ nome: 'Ana', versao: '1', origem_no_id: NO_UNIDADE });
+    // O que veio do pai não volta para ele, e a estação não tem filhos: outbox vazio.
+    expect(await conta(estacao, 'select count(*) as n from sync_outbox')).toBe(0);
+  });
+
+  it('aplicar de novo é inofensivo, e uma alteração na unidade desce com a versão nova', async () => {
+    const { itens } = await itensDescida(unidade, 0, 1000);
+    const r = await aplicar(estacao, NO_UNIDADE, 'pai', itens);
+    expect(r.aplicados).toBe(0);
+    // Mesmo sem o cursor (reaplicação forçada), a versão igual não sobrescreve.
+    await estacao.query('update sync_cursor set ultimo_seq = 0');
+    const r2 = await aplicar(estacao, NO_UNIDADE, 'pai', itens);
+    expect(r2).toMatchObject({ aplicados: 0, ignorados: itens.length });
+
+    await unidade.query(`update produto set descricao = 'Ácido 32%' where codigo = 'P-ACIDO'`);
+    const broker = new BrokerMemoria();
+    const pai = new DescidaPai(unidade, broker.cliente(), NO_UNIDADE, 'u1', { avisoMs: 20 });
+    const filho = new DescidaFilho(estacao, broker.cliente(), NO_ESTACAO, 'u1', {
+      intervaloMs: 60_000,
+    });
+    await pai.iniciar();
+    await filho.iniciar(); // o aviso retido da unidade dispara a descida
+    await ate(
+      async () =>
+        (await um(estacao, `select versao from produto where codigo = 'P-ACIDO'`)).versao === '2',
+    );
+    expect(
+      (await um(estacao, `select descricao from produto where codigo = 'P-ACIDO'`)).descricao,
+    ).toBe('Ácido 32%');
+    pai.parar();
+    filho.parar();
+  });
+
+  it('a produção sobe da estação, a unidade aplica, repassa ao global e confirma', async () => {
+    await estacao.query(`
+      insert into producao (id, estacao_id, ordem_producao_id, produto_id, embalagem_id, valvula_id, operador_id, peso_alvo)
+      values ('0190a000-0000-7000-8000-0000000000f1', '0190a000-0000-7000-8000-000000000003',
+              '0190a000-0000-7000-8000-000000000030', '0190a000-0000-7000-8000-000000000020',
+              '0190a000-0000-7000-8000-000000000021', '0190a000-0000-7000-8000-000000000040',
+              '0190a000-0000-7000-8000-000000000010', 5);
+      update producao set status = 'concluido', peso_envasado = 5.004, fim = now()
+       where id = '0190a000-0000-7000-8000-0000000000f1';`);
+    const broker = new BrokerMemoria();
+    await new RecepcaoFilhos(unidade, broker.cliente(), NO_UNIDADE).iniciar();
+    const subida = new Subida(estacao, broker.cliente(), NO_ESTACAO, { intervaloMs: 60_000 });
+    await subida.iniciar();
+    await ate(
+      async () =>
+        (await conta(
+          estacao,
+          'select count(*) as n from sync_outbox where enviado_pai_em is null',
+        )) === 0,
+    );
+    subida.parar();
+
+    const p = await um(
+      unidade,
+      `select status, peso_envasado::float as peso, versao, origem_no_id from producao where id = '0190a000-0000-7000-8000-0000000000f1'`,
+    );
+    expect(p).toEqual({ status: 'concluido', peso: 5.004, versao: '2', origem_no_id: NO_ESTACAO });
+    // Na unidade, o que veio da estação entra no outbox para subir ao global, e não desce.
+    const out = await unidade.query(
+      `select recebido_de, sobe, desce, versao from sync_outbox where entidade = 'producao' order by seq`,
+    );
+    expect(out.rows).toEqual([
+      { recebido_de: 'filho', sobe: true, desce: false, versao: '1' },
+      { recebido_de: 'filho', sobe: true, desce: false, versao: '2' },
+    ]);
+    expect(await cursor(unidade, NO_ESTACAO)).toBeGreaterThan(0);
+  });
+
+  it('confirmação perdida: a estação reenvia e a unidade não duplica', async () => {
+    await estacao.query(
+      `insert into evento (estacao_id, tipo) values ('0190a000-0000-7000-8000-000000000003', 'teste_reenvio')`,
+    );
+    const broker = new BrokerMemoria();
+    let perdidas = 0;
+    broker.descartar = (t) => t.startsWith('sync/ack/') && perdidas++ === 0; // perde o 1º ack
+    await new RecepcaoFilhos(unidade, broker.cliente(), NO_UNIDADE).iniciar();
+    let agora = 0;
+    const subida = new Subida(estacao, broker.cliente(), NO_ESTACAO, {
+      intervaloMs: 60_000,
+      ackTimeoutMs: 1000,
+      agora: () => agora,
+    });
+    await subida.iniciar();
+    await ate(async () => perdidas === 1);
+    await esperar(50);
+    expect(
+      await conta(estacao, 'select count(*) as n from sync_outbox where enviado_pai_em is null'),
+    ).toBe(1);
+    agora += 1001;
+    await subida.verificar(); // reenvia o mesmo lote
+    await ate(
+      async () =>
+        (await conta(
+          estacao,
+          'select count(*) as n from sync_outbox where enviado_pai_em is null',
+        )) === 0,
+    );
+    subida.parar();
+    expect(
+      await conta(unidade, `select count(*) as n from evento where tipo = 'teste_reenvio'`),
+    ).toBe(1);
+    expect(broker.entregues.filter((t) => t.startsWith('sync/up/'))).toHaveLength(2);
+  });
+
+  it('recusa entidade fora da replicação e não avança o cursor', async () => {
+    const antes = await cursor(unidade, NO_ESTACAO);
+    await expect(
+      aplicar(unidade, NO_ESTACAO, 'filho', [
+        {
+          seq: antes + 1,
+          entidade: 'no_local',
+          registro_id: NO_ESTACAO,
+          operacao: 'INSERT',
+          versao: 1,
+          payload: {},
+        },
+      ]),
+    ).rejects.toThrow(/sem regra de replicação/);
+    expect(await cursor(unidade, NO_ESTACAO)).toBe(antes);
+  });
+});

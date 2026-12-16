@@ -1,0 +1,23 @@
+{
+  "name": "@envase/sync",
+  "version": "0.1.0",
+  "private": true,
+  "description": "sync-agent: replicação estação ⇄ unidade pelo MQTT (outbox, cursor e upsert idempotente)",
+  "type": "module",
+  "main": "dist/main.js",
+  "bin": {
+    "envase-sync": "dist/main.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@envase/conector": "0.1.0",
+    "@envase/shared": "0.1.0",
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@envase/migrations": "0.1.0"
+  }
+}

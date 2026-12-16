@@ -14,7 +14,8 @@ unidade ou global) vem da configuração.
 
 | Pasta                 | O que é                                                                                                      |
 | --------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `apps/core`           | Core do nó: na estação, o ciclo de envase (leituras, validações, reserva da OP, DA-300, CLP e registro)      |
+| `apps/core`           | Core do nó: na estação, o ciclo de envase; na unidade, as reservas de OP                                     |
+| `apps/sync`           | Sync-agent: replica o banco entre estação e unidade pelo MQTT (subida com confirmação, descida por pedido)   |
 | `packages/shared`     | Contratos compartilhados: tópicos e mensagens MQTT (zod), registros do DA-300, layout da DB3 do CLP, UUID v7 |
 | `packages/conector`   | Base comum dos conectores: MQTT com status retido e LWT, status do equipamento, barramento em memória        |
 | `packages/migrations` | Schema Postgres (igual em todos os nós), replicação por outbox e o executor `envase-migrate`                 |
@@ -103,7 +104,12 @@ UNIDADE=dev ESTACAO=e1 CENTRAL=1 CLP_HOST=127.0.0.1 CLP_PORTA=10102 MQTT_URL=mqt
   node connectors/conn-clp/dist/main.js
 ```
 
-## Core da estação (apps/core)
+## Core (apps/core)
+
+O papel sai de `no_local.tipo`: numa IHM o core roda o ciclo de envase; no IOT2050, responde às
+reservas de OP da unidade.
+
+### Na estação
 
 O ciclo de envase, ligado aos conectores pelo MQTT e ao banco local:
 
@@ -126,18 +132,45 @@ encerram a `producao` como `falha` e voltam o Comando a 0. O estado da estação
 Provisório até definir a receita: setpoint = peso nominal da embalagem e frasco =
 `equipamento_envase.parametros.valor_frasco`.
 
+Numa IHM nova o core espera o cadastro da estação chegar pelo sync antes de começar.
+
 Configuração por ambiente: `UNIDADE`, `ESTACAO`, `DATABASE_URL` (obrigatórias), `MQTT_*`,
 `OP_STATUS_LIBERADOS` (`liberada`), `RELER_APOS_ENVASE` (vazio; `produto,embalagem`),
 `RESERVA_TIMEOUT_MS`, `PREPARO_TIMEOUT_MS`, `ENVASE_TIMEOUT_MS`.
 
+### Na unidade
+
+Atende `u/{unidade}/op/reserva`: numa transação, trava a OP e concede a reserva à estação que pediu,
+renova a de quem já a tem, ou recusa (reservada em outra estação, OP concluída, OP ou estação
+desconhecida). A reserva concedida desce às estações pelo sync. Configuração: `UNIDADE`,
+`DATABASE_URL`, `MQTT_*`.
+
 ### Teste de ponta a ponta
 
-Sobe os simuladores do DA-300 e do CLP, os dois conectores e o core, faz o papel do leitor, da tela
-e da unidade, e confere o envase no banco (precisa de `npm run build`, `npm run db:up` e `socat`):
+Sobe a unidade (core e sync, com a carga de teste) e uma estação com o banco vazio (sync, core,
+conectores e os simuladores do DA-300 e do CLP). Faz o papel do leitor e da tela e confere o envase no
+banco da estação e, depois de subir, no da unidade (precisa de `npm run build`, `npm run db:up` e
+`socat`):
 
 ```bash
 dev/e2e/estacao.sh
 ```
+
+## Sync-agent (apps/sync)
+
+Replica o banco entre a estação e a unidade pelo MQTT; o papel sai de `no_local.tipo`.
+
+- Subida: o nó publica o seu `sync_outbox` em `sync/up/{no}`, um lote por vez, em ordem. O pai aplica
+  numa transação (upsert por `id` que só troca por `versao` maior), guarda o cursor do remetente em
+  `sync_cursor` e confirma em `sync/ack/{no}`; sem confirmação, o lote é reenviado. Reenviar é seguro.
+- Descida: a unidade publica retido em `sync/down/{unidade}` o último seq que tem para descer. A
+  estação pede o que falta com `sync/pull/{unidade}` (MQTT 5 com resposta em `sync/resp/{no}`), a
+  partir do seu cursor, até alcançar; também pede a cada 10 s. Uma estação nova pede desde o 0 e
+  recebe a carga inteira, por isso o outbox da unidade não é podado.
+- Só entidades de `sync_entidade` são aceitas. O que a unidade recebe de uma estação entra no outbox
+  dela para subir ao global, e não desce.
+
+Configuração: `UNIDADE`, `DATABASE_URL`, `MQTT_*`.
 
 ## Convenções
 
@@ -156,5 +189,5 @@ Os gatilhos fazem o resto, na mesma transação da gravação:
 - Ao aplicar dados recebidos, o sync-agent usa `set local envase.sync_origem = 'pai'` (ou `'filho'`), e
   os valores de origem são mantidos.
 - Exclusão física é recusada: preencha `excluido_em`, que também replica.
-- Cada nó envia um fluxo único e ordenado (`sync/up/{no}`, `sync/down/{unidade}`), para que o pai de um
-  registro chegue antes do filho.
+- Cada nó envia um fluxo único e ordenado (`sync/up/{no}` para cima; para baixo, pedido pelo filho), para
+  que o pai de um registro chegue antes do filho.

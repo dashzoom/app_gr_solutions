@@ -76,6 +76,17 @@ export const estacaoEstadoSchema = z.object({
   mensagem: z.object({ nivel: z.enum(['info', 'aviso', 'erro']), texto: z.string() }).nullable(),
 });
 
+const itemSync = z.object({
+  seq: z.number().int().positive(),
+  entidade: z.string(),
+  registro_id: z.uuid(),
+  operacao: z.enum(['INSERT', 'UPDATE']),
+  versao: z.number().int().positive(),
+  payload: z.record(z.string(), z.unknown()),
+});
+
+export type ItemSync = z.infer<typeof itemSync>;
+
 export const TIPOS_LEITURA = ['operador', 'op', 'produto', 'embalagem', 'desconhecido'] as const;
 
 export const mensagens = {
@@ -157,22 +168,33 @@ export const mensagens = {
     motivo: z.string().optional(),
   }),
 
+  /** Subida: lote do outbox de um nó para o pai, na ordem do seq. */
   syncLote: z.object({
     ...envelope,
+    /** Quem envia (chave do cursor no pai); cada item traz a sua origem no payload. */
     origem_no_id: z.uuid(),
-    itens: z
-      .array(
-        z.object({
-          seq: z.number().int().positive(),
-          entidade: z.string(),
-          registro_id: z.uuid(),
-          operacao: z.enum(['INSERT', 'UPDATE']),
-          versao: z.number().int().positive(),
-          payload: z.record(z.string(), z.unknown()),
-        }),
-      )
-      .min(1),
+    itens: z.array(itemSync).min(1),
   }),
+
+  /** Descida: o filho pede o que veio depois de desde_seq no outbox do pai. */
+  syncPullPedido: z.object({
+    ...envelope,
+    no_id: z.uuid(),
+    desde_seq: z.number().int().nonnegative(),
+    limite: z.number().int().min(1).max(1000),
+  }),
+
+  syncPullResposta: z.object({
+    ...envelope,
+    /** O pai (chave do cursor no filho). */
+    origem_no_id: z.uuid(),
+    itens: z.array(itemSync),
+    /** Maior seq a descer no pai: se passar do último item, há mais. */
+    ultimo_seq: z.number().int().nonnegative(),
+  }),
+
+  /** Aviso do pai aos filhos: há itens a descer até ultimo_seq. */
+  syncAviso: z.object({ ...envelope, ultimo_seq: z.number().int().nonnegative() }),
 
   syncAck: z.object({
     ...envelope,

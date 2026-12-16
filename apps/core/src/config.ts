@@ -15,7 +15,11 @@ const lista = (padrao: string) =>
 
 const esquema = z.object({
   UNIDADE: z.string().transform((v) => segmento(v)),
-  ESTACAO: z.string().transform((v) => segmento(v)),
+  /** Só na estação. */
+  ESTACAO: z
+    .string()
+    .transform((v) => segmento(v))
+    .optional(),
   DATABASE_URL: z.string().min(1),
   MQTT_URL: z.string().default('mqtt://127.0.0.1:1883'),
   MQTT_USUARIO: z.string().optional(),

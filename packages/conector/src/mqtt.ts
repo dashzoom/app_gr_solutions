@@ -23,8 +23,26 @@ export interface Requisitante {
   ): Promise<unknown>;
 }
 
+/** Atende requisições MQTT 5: a resposta vai ao response topic, com a mesma correlation data. */
+export interface Respondedor {
+  /** topico aceita + e #; fn recebe o tópico real e o JSON do pedido. */
+  atender(topico: string, fn: (topico: string, pedido: unknown) => Promise<unknown>): Promise<void>;
+}
+
 export type ConexaoMqtt = Barramento &
-  Requisitante & { cliente: MqttClient; encerrar(): Promise<void> };
+  Requisitante &
+  Respondedor & { cliente: MqttClient; encerrar(): Promise<void> };
+
+/** O tópico casa com o filtro (com + e #)? */
+export function casaTopico(filtro: string, topico: string): boolean {
+  const f = filtro.split('/');
+  const t = topico.split('/');
+  for (let i = 0; i < f.length; i++) {
+    if (f[i] === '#') return true;
+    if (i >= t.length || (f[i] !== '+' && f[i] !== t[i])) return false;
+  }
+  return f.length === t.length;
+}
 
 /** Conecta ao broker (MQTT 5) com LWT retido. */
 export function conectarMqtt(o: OpcoesMqtt): ConexaoMqtt {
@@ -43,12 +61,22 @@ export function conectarMqtt(o: OpcoesMqtt): ConexaoMqtt {
       retain: true,
     },
   });
-  const assinaturas = new Map<string, (p: Buffer) => void>();
+  const assinaturas = new Map<
+    string,
+    (
+      p: Buffer,
+      topico: string,
+      pacote: { properties?: { responseTopic?: string; correlationData?: Buffer } },
+    ) => void
+  >();
   const pendentes = new Map<string, (resposta: unknown) => void>();
   const respostasAssinadas = new Set<string>();
 
   cliente.on('message', (topico, payload, pacote) => {
-    const correlacao = pacote.properties?.correlationData?.toString('utf8');
+    // Resposta: só no tópico de resposta (o próprio pedido pode voltar por outra assinatura).
+    const correlacao = respostasAssinadas.has(topico)
+      ? pacote.properties?.correlationData?.toString('utf8')
+      : undefined;
     const esperando = correlacao ? pendentes.get(correlacao) : undefined;
     if (esperando) {
       pendentes.delete(correlacao!);
@@ -59,7 +87,8 @@ export function conectarMqtt(o: OpcoesMqtt): ConexaoMqtt {
       }
       return;
     }
-    assinaturas.get(topico)?.(payload);
+    for (const [filtro, fn] of assinaturas)
+      if (casaTopico(filtro, topico)) fn(payload, topico, pacote);
   });
 
   return {
@@ -73,6 +102,28 @@ export function conectarMqtt(o: OpcoesMqtt): ConexaoMqtt {
     async assinar(topico, fn) {
       assinaturas.set(topico, fn);
       await cliente.subscribeAsync(topico, { qos: 1 });
+    },
+    async atender(filtro, fn) {
+      assinaturas.set(filtro, (payload, topico, pacote) => {
+        const destino = pacote.properties?.responseTopic;
+        const correlacao = pacote.properties?.correlationData;
+        if (!destino) return;
+        let pedido: unknown;
+        try {
+          pedido = JSON.parse(payload.toString('utf8'));
+        } catch {
+          return;
+        }
+        fn(topico, pedido)
+          .then((resposta) =>
+            cliente.publishAsync(destino, JSON.stringify(resposta), {
+              qos: 1,
+              properties: correlacao ? { correlationData: correlacao } : {},
+            }),
+          )
+          .catch(() => undefined);
+      });
+      await cliente.subscribeAsync(filtro, { qos: 1 });
     },
     async requisitar(topico, payload, { topicoResposta, timeoutMs }) {
       if (!respostasAssinadas.has(topicoResposta)) {

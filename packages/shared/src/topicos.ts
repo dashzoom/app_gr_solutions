@@ -61,8 +61,12 @@ export const topicos = {
   syncUp: (no: string) => `sync/up/${segmento(no)}`,
   /** nó pai → sync-agent: último seq aplicado. */
   syncAck: (no: string) => `sync/ack/${segmento(no)}`,
-  /** nó pai → filhos: cadastros e configuração do escopo. */
+  /** nó pai → filhos: aviso de que há itens novos para descer (os filhos puxam). */
   syncDown: (unidade: string) => `sync/down/${segmento(unidade)}`,
+  /** filho → pai: pedido dos itens a descer depois de um seq (MQTT 5 com resposta). */
+  syncPull: (unidade: string) => `sync/pull/${segmento(unidade)}`,
+  /** Respostas das requisições do sync-agent deste nó. */
+  syncResp: (no: string) => `sync/resp/${segmento(no)}`,
 } as const;
 
 /** Assinaturas com curinga para o core de uma estação. */
