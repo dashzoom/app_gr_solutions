@@ -16,7 +16,10 @@ e adaptado ao envase como o doc de arquitetura prevê:
 - **Quiosque**: o menu da tela de operação (Configurações do equipamento) abre
   `https://127.0.0.1:8443/`; o Chromium confia só na chave deste certificado
   (`--ignore-certificate-errors-spki-list`, impressão em `/etc/envase/host-agent.spki`). O
-  "Voltar à operação" aparece quando aberto na própria IHM. O teclado é o onboard do sistema.
+  "Voltar à operação" aparece quando aberto na própria IHM.
+- **Teclado virtual** (`public/teclado.js`): o onboard do sistema não abre no quiosque. Na própria IHM,
+  tocar num campo sobe um teclado na base da tela (letras, ⇧ para uma maiúscula, `?123` para
+  símbolos; OK vai ao próximo campo e, no último, envia). Aberto pela rede, não aparece.
 - Código no estilo de origem (fora do lint e do Prettier da raiz); testes com `node --test`
   (`npm test -w @envase/host-agent`, também no `npm test` da raiz).
 

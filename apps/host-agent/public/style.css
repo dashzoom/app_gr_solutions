@@ -200,3 +200,29 @@ form button { margin-top: 14px; }
   button:hover { background: #2b3039; }
   form input { background: #12141a; color: var(--text); }
 }
+
+/* Teclado virtual (public/teclado.js), só na própria IHM */
+#teclado {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 1000;
+  display: none; flex-direction: column; gap: 6px;
+  padding: 8px 8px 10px;
+  background: #2B313A; border-top: 2px solid #00CEFB;
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.35);
+  user-select: none; touch-action: manipulation;
+}
+#teclado.aberto { display: flex; }
+.tecl-linha { display: flex; gap: 6px; }
+.tecl {
+  flex: 1; height: 50px; min-width: 0;
+  border: none; border-radius: 12px;
+  background: var(--tecl, #424851); color: #fff;
+  font: 600 1.35rem system-ui, sans-serif;
+  padding: 0; margin: 0;
+  cursor: pointer;
+}
+#teclado .tecl:hover, #teclado .tecl:active { background: var(--tecl, #424851); } /* sem os estados genéricos de button; o toque marca .tecl-tocada */
+#teclado .tecl.tecl-tocada, #teclado .tecl.tecl-ativa, #teclado .tecl.tecl-ok { background: #00CEFB; color: #2B313A; }
+.tecl-shift, .tecl-apagar, .tecl-simbolos, .tecl-letras, .tecl-fechar { --tecl: #363c45; font-size: 1.05rem; }
+.tecl-espaco { flex: 3; font-size: 1rem; color: #D7D7D7; }
+.tecl-fechar { flex: 1.4; }
+.tecl-ok { flex: 1.6; font-weight: 800; }
