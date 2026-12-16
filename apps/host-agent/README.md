@@ -15,7 +15,7 @@ e adaptado ao envase como o doc de arquitetura prevê:
   (gravado pelo `deploy/instalar-estacao.sh`).
 - **Quiosque**: o menu da tela de operação (Configurações do equipamento) abre
   `https://127.0.0.1:8443/`; o Chromium confia só na chave deste certificado
-  (`--ignore-certificate-errors-spki-list`, impressão em `/etc/envase/host-agent.spki`). O
+  (`--ignore-certificate-errors-spki-list`, impressão em `/usr/local/share/envase/host-agent.spki`). O
   "Voltar à operação" aparece quando aberto na própria IHM.
 - **Teclado virtual** (`public/teclado.js`): o onboard do sistema não abre no quiosque. Na própria IHM,
   tocar num campo sobe um teclado na base da tela (letras, ⇧ para uma maiúscula, `?123` para

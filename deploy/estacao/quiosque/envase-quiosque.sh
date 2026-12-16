@@ -7,7 +7,7 @@ URL=http://127.0.0.1:8080/
 for _ in $(seq 60); do curl -sf -o /dev/null "$URL" && break; sleep 2; done
 # Agente de host (https://127.0.0.1:8443, certificado próprio da IHM): confia só na chave
 # dele, pela impressão gravada no deploy (exige --user-data-dir).
-SPKI=$(cat /etc/envase/host-agent.spki 2>/dev/null || true)
+SPKI=$(cat /usr/local/share/envase/host-agent.spki 2>/dev/null || true)
 exec /usr/bin/chromium --kiosk --noerrdialogs --disable-infobars \
   ${SPKI:+--ignore-certificate-errors-spki-list=$SPKI} \
   --disable-session-crashed-bubble --disable-features=Translate,TouchpadOverscrollHistoryNavigation \

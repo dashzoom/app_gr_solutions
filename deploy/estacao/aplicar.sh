@@ -41,9 +41,12 @@ if [ ! -f $AGENTE/cert.pem ]; then
   chmod 600 $AGENTE/key.pem
 fi
 # Impressão da chave pública (não é segredo): o quiosque confia só neste certificado.
+# Fora do /etc/envase (700, só root), para o usuário do quiosque ler.
+install -d -m 755 /usr/local/share/envase
 openssl x509 -in $AGENTE/cert.pem -pubkey -noout | openssl pkey -pubin -outform der |
-  openssl dgst -sha256 -binary | base64 > /etc/envase/host-agent.spki
-chmod 644 /etc/envase/host-agent.spki
+  openssl dgst -sha256 -binary | base64 > /usr/local/share/envase/host-agent.spki
+chmod 644 /usr/local/share/envase/host-agent.spki
+rm -f /etc/envase/host-agent.spki
 if [ ! -f /etc/envase/host-agent.env ]; then
   ( umask 077
     {
