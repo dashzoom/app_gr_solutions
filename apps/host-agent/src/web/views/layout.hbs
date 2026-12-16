@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agente de Host — Dashzoom OEE</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Agente de Host <span class="muted">Dashzoom OEE</span></div>
+    <div class="topbar-actions">
+      <button id="refreshPage" type="button" class="link-back-btn" title="Atualizar página">↻ Atualizar</button>
+      <a id="oeeboxLink" href="#" class="link-back">← Voltar ao OEEBox</a>
+    </div>
+  </header>
+  <main class="content">
+    {{{pageMain}}}
+  </main>
+  <script>
+    (function () {
+      var link = document.getElementById('oeeboxLink');
+      if (link) link.href = 'https://' + window.location.hostname + '/';
+
+      var refreshBtn = document.getElementById('refreshPage');
+      if (refreshBtn) refreshBtn.addEventListener('click', function () { location.reload(); });
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+dashzoom-agent.env
+
+# Agente Node.js (substitui o dashzoom-agent.env acima)
+node_modules/
+.env
+certs/

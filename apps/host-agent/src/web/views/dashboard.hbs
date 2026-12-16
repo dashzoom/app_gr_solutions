@@ -1,0 +1,143 @@
+<section class="grid">
+  <div class="card" id="card-status">
+    <h2>Status</h2>
+    <dl>
+      <dt>Device</dt><dd>{{device_id}}</dd>
+      <dt>Plataforma</dt><dd>{{host_platform}}</dd>
+      <dt>Versão</dt><dd id="status-version">…</dd>
+      <dt>Uptime do agente</dt><dd id="status-uptime">…</dd>
+    </dl>
+    <form method="POST" action="/logout">
+      <button type="submit" class="link-button">Sair ({{username}})</button>
+    </form>
+  </div>
+
+  <div class="card" id="card-hardware">
+    <div class="card-topo">
+      <h2>Hardware</h2>
+      <button type="button" data-action="reload-hardware">Atualizar</button>
+    </div>
+    <p id="hw-coleta" class="result">carregando…</p>
+    <div class="hw-tiles">
+      <div class="hw-tile" id="hw-temp"><span class="hw-rotulo">Temperatura</span><strong>…</strong><small></small></div>
+      <div class="hw-tile" id="hw-cpu"><span class="hw-rotulo">Processador</span><strong>…</strong><small></small></div>
+      <div class="hw-tile" id="hw-ram"><span class="hw-rotulo">Memória</span><strong>…</strong><small></small></div>
+      <div class="hw-tile" id="hw-uptime"><span class="hw-rotulo">Ligado há</span><strong>…</strong><small></small></div>
+    </div>
+    <h3>Discos</h3>
+    <div id="hw-discos"></div>
+    <dl id="hw-detalhes"></dl>
+  </div>
+
+  <div class="card" id="card-interfaces">
+    <h2>Rede</h2>
+    <button type="button" data-action="reload-interfaces">Atualizar</button>
+    <table id="interfaces-table"><tbody></tbody></table>
+  </div>
+
+  <div class="card" id="card-network-config">
+    <h2>IP fixo / DHCP</h2>
+    <div class="netcfg" data-iface="eth">
+      <h3>Cabo (eth0)</h3>
+      <p class="net-current">…</p>
+      <form class="netcfg-form" data-iface="eth">
+        <label>Modo
+          <select name="method">
+            <option value="auto">DHCP (automático)</option>
+            <option value="manual">IP fixo</option>
+          </select>
+        </label>
+        <div class="static-fields" hidden>
+          <label>Endereço (IP/prefixo)<input type="text" name="address" placeholder="192.168.1.50/24"></label>
+          <label>Gateway<input type="text" name="gateway" placeholder="192.168.1.1"></label>
+          <label>DNS (separado por espaço)<input type="text" name="dns" placeholder="8.8.8.8 1.1.1.1"></label>
+        </div>
+        <button type="submit">Aplicar</button>
+      </form>
+    </div>
+    <div class="netcfg" data-iface="wifi">
+      <h3>Wi-Fi (wlan0)</h3>
+      <p class="net-current">…</p>
+      <form class="netcfg-form" data-iface="wifi">
+        <label>Modo
+          <select name="method">
+            <option value="auto">DHCP (automático)</option>
+            <option value="manual">IP fixo</option>
+          </select>
+        </label>
+        <div class="static-fields" hidden>
+          <label>Endereço (IP/prefixo)<input type="text" name="address" placeholder="192.168.1.50/24"></label>
+          <label>Gateway<input type="text" name="gateway" placeholder="192.168.1.1"></label>
+          <label>DNS (separado por espaço)<input type="text" name="dns" placeholder="8.8.8.8 1.1.1.1"></label>
+        </div>
+        <button type="submit">Aplicar</button>
+      </form>
+    </div>
+    <p class="warn">Aplicar um IP fixo errado pode derrubar o acesso a esta tela pela rede — confirme os dados antes de aplicar.</p>
+  </div>
+
+  <div class="card" id="card-wifi">
+    <h2>Wi-Fi</h2>
+    <button type="button" data-action="wifi-scan">Buscar redes</button>
+    <ul id="wifi-list"></ul>
+    <form id="wifi-connect-form">
+      <label>Rede (SSID)<input type="text" name="ssid" required></label>
+      <label>Senha<input type="password" name="psk"></label>
+      <button type="submit">Conectar</button>
+    </form>
+    <p id="wifi-result" class="result"></p>
+
+    <h3>Redes salvas</h3>
+    <ul id="wifi-saved-list"></ul>
+  </div>
+
+  <div class="card" id="card-services">
+    <h2>Serviços</h2>
+    <table>
+      <thead><tr><th>Serviço</th><th>Status</th><th></th></tr></thead>
+      <tbody>
+        <tr data-service="app"><td>OEEBox (app)</td><td class="svc-status">…</td><td><button data-action="service-restart" data-service="app">Reiniciar</button></td></tr>
+        <tr data-service="conector"><td>Conector</td><td class="svc-status">…</td><td><button data-action="service-restart" data-service="conector">Reiniciar</button></td></tr>
+        <tr data-service="vpn"><td>VPN</td><td class="svc-status">…</td><td><button data-action="service-restart" data-service="vpn">Reiniciar</button></td></tr>
+        <tr data-service="mqtt"><td>MQTT local</td><td class="svc-status">…</td><td><button data-action="service-restart" data-service="mqtt">Reiniciar</button></td></tr>
+      </tbody>
+    </table>
+
+    <h3>Configuração VPN (.ovpn)</h3>
+    <form id="vpn-upload-form">
+      <label>Arquivo .ovpn<input type="file" name="ovpn" accept=".ovpn,.conf,text/plain" required></label>
+      <button type="submit">Enviar e reiniciar VPN</button>
+    </form>
+    <p id="vpn-upload-result" class="result"></p>
+  </div>
+
+  <div class="card" id="card-senha">
+    <h2>Senha do admin</h2>
+    <form id="senha-form">
+      <label>Senha atual<input type="password" name="atual" autocomplete="current-password" required></label>
+      <label>Nova senha<input type="password" name="nova" autocomplete="new-password" minlength="6" required></label>
+      <label>Confirmar nova senha<input type="password" name="confirmacao" autocomplete="new-password" minlength="6" required></label>
+      <button type="submit">Trocar senha</button>
+    </form>
+    <p id="senha-result" class="result"></p>
+  </div>
+
+  <div class="card" id="card-reboot">
+    <h2>Dispositivo</h2>
+    <form id="hostname-form">
+      <label>Nome do equipamento (hostname)
+        <input type="text" name="hostname" maxlength="63" required autocomplete="off" autocapitalize="off" spellcheck="false"
+               pattern="[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?" placeholder="dashzoom-" title="letras minúsculas, números e hífen (sem hífen no começo ou no fim), até 63">
+      </label>
+      <p class="hint">Letras minúsculas, números e hífen. Sugestão: começar com <code>dashzoom-</code>. É o nome que aparece na plataforma; não muda a conexão das máquinas.</p>
+      <button type="submit">Salvar nome</button>
+      <button type="button" id="hostname-padrao" hidden>Usar o padrão</button>
+      <p id="hostname-padrao-dica" class="hint" hidden></p>
+    </form>
+    <p id="hostname-result" class="result"></p>
+
+    <h3>Reiniciar</h3>
+    <button type="button" data-action="reboot" class="danger">Reiniciar dispositivo</button>
+  </div>
+</section>
+<script src="/app.js"></script>
