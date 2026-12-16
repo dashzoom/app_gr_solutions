@@ -10,10 +10,10 @@ begin;
        '0190a000-0000-7000-8000-000000000002', 2);
 
     insert into usuario (id, codigo, nome, login, senha_hash) values
-      ('0190a000-0000-7000-8000-000000000010', 'C100', 'Ana', '1001', 'scrypt$16384$8$1$FRLUp6Ls9bu/v4Z3dvgMig==$SfiQq2Q606UueengwSitFjh7Qf42SkLWEloL6fC9npU='),   -- operadora da estação
+      ('0190a000-0000-7000-8000-000000000010', 'C100', 'Ana', '1001', 'scrypt$16384$8$1$fAYbt7vgK+QhUmeRtPhB2Q==$TFgWDmj9RiC3Tu8Zt7P3HL1nJsWyWkVy4Pq0Bpe1dO4='),   -- operadora da estação
       ('0190a000-0000-7000-8000-000000000011', 'C200', 'Bia', null, null),          -- operadora de outra estação
       ('0190a000-0000-7000-8000-000000000012', 'C300', 'Caio', null, null),         -- supervisor da unidade (sem envase.operar)
-      ('0190a000-0000-7000-8000-000000000013', 'C400', 'Duda', '1004', 'scrypt$16384$8$1$FRLUp6Ls9bu/v4Z3dvgMig==$SfiQq2Q606UueengwSitFjh7Qf42SkLWEloL6fC9npU='); -- operadora da unidade toda
+      ('0190a000-0000-7000-8000-000000000013', 'C400', 'Duda', '1004', 'scrypt$16384$8$1$fAYbt7vgK+QhUmeRtPhB2Q==$TFgWDmj9RiC3Tu8Zt7P3HL1nJsWyWkVy4Pq0Bpe1dO4='); -- operadora da unidade toda
     insert into atribuicao (usuario_id, papel_id, escopo_tipo, escopo_id) values
       ('0190a000-0000-7000-8000-000000000010', md5('envase:papel:Operador')::uuid, 'estacao', '0190a000-0000-7000-8000-000000000003'),
       ('0190a000-0000-7000-8000-000000000011', md5('envase:papel:Operador')::uuid, 'estacao', '0190a000-0000-7000-8000-000000000004'),
