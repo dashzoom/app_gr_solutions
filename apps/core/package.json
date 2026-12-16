@@ -1,0 +1,23 @@
+{
+  "name": "@envase/core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Core do nó: na estação, o ciclo de envase (leituras, validações, DA-300, CLP e registro)",
+  "type": "module",
+  "main": "dist/main.js",
+  "bin": {
+    "envase-core": "dist/main.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@envase/conector": "0.1.0",
+    "@envase/shared": "0.1.0",
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@envase/migrations": "0.1.0"
+  }
+}

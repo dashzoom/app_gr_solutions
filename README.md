@@ -14,6 +14,7 @@ unidade ou global) vem da configuração.
 
 | Pasta                 | O que é                                                                                                      |
 | --------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `apps/core`           | Core do nó: na estação, o ciclo de envase (leituras, validações, reserva da OP, DA-300, CLP e registro)      |
 | `packages/shared`     | Contratos compartilhados: tópicos e mensagens MQTT (zod), registros do DA-300, layout da DB3 do CLP, UUID v7 |
 | `packages/conector`   | Base comum dos conectores: MQTT com status retido e LWT, status do equipamento, barramento em memória        |
 | `packages/migrations` | Schema Postgres (igual em todos os nós), replicação por outbox e o executor `envase-migrate`                 |
@@ -100,6 +101,42 @@ três validações + Comando + LifeBit vivo):
 node connectors/conn-clp/dist/simulador-cli.js 10102    # "s" STOP/RUN, "c 1" mostra a Central 1
 UNIDADE=dev ESTACAO=e1 CENTRAL=1 CLP_HOST=127.0.0.1 CLP_PORTA=10102 MQTT_URL=mqtt://localhost:1884 \
   node connectors/conn-clp/dist/main.js
+```
+
+## Core da estação (apps/core)
+
+O ciclo de envase, ligado aos conectores pelo MQTT e ao banco local:
+
+1. Crachá: usuário ativo com `envase.operar` num escopo que cubra a estação.
+2. OP: existe, sem conclusão, com status em `OP_STATUS_LIBERADOS`, e a unidade concede a reserva
+   (`u/{unidade}/op/reserva`, MQTT 5 com resposta). Sem resposta da unidade, só OP já reservada
+   para esta estação no banco local.
+3. Produto: na estrutura da OP e hoje numa válvula ativa da estação (dá a ValvulaAtiva).
+4. Embalagem: na estrutura da OP.
+5. Cada validação liga o seu bit na Central[n] na hora; com as quatro, a tela confirma
+   (`.../core/cmd` `confirmar`), o core manda setpoint e frasco ao DA-300 e espera o DA-300 mostrá-los
+   antes de abrir a `producao` e mandar Comando = 1.
+6. O DA-300 envasa e corta; ao `balanca/envase`, o core conclui a `producao`, volta o Comando a 0 e
+   pede a etiqueta. As leituras continuam valendo para o próximo envase (exceto `RELER_APOS_ENVASE`).
+
+DA-300 ou CLP sem resposta, alarme do DA-300 ou LifeBit parado bloqueiam o início; durante um envase,
+encerram a `producao` como `falha` e voltam o Comando a 0. O estado da estação sai retido em
+`.../core/estado`, para as telas.
+
+Provisório até definir a receita: setpoint = peso nominal da embalagem e frasco =
+`equipamento_envase.parametros.valor_frasco`.
+
+Configuração por ambiente: `UNIDADE`, `ESTACAO`, `DATABASE_URL` (obrigatórias), `MQTT_*`,
+`OP_STATUS_LIBERADOS` (`liberada`), `RELER_APOS_ENVASE` (vazio; `produto,embalagem`),
+`RESERVA_TIMEOUT_MS`, `PREPARO_TIMEOUT_MS`, `ENVASE_TIMEOUT_MS`.
+
+### Teste de ponta a ponta
+
+Sobe os simuladores do DA-300 e do CLP, os dois conectores e o core, faz o papel do leitor, da tela
+e da unidade, e confere o envase no banco (precisa de `npm run build`, `npm run db:up` e `socat`):
+
+```bash
+dev/e2e/estacao.sh
 ```
 
 ## Convenções

@@ -36,6 +36,46 @@ export const sistemaSchema = z.object({
   valvula_ativa: z.number().int().min(0).max(32767),
 });
 
+/** Fases do ciclo de envase da estação (ver apps/core). */
+export const FASES_ESTACAO = [
+  'sem_operador',
+  'lendo',
+  'pronto',
+  'preparando',
+  'envasando',
+] as const;
+
+const itemValidado = z.object({
+  codigo: z.string(),
+  descricao: z.string(),
+});
+
+export const estacaoEstadoSchema = z.object({
+  fase: z.enum(FASES_ESTACAO),
+  operador: itemValidado.nullable(),
+  op: itemValidado.nullable(),
+  produto: itemValidado.nullable(),
+  embalagem: itemValidado.nullable(),
+  valvula: z.object({ id_global: z.number().int(), nome: z.string() }).nullable(),
+  /** OP aceita sem resposta da unidade, por já ter reserva local. */
+  reserva_offline: z.boolean(),
+  setpoint: kg.nullable(),
+  valor_frasco: kg.nullable(),
+  peso_balanca: kg.nullable(),
+  producao_id: z.uuid().nullable(),
+  ultimo_envase: z
+    .object({
+      peso_envasado: kg,
+      tempo_envase: z.number(),
+      fora_tolerancia: z.enum(['alto', 'baixo']).nullable(),
+    })
+    .nullable(),
+  /** O que impede iniciar um envase agora (equipamento parado, alarme...). */
+  bloqueios: z.array(z.string()),
+  /** Última mensagem para o operador. */
+  mensagem: z.object({ nivel: z.enum(['info', 'aviso', 'erro']), texto: z.string() }).nullable(),
+});
+
 export const TIPOS_LEITURA = ['operador', 'op', 'produto', 'embalagem', 'desconhecido'] as const;
 
 export const mensagens = {
@@ -77,6 +117,15 @@ export const mensagens = {
     central: z.number().int().min(1).max(16),
     balanca: da300ValoresSchema,
     sistema: sistemaSchema,
+  }),
+
+  coreEstado: z.object({ ...envelope, estado: estacaoEstadoSchema }),
+
+  coreCmd: z.object({
+    ...envelope,
+    acao: z.enum(['confirmar', 'cancelar', 'sair']),
+    /** Quem pediu (cancelar pode exigir supervisor no futuro). */
+    usuario_id: z.uuid().optional(),
   }),
 
   impressoraCmdImprimir: z.object({

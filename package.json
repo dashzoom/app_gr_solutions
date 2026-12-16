@@ -6,14 +6,15 @@
   "type": "module",
   "workspaces": [
     "packages/*",
-    "connectors/*"
+    "connectors/*",
+    "apps/*"
   ],
   "engines": {
     "node": ">=22"
   },
   "scripts": {
-    "build": "tsc -b packages/shared packages/conector packages/migrations connectors/conn-envase connectors/conn-clp",
-    "clean": "tsc -b --clean packages/shared packages/conector packages/migrations connectors/conn-envase connectors/conn-clp",
+    "build": "tsc -b packages/shared packages/conector packages/migrations connectors/conn-envase connectors/conn-clp apps/core",
+    "clean": "tsc -b --clean packages/shared packages/conector packages/migrations connectors/conn-envase connectors/conn-clp apps/core",
     "typecheck": "tsc -p tsconfig.test.json",
     "test": "vitest run",
     "test:watch": "vitest",

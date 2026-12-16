@@ -11,7 +11,7 @@ export function segmento(valor: string): string {
   return valor;
 }
 
-export const CONECTORES = ['leitor', 'balanca', 'clp', 'impressora', 'agente'] as const;
+export const CONECTORES = ['leitor', 'balanca', 'clp', 'impressora', 'agente', 'core'] as const;
 export type Conector = (typeof CONECTORES)[number];
 
 export interface EstacaoRef {
@@ -36,6 +36,12 @@ export const topicos = {
   clpCmdEnvase: (e: EstacaoRef) => `${base(e)}/clp/cmd/envase`,
   /** core → conn-impressora. */
   impressoraCmdImprimir: (e: EstacaoRef) => `${base(e)}/impressora/cmd/imprimir`,
+  /** core → telas: estado da estação (retido). */
+  coreEstado: (e: EstacaoRef) => `${base(e)}/core/estado`,
+  /** telas → core: confirmar início, cancelar, sair. */
+  coreCmd: (e: EstacaoRef) => `${base(e)}/core/cmd`,
+  /** Respostas das requisições MQTT 5 feitas pelo core desta estação. */
+  coreResposta: (e: EstacaoRef) => `${base(e)}/core/resposta`,
   /** Status retido de cada conector (LWT). */
   status: (e: EstacaoRef, conector: Conector) => `${base(e)}/${conector}/status`,
   /** host-agent → unidade (retido, sobe pela bridge). */

@@ -11,6 +11,8 @@
     "packages/*/test",
     "connectors/*/src",
     "connectors/*/test",
+    "apps/*/src",
+    "apps/*/test",
     "vitest.config.ts"
   ]
 }
