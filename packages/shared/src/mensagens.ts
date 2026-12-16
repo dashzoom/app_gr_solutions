@@ -94,6 +94,8 @@ export const mensagens = {
     ...envelope,
     valor: z.string().min(1),
     tipo: z.enum(TIPOS_LEITURA),
+    /** De onde veio: o leitor (padrão) ou digitado na tela. */
+    origem: z.enum(['leitor', 'tela']).optional(),
   }),
 
   balancaEstado: z.object({

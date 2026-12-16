@@ -11,7 +11,15 @@ export function segmento(valor: string): string {
   return valor;
 }
 
-export const CONECTORES = ['leitor', 'balanca', 'clp', 'impressora', 'agente', 'core'] as const;
+export const CONECTORES = [
+  'leitor',
+  'balanca',
+  'clp',
+  'impressora',
+  'agente',
+  'core',
+  'web',
+] as const;
 export type Conector = (typeof CONECTORES)[number];
 
 export interface EstacaoRef {

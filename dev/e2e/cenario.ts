@@ -1,13 +1,19 @@
-// Cenário de ponta a ponta da estação "acido": faz o papel do leitor e da tela, e confere
-// o envase no banco da estação e, depois do sync, no da unidade.
-// Uso: node dev/e2e/cenario.ts <mqtt url> <banco da estação> <banco da unidade> <fifo do DA-300>
+// Cenário de ponta a ponta da estação "acido": faz o papel do leitor e do operador na tela
+// (pela API da web: a embalagem digitada e o início do envase), e confere o envase no banco
+// da estação, no painel da tela e, depois do sync, no banco da unidade.
+// Uso: node dev/e2e/cenario.ts <mqtt url> <banco da estação> <banco da unidade> <fifo do DA-300> <url da web>
 import { appendFileSync } from 'node:fs';
 import mqtt from 'mqtt';
 import pg from 'pg';
 import { uuidv7 } from '@envase/shared';
 
-const [url = 'mqtt://localhost:1884', bancoEstacao = '', bancoUnidade = '', fifoDa300 = ''] =
-  process.argv.slice(2);
+const [
+  url = 'mqtt://localhost:1884',
+  bancoEstacao = '',
+  bancoUnidade = '',
+  fifoDa300 = '',
+  web = 'http://127.0.0.1:18081',
+] = process.argv.slice(2);
 const base = 'u/u1/e/acido';
 const t0 = Date.now();
 const log = (...a: unknown[]) =>
@@ -46,6 +52,8 @@ c.on('message', (topico, payload) => {
   }
 });
 let ultimoClp = '';
+// Um estado retido de uma rodada anterior faria o cenário começar antes do core.
+await c.publishAsync(`${base}/core/estado`, '', { retain: true });
 await c.subscribeAsync([
   `${base}/core/estado`,
   `${base}/clp/cmd/envase`,
@@ -63,6 +71,14 @@ const publicar = (sufixo: string, m: object) =>
   c.publishAsync(`${base}/${sufixo}`, JSON.stringify({ ts: Date.now(), msg_id: uuidv7(), ...m }), {
     qos: 1,
   });
+const naTela = async (caminho: string, corpo: object) => {
+  const r = await fetch(web + caminho, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(corpo),
+  });
+  if (r.status !== 202) throw new Error(`tela ${caminho}: HTTP ${r.status} ${await r.text()}`);
+};
 
 try {
   await esperar(
@@ -74,15 +90,16 @@ try {
     ['operador', 'C100'],
     ['op', 'OP1'],
     ['produto', 'P-ACIDO'],
-    ['embalagem', 'E-5L'],
   ]) {
     log(`leitor: ${tipo} ${valor}`);
     await publicar('leitor/leitura', { tipo, valor });
     await new Promise((r) => setTimeout(r, 300));
   }
+  log('tela: digita a embalagem E-5L');
+  await naTela('/api/leitura', { tipo: 'embalagem', valor: 'E-5L' });
   await esperar(() => estado.fase === 'pronto', 3000, 'fase pronto');
-  log('tela: confirmar');
-  await publicar('core/cmd', { acao: 'confirmar' });
+  log('tela: Iniciar envase');
+  await naTela('/api/cmd', { acao: 'confirmar' });
   await esperar(() => estado.fase === 'envasando', 5000, 'fase envasando');
   await new Promise((r) => setTimeout(r, 1000));
   log('DA-300: envase de 5.003 kg em 6.2 s');
@@ -115,7 +132,12 @@ try {
   }
   log('unidade: producao', JSON.stringify(naUnidade));
   const p = naEstacao[0];
+  const html = await (await fetch(web + '/')).text();
+  const painel = JSON.parse(/window\.PAINEL_INICIAL = (.*);<\/script>/.exec(html)?.[1] ?? 'null');
+  log('tela: hoje', JSON.stringify(painel?.hoje), '| último', JSON.stringify(painel?.ultimo));
   const ok =
+    painel?.hoje?.envases === '1 envase' &&
+    painel?.estacao?.nome === 'Ácido' &&
     naEstacao.length === 1 &&
     p.status === 'concluido' &&
     p.peso_envasado === 5.003 &&

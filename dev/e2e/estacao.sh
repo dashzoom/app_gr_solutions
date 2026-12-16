@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Teste de ponta a ponta: unidade (core + sync) e estação (sync, core, conn-envase e
+# Teste de ponta a ponta: unidade (core + sync) e estação (sync, core, web, conn-envase e
 # conn-clp com os simuladores do DA-300 e do CLP), num broker só.
 # A estação começa com o banco vazio: o cadastro chega pelo sync, a reserva da OP é
 # pedida à unidade e o envase sobe de volta para ela.
@@ -32,12 +32,13 @@ DATABASE_URL="$DB_ESTACAO" node apps/sync/dist/main.js > "$T/sync-estacao.log" 2
 DA300_PORTA="$T/da300-mestre" node connectors/conn-envase/dist/main.js > "$T/conn-envase.log" 2>&1 &
 CENTRAL=1 CLP_HOST=127.0.0.1 CLP_PORTA=10102 node connectors/conn-clp/dist/main.js > "$T/conn-clp.log" 2>&1 &
 DATABASE_URL="$DB_ESTACAO" node apps/core/dist/main.js > "$T/core-estacao.log" 2>&1 &
+DATABASE_URL="$DB_ESTACAO" PORTA=18081 node apps/web/dist/main.js > "$T/web.log" 2>&1 &
 
 set +e
-node dev/e2e/cenario.ts "$MQTT" "$DB_ESTACAO" "$DB_UNIDADE" "$T/da300.in"
+node dev/e2e/cenario.ts "$MQTT" "$DB_ESTACAO" "$DB_UNIDADE" "$T/da300.in" http://127.0.0.1:18081
 R=$?
 set -e
-for f in core-unidade sync-unidade sync-estacao core-estacao conn-envase conn-clp clp-sim; do
+for f in core-unidade sync-unidade sync-estacao core-estacao web conn-envase conn-clp clp-sim; do
   echo "=== $f"
   cat "$T/$f.log"
 done

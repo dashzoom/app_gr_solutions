@@ -4,3 +4,7 @@ package-lock.json
 docs/
 db/
 *.sql
+# CSS gerado pelo Tailwind (npm run css -w @envase/web)
+apps/web/public/css/
+# O Prettier (glimmer) troca as aspas e remove o doctype das views
+apps/web/views/

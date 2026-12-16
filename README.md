@@ -15,6 +15,7 @@ unidade ou global) vem da configuração.
 | Pasta                 | O que é                                                                                                      |
 | --------------------- | ------------------------------------------------------------------------------------------------------------ |
 | `apps/core`           | Core do nó: na estação, o ciclo de envase; na unidade, as reservas de OP                                     |
+| `apps/web`            | Telas: na estação, a tela de operação do envase (1024×600, toque), no visual DashZoom                        |
 | `apps/sync`           | Sync-agent: replica o banco entre estação e unidade pelo MQTT (subida com confirmação, descida por pedido)   |
 | `packages/shared`     | Contratos compartilhados: tópicos e mensagens MQTT (zod), registros do DA-300, layout da DB3 do CLP, UUID v7 |
 | `packages/conector`   | Base comum dos conectores: MQTT com status retido e LWT, status do equipamento, barramento em memória        |
@@ -147,14 +148,37 @@ desconhecida). A reserva concedida desce às estações pelo sync. Configuraçã
 
 ### Teste de ponta a ponta
 
-Sobe a unidade (core e sync, com a carga de teste) e uma estação com o banco vazio (sync, core,
-conectores e os simuladores do DA-300 e do CLP). Faz o papel do leitor e da tela e confere o envase no
-banco da estação e, depois de subir, no da unidade (precisa de `npm run build`, `npm run db:up` e
+Sobe a unidade (core e sync, com a carga de teste) e uma estação com o banco vazio (sync, core, web,
+conectores e os simuladores do DA-300 e do CLP). Faz o papel do leitor e do operador (pela API da
+tela: digita a embalagem e inicia o envase) e confere o envase no banco da estação, no painel da tela
+e, depois de subir, no banco da unidade (precisa de `npm run build`, `npm run db:up` e
 `socat`):
 
 ```bash
 dev/e2e/estacao.sh
 ```
+
+## Tela da estação (apps/web)
+
+Express + Handlebars + Tailwind 3.4 pré-compilado, no visual DashZoom (grafite, ciano, Poppins e
+Material Symbols servidos localmente: a IHM fica sem internet). O Chromium do quiosque abre
+`http://localhost`.
+
+- O servidor assina o estado do core (`.../core/estado`) e o status dos conectores e monta o painel
+  em `src/painel.ts` (toda a regra de apresentação, testada). O navegador recebe o painel pronto por
+  SSE (`/eventos`) e só desenha (`public/js/estacao.js`).
+- Botões: Iniciar envase (`core/cmd confirmar`), Cancelar envase (com confirmação) e Trocar operador
+  (`sair`). As leituras de `DIGITACAO` podem ser digitadas num teclado na tela e vão ao core como
+  leitura com `origem: 'tela'`; o crachá fica de fora por padrão.
+- Do banco local: o nome da estação e os envases do dia. Com o core parado ou a conexão caída, uma
+  cortina cobre a tela. Se a versão das telas mudar (atualização com o quiosque aberto), a página
+  recarrega sozinha.
+- Escuta só em `127.0.0.1` por padrão (`HOST`), porque a tela manda comandos ao core.
+
+Mudou classe numa view ou no script? `npm run css -w @envase/web` e commite o `public/css/envase.css`.
+
+Configuração: `UNIDADE`, `ESTACAO`, `DATABASE_URL`, `MQTT_*`, `PORTA` (8080; 80 na IHM), `HOST`,
+`DIGITACAO` (`op,produto,embalagem`).
 
 ## Sync-agent (apps/sync)
 
