@@ -1,0 +1,25 @@
+{
+  "name": "@envase/migrations",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Schema Postgres do nó (mesmo em estação, unidade e global) e o executor das migrations",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "bin": {
+    "envase-migrate": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "sql"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
+  }
+}

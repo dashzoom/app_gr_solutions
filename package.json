@@ -1,0 +1,37 @@
+{
+  "name": "envase",
+  "private": true,
+  "description": "Sistema de controle de envase: estação (IHM), unidade (IOT2050) e global",
+  "license": "UNLICENSED",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "connectors/*"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -b packages/shared packages/migrations",
+    "clean": "tsc -b --clean packages/shared packages/migrations",
+    "typecheck": "tsc -p tsconfig.test.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "db:up": "docker compose -f dev/docker-compose.yml up -d",
+    "db:down": "docker compose -f dev/docker-compose.yml down",
+    "migrate": "npm run build && node packages/migrations/dist/cli.js"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
+    "eslint": "^10.17.0",
+    "prettier": "^3.10.3",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.76.0",
+    "vitest": "^5.1.2"
+  }
+}

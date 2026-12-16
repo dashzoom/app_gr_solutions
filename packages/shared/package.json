@@ -1,0 +1,18 @@
+{
+  "name": "@envase/shared",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Contratos compartilhados: tópicos e mensagens MQTT, mapa do DA-300, layout da DB3 do CLP",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  }
+}
