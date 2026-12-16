@@ -1,6 +1,14 @@
 import type pg from 'pg';
 import type { Registro } from './painel.js';
-import type { CampoLista, DadosEstacao, EnvaseConsulta, InfoOp, Opcao, OpAtual } from './tela.js';
+import type {
+  CampoLista,
+  DadosEstacao,
+  EnvaseConsulta,
+  InfoOp,
+  Opcao,
+  OpAtual,
+  OpConsulta,
+} from './tela.js';
 
 const kg = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
 
@@ -189,6 +197,91 @@ export function dadosPg(
         peso_envasado: Number(l.peso_envasado),
         tempo_envase: l.tempo_envase === null ? null : Number(l.tempo_envase),
         fora_tolerancia: l.fora_tolerancia,
+      }));
+    },
+    async ops(estacaoId, de, ate) {
+      const r = await db.query<{
+        codigo: string;
+        descricao: string;
+        manual: boolean;
+        lote: string | null;
+        data_prevista: Date | null;
+        data_conclusao: Date | null;
+        quantidade: string | null;
+        embalagem: string | null;
+        envases_previstos: string | null;
+        kg_previsto: string | null;
+        envases_feitos: number | null;
+        kg_feitos: string | null;
+        primeiro_envase: Date | null;
+        ultimo_envase: Date | null;
+      }>(
+        `with feitos as (
+           select op_codigo, bool_and(op_manual) as manual, count(*)::int as envases,
+                  sum(peso_envasado) as kg, min(inicio) as primeiro, max(inicio) as ultimo
+             from producao
+            where estacao_id = $1 and status = 'concluido' and excluido_em is null
+            group by op_codigo
+         ),
+         da_integracao as (
+           select o.codigo, coalesce(pf.descricao, '') as descricao, false as manual,
+                  o.lote_codigo as lote, o.data_prevista, o.data_conclusao, o.quantidade,
+                  (select string_agg(p.codigo, ', ' order by p.codigo)
+                     from estrutura_ordem_producao eo join produto p on p.id = eo.produto_id
+                    where eo.ordem_producao_id = o.id and eo.excluido_em is null
+                      and p.tipo = 'embalagem') as embalagem,
+                  (select sum(eo.quantidade)
+                     from estrutura_ordem_producao eo join produto p on p.id = eo.produto_id
+                    where eo.ordem_producao_id = o.id and eo.excluido_em is null
+                      and p.tipo = 'embalagem') as envases_previstos,
+                  (select sum(eo.quantidade)
+                     from estrutura_ordem_producao eo join produto p on p.id = eo.produto_id
+                    where eo.ordem_producao_id = o.id and eo.excluido_em is null
+                      and p.tipo = 'produto') as kg_previsto
+             from ordem_producao o
+             join estacao e on e.id = $1 and e.unidade_id = o.unidade_id
+             left join produto pf on pf.id = o.produto_final_id
+            where o.excluido_em is null
+              and (exists (select 1 from feitos f where f.op_codigo = o.codigo)
+                   or exists (
+                     select 1 from estrutura_ordem_producao eo
+                       join (${PRODUTOS_DA_ESTACAO}) pe on pe.id = eo.produto_id
+                      where eo.ordem_producao_id = o.id and eo.excluido_em is null))
+         ),
+         todas as (
+           select i.*, f.envases as envases_feitos, f.kg as kg_feitos,
+                  f.primeiro as primeiro_envase, f.ultimo as ultimo_envase
+             from da_integracao i left join feitos f on f.op_codigo = i.codigo
+           union all
+           select f.op_codigo, 'OP manual', true, null, null, null, null, null, null, null,
+                  f.envases, f.kg, f.primeiro, f.ultimo
+             from feitos f
+            where f.manual and not exists (select 1 from da_integracao i where i.codigo = f.op_codigo)
+         )
+         select * from todas
+          where (data_prevista >= $2 and data_prevista < $3)
+             or (ultimo_envase >= $2 and primeiro_envase < $3)
+          order by coalesce(ultimo_envase, data_prevista) desc nulls last, codigo
+          limit 300`,
+        [estacaoId, de, ate],
+      );
+      const num = (v: string | null) => (v === null ? null : Number(v));
+      const iso = (d: Date | null) => (d ? d.toISOString() : null);
+      return r.rows.map((l): OpConsulta => ({
+        codigo: l.codigo,
+        descricao: l.descricao,
+        manual: l.manual,
+        lote: l.lote,
+        data_prevista: iso(l.data_prevista),
+        data_conclusao: iso(l.data_conclusao),
+        quantidade: num(l.quantidade),
+        embalagem: l.embalagem,
+        envases_previstos: num(l.envases_previstos),
+        kg_previsto: num(l.kg_previsto),
+        envases_feitos: l.envases_feitos ?? 0,
+        kg_feitos: Number(l.kg_feitos ?? 0),
+        primeiro_envase: iso(l.primeiro_envase),
+        ultimo_envase: iso(l.ultimo_envase),
       }));
     },
     async envases(estacaoId, filtro, opCodigo) {

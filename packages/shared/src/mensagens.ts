@@ -193,6 +193,8 @@ export const mensagens = {
       'liberar',
       /** Termina a OP nesta estação (no modo por_op, o operador sai junto). */
       'encerrar_op',
+      /** OP completa: conclui a OP (sai das listas) e termina como encerrar_op. */
+      'concluir_op',
       /** Troca de operador: limpa tudo. */
       'sair',
       'op_manual_confirmar',

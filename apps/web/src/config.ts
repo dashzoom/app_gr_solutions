@@ -14,6 +14,8 @@ const esquema = z.object({
   HOST: z.string().default('127.0.0.1'),
   /** Tela de gerenciamento (na unidade), aberta pelo menu da IHM; vazio enquanto não existe. */
   GERENCIAMENTO_URL: z.string().default(''),
+  /** Agente de host (configurações do equipamento: rede, Wi-Fi, serviços); vazio esconde. */
+  AGENTE_URL: z.string().default('http://127.0.0.1:4006'),
   /** Status de OP que contam como liberada (o mesmo do core), para a lista de OPs. */
   OP_STATUS_LIBERADOS: z
     .string()

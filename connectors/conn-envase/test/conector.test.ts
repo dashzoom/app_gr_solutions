@@ -99,6 +99,22 @@ describe('ConectorEnvase', () => {
     expect(m.mqtt.em('/balanca/envase')).toHaveLength(2);
   });
 
+  it('o DA-300 levanta o flag de novo com o mesmo envase: publica uma vez só', async () => {
+    m.sim.envasar(4.929, 18.822, 'baixo');
+    await m.conector.ciclo();
+    // Visto na bancada: 0,3 a 0,6 s depois, o flag volta com o mesmo peso e tempo.
+    m.avancar(450);
+    m.sim.valores.fim_envase_apos_leitura = true;
+    await m.conector.ciclo();
+    expect(m.mqtt.em('/balanca/envase')).toHaveLength(1);
+    expect(m.sim.valores.fim_envase_apos_leitura).toBe(false);
+    // Um envase novo com peso e tempo iguais, bem depois, conta.
+    m.avancar(5000);
+    m.sim.envasar(4.929, 18.822, 'baixo');
+    await m.conector.ciclo();
+    expect(m.mqtt.em('/balanca/envase')).toHaveLength(2);
+  });
+
   it('marca sem_resposta depois de 3 falhas e ok quando volta', async () => {
     await m.conector.ciclo();
     m.sim.mudo = true;

@@ -126,7 +126,7 @@
     $('ultimo').innerHTML = p.ultimo
       ? `<span class="${TEXTO[p.ultimo.nivel]}">${esc(p.ultimo.texto)}</span>`
       : VAZIO;
-    $('ultimo-id').textContent = p.ultimo ? p.ultimo.id.slice(0, 8) : '';
+    $('ultimo-id').textContent = p.ultimo ? p.ultimo.id.slice(-8) : '';
     $('hoje').innerHTML = p.hoje
       ? `${esc(p.hoje.envases)} <span class="text-dz-cinza">· ${esc(p.hoje.kg)}</span>`
       : VAZIO;
@@ -143,7 +143,7 @@
           ? 'border-2 border-red-400/70 bg-red-500/15 text-red-200'
           : 'bg-dz-ciano text-dz-grafite');
     b.innerHTML = pr
-      ? `<span class="icone text-4xl">${pr.acao === 'liberar' ? 'refresh' : 'stop_circle'}</span>${esc(pr.texto)}`
+      ? `<span class="icone text-4xl">${{ liberar: 'refresh', concluir_op: 'task_alt' }[pr.acao] || 'stop_circle'}</span>${esc(pr.texto)}`
       : '<span class="icone text-4xl">stop_circle</span>Encerrar OP';
 
     $('sair').classList.toggle('invisible', !p.sair);
@@ -246,7 +246,7 @@
               `<td class="py-1.5">${esc(r.hora)}</td>` +
               `<td class="py-1.5 text-right font-bold ${TEXTO[r.nivel]}">${esc(r.peso)}</td>` +
               `<td class="py-1.5 text-right text-dz-cinza">${esc(r.tempo)}</td>` +
-              `<td class="py-1.5 pr-2 text-right font-mono text-xs text-white/30">${esc(r.id.slice(0, 8))}</td></tr>`,
+              `<td class="py-1.5 pr-2 text-right font-mono text-xs text-white/30">${esc(r.id.slice(-8))}</td></tr>`,
           )
           .join('')
       : '<tr><td colspan="5" class="py-6 text-center text-dz-cinza">Nenhum envase nesta OP ainda</td></tr>';
@@ -505,7 +505,14 @@
     const m = b.dataset.menu;
     if (m === 'envases') abrirConsultaEnvases(painel && painel.op ? 'op' : 'hoje');
     else if (m === 'ops') abrirConsultaOps();
-    else if (m === 'gerenciamento') {
+    else if (m === 'agente') {
+      if (painel && painel.agente) location.href = painel.agente;
+      else
+        abrirInfo(
+          'Configurações do equipamento',
+          'O agente de host não está configurado nesta estação.',
+        );
+    } else if (m === 'gerenciamento') {
       if (painel && painel.gerenciamento) location.href = painel.gerenciamento;
       else
         abrirInfo(
@@ -579,21 +586,167 @@
               `<td class="text-right text-dz-cinza">${e.tempo_envase == null ? '' : `${esc(seg.format(e.tempo_envase))} s`}</td>` +
               `<td class="pl-3 ${e.fora_tolerancia ? 'text-amber-300' : 'text-dz-cinza'}">${e.fora_tolerancia ? esc(TOL[e.fora_tolerancia]) : 'ok'}</td>` +
               `<td class="max-w-[140px] truncate">${esc(e.operador || '')}</td>` +
-              `<td class="pr-3 text-right font-mono text-xs text-white/30">${esc(e.id.slice(0, 8))}</td></tr>`,
+              `<td class="pr-3 text-right font-mono text-xs text-white/30">${esc(e.id.slice(-8))}</td></tr>`,
           )
           .join('') +
         '</tbody></table>'
       : `<div class="p-6 text-center text-dz-cinza">${filtro === 'op' && !(painel && painel.op) ? 'Nenhuma OP em andamento' : 'Nenhum envase'}</div>`;
   }
 
+  // ---------- consulta de OPs: período e envases de cada OP ----------
+
+  const hoje0 = () => {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    return d;
+  };
+  const somarDias = (d, n) => {
+    const r = new Date(d);
+    r.setDate(r.getDate() + n);
+    return r;
+  };
+  const aaaammdd = (d) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const ddmmaaaa = (d) => d.toLocaleDateString('pt-BR');
+  // [chave, texto, dias antes de hoje, dias depois de hoje]
+  const PERIODOS = [
+    ['hoje', 'Hoje', 0, 0],
+    ['7', '7 dias', 6, 0],
+    ['30', '30 dias', 29, 0],
+    ['prox', 'Próximos 30 dias', 0, 30],
+  ];
+  const SITUACAO = {
+    liberada: ['Liberada', 'bg-white/10 text-white/70'],
+    andamento: ['Em andamento', 'bg-dz-ciano/20 text-dz-ciano'],
+    completa: ['Completa', 'bg-emerald-500/25 text-emerald-200'],
+    concluida: ['Concluída', 'bg-emerald-700/40 text-emerald-100'],
+    manual: ['Manual', 'bg-amber-500/20 text-amber-200'],
+  };
+  let periodoOps = { de: somarDias(hoje0(), -6), ate: hoje0() };
+  const expandidas = new Set();
+
+  function filtrosOps() {
+    const { de, ate } = periodoOps;
+    const chip = (ativo) =>
+      `h-10 rounded-full px-4 text-sm font-semibold ${ativo ? 'bg-dz-ciano text-dz-grafite' : 'bg-white/10 active:bg-white/20'}`;
+    const seta = (alvo, passo, icone) =>
+      `<button type="button" data-periodo="${alvo}" data-passo="${passo}" class="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 active:bg-white/20"><span class="icone text-xl">${icone}</span></button>`;
+    return (
+      PERIODOS.map(
+        ([k, t, antes, depois]) =>
+          `<button type="button" data-periodo="${k}" class="${chip(de.getTime() === somarDias(hoje0(), -antes).getTime() && ate.getTime() === somarDias(hoje0(), depois).getTime())}">${t}</button>`,
+      ).join('') +
+      `<span class="ml-auto flex items-center gap-1 rounded-full bg-dz-slate px-2 py-1 text-sm font-semibold">` +
+      `<span class="px-1 text-dz-cinza">De</span>${seta('de', -1, 'chevron_left')}<span class="w-24 text-center tabular-nums">${ddmmaaaa(de)}</span>${seta('de', 1, 'chevron_right')}` +
+      `<span class="ml-2 px-1 text-dz-cinza">até</span>${seta('ate', -1, 'chevron_left')}<span class="w-24 text-center tabular-nums">${ddmmaaaa(ate)}</span>${seta('ate', 1, 'chevron_right')}` +
+      `</span>`
+    );
+  }
+
   async function abrirConsultaOps() {
     consulta = 'ops';
     cabecalhoConsulta('assignment', 'OPs da estação');
-    $('consulta-filtros').innerHTML = '';
-    const j = await lerJson('/api/consulta/ops');
-    if (!j || consulta !== 'ops') return;
-    $('consulta-total').textContent = `${j.opcoes.length} OPs liberadas`;
-    $('consulta-tabela').innerHTML = tabelaOps(j.opcoes, false);
+    $('consulta-filtros').innerHTML = filtrosOps();
+    const chave = `ops:${aaaammdd(periodoOps.de)}:${aaaammdd(periodoOps.ate)}`;
+    consulta = chave;
+    const j = await lerJson(
+      `/api/consulta/ops?de=${aaaammdd(periodoOps.de)}&ate=${aaaammdd(periodoOps.ate)}`,
+    );
+    if (!j || consulta !== chave) return;
+    $('consulta-total').textContent = `${j.ops.length} ${j.ops.length === 1 ? 'OP' : 'OPs'}`;
+    $('consulta-tabela').innerHTML = j.ops.length
+      ? `<table class="w-full text-sm tabular-nums"><thead class="sticky top-0 z-10 bg-dz-slate text-[11px] uppercase tracking-wider text-dz-cinza">` +
+        `<tr><th class="w-12"></th><th class="py-2 text-left">OP</th><th class="text-left">Produto</th><th class="text-left">Lote</th><th class="text-left">Data</th>` +
+        `<th class="text-right">Quantidade</th><th class="pl-3 text-left">Embalagem</th><th class="text-right">Envases</th><th class="text-right">Envasado</th><th class="pl-3 pr-3 text-left">Situação</th></tr></thead>` +
+        `<tbody>${j.ops.map(linhaOp).join('')}</tbody></table>`
+      : '<div class="p-6 text-center text-dz-cinza">Nenhuma OP no período</div>';
+    for (const codigo of expandidas) {
+      if (j.ops.some((o) => o.codigo === codigo)) carregarEnvasesOp(codigo);
+      else expandidas.delete(codigo);
+    }
+  }
+
+  function linhaOp(o) {
+    const prev = o.envases_previstos;
+    const pct = prev ? Math.min(100, Math.round((o.envases_feitos / prev) * 100)) : 0;
+    const qtd = o.kg_previsto ?? o.quantidade;
+    const [sit, cor] = SITUACAO[o.situacao] || SITUACAO.liberada;
+    const aberta = expandidas.has(o.codigo);
+    const cod = esc(o.codigo);
+    return (
+      `<tr data-op="${cod}" class="border-t border-white/5 ${aberta ? 'bg-white/5' : ''}">` +
+      `<td class="py-2 pl-2"><button type="button" data-expandir="${cod}" ${o.envases_feitos ? '' : 'disabled'} class="flex h-10 w-10 items-center justify-center rounded-full ${o.envases_feitos ? 'bg-white/10 active:bg-white/20' : 'text-white/15'}"><span class="icone text-2xl">${aberta ? 'expand_less' : 'expand_more'}</span></button></td>` +
+      `<td class="py-2 text-base font-extrabold">${cod}</td>` +
+      `<td class="max-w-[200px] truncate">${esc(o.descricao)}</td>` +
+      `<td>${esc(o.lote || '')}</td>` +
+      `<td>${esc(o.data)}</td>` +
+      `<td class="text-right font-semibold">${qtd == null ? '' : `${esc(num.format(qtd))} kg`}</td>` +
+      `<td class="max-w-[110px] truncate pl-3">${esc(o.embalagem || '')}</td>` +
+      `<td class="text-right"><div class="font-semibold">${esc(o.envases_feitos)}${prev ? `/${esc(prev)}` : ''}</div>` +
+      (prev
+        ? `<div class="ml-auto mt-1 h-1.5 w-16 overflow-hidden rounded-full bg-white/10"><div class="h-full rounded-full ${o.situacao === 'andamento' ? 'bg-dz-ciano' : 'bg-emerald-400'}" style="width:${pct}%"></div></div>`
+        : '') +
+      `</td>` +
+      `<td class="text-right">${o.envases_feitos ? esc(o.kg) : ''}</td>` +
+      `<td class="pl-3 pr-3"><span class="whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold ${cor}">${sit}</span></td>` +
+      `</tr>` +
+      (aberta
+        ? `<tr data-envases="${cod}"><td colspan="10" class="bg-dz-grafite/60 px-4 py-3"><div class="text-center text-dz-cinza">Carregando…</div></td></tr>`
+        : '')
+    );
+  }
+
+  async function carregarEnvasesOp(codigo) {
+    const cel = () =>
+      [...document.querySelectorAll('[data-envases]')]
+        .find((tr) => tr.dataset.envases === codigo)
+        ?.querySelector('td');
+    try {
+      const r = await fetch(`/api/consulta/envases?op=${encodeURIComponent(codigo)}`);
+      const j = await r.json();
+      if (!cel()) return;
+      if (!r.ok) throw new Error(j.erro || `falha (${r.status})`);
+      const TOL = { alto: 'acima', baixo: 'abaixo' };
+      const n = j.envases.length;
+      cel().innerHTML =
+        `<div class="mb-2 text-xs font-semibold uppercase tracking-wider text-dz-cinza">${n} ${n === 1 ? 'envase' : 'envases'} nesta estação · ${esc(j.total.kg || '0 kg')}</div>` +
+        `<table class="w-full text-sm tabular-nums"><thead class="text-[11px] uppercase tracking-wider text-dz-cinza"><tr>` +
+        `<th class="py-1 text-left">#</th><th class="text-left">Data</th><th class="text-left">Hora</th><th class="text-left">Produto</th><th class="text-left">Embalagem</th>` +
+        `<th class="text-right">Peso</th><th class="text-right">Tempo</th><th class="pl-3 text-left">Tolerância</th><th class="text-left">Operador</th><th class="text-right">ID</th></tr></thead><tbody>` +
+        j.envases
+          .map(
+            (e, i) =>
+              `<tr class="border-t border-white/5">` +
+              `<td class="py-1.5 text-dz-cinza">${n - i}</td><td class="text-dz-cinza">${esc(e.dia)}</td><td>${esc(e.hora)}</td>` +
+              `<td>${esc(e.produto)}</td><td>${esc(e.embalagem)}</td>` +
+              `<td class="text-right font-bold ${e.fora_tolerancia ? 'text-amber-300' : 'text-emerald-300'}">${esc(e.peso)}</td>` +
+              `<td class="text-right text-dz-cinza">${e.tempo_envase == null ? '' : `${esc(seg.format(e.tempo_envase))} s`}</td>` +
+              `<td class="pl-3 ${e.fora_tolerancia ? 'text-amber-300' : 'text-dz-cinza'}">${e.fora_tolerancia ? esc(TOL[e.fora_tolerancia]) : 'ok'}</td>` +
+              `<td class="max-w-[120px] truncate">${esc(e.operador || '')}</td>` +
+              `<td class="text-right font-mono text-xs text-white/40">${esc(e.id.slice(-8))}</td></tr>`,
+          )
+          .join('') +
+        '</tbody></table>';
+    } catch (e) {
+      if (cel()) cel().innerHTML = `<div class="text-center text-red-300">${esc(e.message)}</div>`;
+    }
+  }
+
+  function ajustarPeriodo(b) {
+    const k = b.dataset.periodo;
+    const passo = Number(b.dataset.passo || 0);
+    const p = periodoOps;
+    if (passo) {
+      p[k] = somarDias(p[k], passo);
+      if (p.de > p.ate) {
+        if (k === 'de') p.ate = p.de;
+        else p.de = p.ate;
+      }
+    } else {
+      const [, , antes, depois] = PERIODOS.find(([c]) => c === k);
+      periodoOps = { de: somarDias(hoje0(), -antes), ate: somarDias(hoje0(), depois) };
+    }
+    abrirConsultaOps();
   }
 
   $('consulta').addEventListener('click', (ev) => {
@@ -602,7 +755,30 @@
       return mostrar('consulta', false);
     }
     const f = ev.target.closest('[data-filtro]');
-    if (f) abrirConsultaEnvases(f.dataset.filtro);
+    if (f) return abrirConsultaEnvases(f.dataset.filtro);
+    const per = ev.target.closest('[data-periodo]');
+    if (per) return ajustarPeriodo(per);
+    const x = ev.target.closest('[data-expandir]');
+    if (x && !x.disabled) {
+      const codigo = x.dataset.expandir;
+      if (expandidas.has(codigo)) expandidas.delete(codigo);
+      else expandidas.add(codigo);
+      // Redesenha só a linha da OP (e a dos envases), sem ir ao banco pelas outras.
+      const tr = x.closest('tr');
+      const det = tr.nextElementSibling;
+      if (det && det.dataset.envases !== undefined) det.remove();
+      x.querySelector('.icone').textContent = expandidas.has(codigo)
+        ? 'expand_less'
+        : 'expand_more';
+      tr.classList.toggle('bg-white/5', expandidas.has(codigo));
+      if (expandidas.has(codigo)) {
+        tr.insertAdjacentHTML(
+          'afterend',
+          `<tr data-envases="${esc(codigo)}"><td colspan="10" class="bg-dz-grafite/60 px-4 py-3"><div class="text-center text-dz-cinza">Carregando…</div></td></tr>`,
+        );
+        carregarEnvasesOp(codigo);
+      }
+    }
   });
 
   // ---------- teclado (um ou mais campos) ----------

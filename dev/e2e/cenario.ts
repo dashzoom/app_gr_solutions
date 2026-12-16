@@ -112,7 +112,8 @@ try {
     ['5.001', '6.1'],
     ['4.997', '6.0'],
   ]) {
-    await new Promise((r) => setTimeout(r, 500));
+    // Acima do intervalo mínimo entre envases (envase.intervalo_minimo_s, 2 s).
+    await new Promise((r) => setTimeout(r, 2200));
     log(`DA-300: envase de ${peso} kg em ${tempo} s`);
     appendFileSync(fifoDa300, `e ${peso} ${tempo}\n`);
     await esperar(
@@ -121,6 +122,11 @@ try {
       5000,
       `envase de ${peso} registrado`,
     );
+    if (peso === '5.003') {
+      // O DA-300 sinaliza o mesmo envase de novo (visto na bancada): não pode virar outro.
+      log('DA-300: o mesmo envase de novo (repique)');
+      appendFileSync(fifoDa300, `e ${peso} ${tempo}\n`);
+    }
   }
   await esperar(() => estado.op_completa === true, 3000, 'OP completa');
   // Completa: o core tira a liberação (Comando 0 no CLP).
@@ -133,9 +139,16 @@ try {
   log('tela: fase', painel?.fase?.texto, '| registros', painel?.registros?.length);
   const daOp = await (await fetch(web + '/api/consulta/envases?filtro=op')).json();
   log('tela: consulta da OP', JSON.stringify(daOp.total));
-  log('tela: Encerrar OP');
-  await naTela('/api/cmd', { acao: 'encerrar_op' });
-  await esperar(() => estado.fase === 'sem_operador', 3000, 'OP encerrada');
+  log(`tela: ${painel?.principal?.texto}`);
+  await naTela('/api/cmd', { acao: 'concluir_op' });
+  await esperar(() => estado.fase === 'sem_operador', 3000, 'OP concluída');
+  const listaDepois = await (await fetch(web + '/api/opcoes/op')).json();
+  const naLista = listaDepois.opcoes?.some((o: { codigo: string }) => o.codigo === 'OP3');
+  const hoje = new Date();
+  const d = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}-${String(hoje.getDate()).padStart(2, '0')}`;
+  const consultaOps = await (await fetch(`${web}/api/consulta/ops?de=${d}&ate=${d}`)).json();
+  const op3Consulta = consultaOps.ops?.find((o: { codigo: string }) => o.codigo === 'OP3');
+  log('tela: OP3 na lista depois de concluir', naLista, '| consulta', op3Consulta?.situacao);
 
   const consulta = `select p.id, p.status, p.op_codigo, p.peso_alvo::float, p.peso_envasado::float,
             v.id_global as valvula, u.nome as operador,
@@ -161,13 +174,45 @@ try {
     naUnidade = await ler(bancoUnidade);
   }
   log('unidade: producao', JSON.stringify(naUnidade));
+  const conclusao = async (url: string) => {
+    const db = new pg.Client({ connectionString: url });
+    await db.connect();
+    const r = await db.query(
+      `select o.status, o.data_conclusao is not null as concluida,
+              (select count(*)::int from reserva_op r
+                where r.ordem_producao_id = o.id and r.fim is null and r.excluido_em is null) as reservas,
+              (select count(*)::int from evento where tipo = 'op_concluida') as eventos
+         from ordem_producao o where o.codigo = 'OP3'`,
+    );
+    await db.end();
+    return r.rows[0];
+  };
+  const concluidaEstacao = await conclusao(bancoEstacao);
+  let concluidaUnidade = await conclusao(bancoUnidade);
+  for (let i = 0; i < 25 && !concluidaUnidade?.concluida; i++) {
+    await new Promise((r) => setTimeout(r, 200));
+    concluidaUnidade = await conclusao(bancoUnidade);
+  }
+  log(
+    'OP3 concluída: estação',
+    JSON.stringify(concluidaEstacao),
+    '| unidade',
+    JSON.stringify(concluidaUnidade),
+  );
   const ok =
+    painel?.principal?.acao === 'concluir_op' &&
+    naLista === false &&
+    op3Consulta?.situacao === 'concluida' &&
+    concluidaEstacao?.concluida === true &&
+    concluidaEstacao?.reservas === 0 &&
+    concluidaUnidade?.concluida === true &&
+    concluidaUnidade?.eventos === 1 &&
     op3?.envases_previstos === 4 &&
     op3?.kg_previsto === 20 &&
     painel?.op?.contagem === '4/4' &&
     painel?.op?.pct === 100 &&
     painel?.op?.completa === true &&
-    painel?.fase?.texto === 'OP completa: encerre a OP' &&
+    painel?.fase?.texto === 'OP completa: conclua a OP' &&
     painel?.registros?.length === 4 &&
     painel?.registros?.[0]?.peso === '4,997 kg' &&
     daOp.total?.envases === 4 &&

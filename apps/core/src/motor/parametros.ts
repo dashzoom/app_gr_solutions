@@ -34,6 +34,17 @@ export const esquemaParametros = z.object({
   'entrada.embalagem': modo(CAMPO, CAMPO),
   /** Confirmações refeitas depois de cada envase. */
   'envase.reler': z.array(z.enum(['produto', 'embalagem'])).catch([]),
+  /**
+   * Filtro de repique: um envase que chega menos de N segundos depois do anterior é ignorado
+   * (registrado como evento envase_ignorado). 0 desliga.
+   */
+  'envase.intervalo_minimo_s': z.number().min(0).catch(2),
+  /**
+   * Rearme por peso: depois de um envase, o próximo só conta quando a balança tiver descido
+   * abaixo deste peso (kg), ou seja, a embalagem cheia saiu. null: o valor de frasco do
+   * DA-300; 0 desliga.
+   */
+  'envase.peso_rearme': z.number().min(0).nullable().catch(null),
 });
 
 export type Parametros = z.infer<typeof esquemaParametros>;

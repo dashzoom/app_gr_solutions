@@ -100,6 +100,8 @@ export interface Producoes {
   /** Grava o envase concluído e devolve o UUID da produção. */
   registrar(e: NovoEnvase): Promise<string>;
   evento(tipo: string, dados: Record<string, unknown>): Promise<void>;
+  /** Marca a OP da integração como concluída e fecha a reserva desta estação. */
+  concluirOp(opId: string): Promise<void>;
 }
 
 export type RespostaReserva =

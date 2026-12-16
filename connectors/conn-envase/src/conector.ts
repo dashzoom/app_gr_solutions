@@ -11,6 +11,8 @@ export interface OpcoesConector {
   heartbeatMs?: number;
   /** Falhas seguidas até marcar o equipamento como sem resposta. */
   falhasParaSemResposta?: number;
+  /** Envase igual ao anterior (peso e tempo) dentro deste tempo é o mesmo, relido. */
+  repeticaoMs?: number;
   log?: Registro;
   agora?: () => number;
 }
@@ -27,6 +29,8 @@ export class ConectorEnvase {
   private readonly status: StatusConector;
   private ultimoEstado = '';
   private ultimaPublicacao = 0;
+  /** Último envase publicado, para não repetir o mesmo quando o DA-300 relevanta o flag. */
+  private ultimoEnvase: { peso: number; tempo: number; em: number } | null = null;
 
   constructor(
     private readonly da300: Da300,
@@ -37,6 +41,7 @@ export class ConectorEnvase {
       cicloMs: 50,
       heartbeatMs: 1000,
       falhasParaSemResposta: 3,
+      repeticaoMs: 3000,
       log: silencioso,
       agora: Date.now,
       ...opcoes,
@@ -80,8 +85,14 @@ export class ConectorEnvase {
     try {
       estado = await this.da300.lerEstado();
       if (estado.fim_envase_apos_leitura) {
+        // Ler o valor envasado zera o flag; mesmo assim o DA-300 às vezes o levanta de novo
+        // (visto na bancada: o mesmo envase 0,3 a 0,6 s depois, com peso e tempo iguais).
         const peso = await this.da300.lerEnvasado();
-        await this.publicarEnvase(peso, estado);
+        if (this.repetido(peso, estado.tempo_envase)) {
+          this.o.log.info(`envase repetido ignorado: ${peso} kg em ${estado.tempo_envase} s`);
+        } else {
+          await this.publicarEnvase(peso, estado);
+        }
         estado = { ...estado, fim_envase_apos_leitura: false };
       }
     } catch (e) {
@@ -105,6 +116,13 @@ export class ConectorEnvase {
     return { ts: this.o.agora(), msg_id: uuidv7() };
   }
 
+  /** O mesmo envase de novo: peso e tempo idênticos, pouco depois do anterior. */
+  private repetido(peso: number, tempo: number): boolean {
+    const u = this.ultimoEnvase;
+    const agora = this.o.agora();
+    return !!u && u.peso === peso && u.tempo === tempo && agora - u.em < this.o.repeticaoMs;
+  }
+
   private async publicarEnvase(peso: number, estado: Da300Estado): Promise<void> {
     const msg: Mensagem<'balancaEnvase'> = mensagens.balancaEnvase.parse({
       ...this.envelope(),
@@ -114,6 +132,7 @@ export class ConectorEnvase {
       peso_baixo: estado.peso_baixo,
     });
     await this.mqtt.publicar(this.topicos.envase, msg, { qos: 1 });
+    this.ultimoEnvase = { peso, tempo: estado.tempo_envase, em: this.o.agora() };
     this.o.log.info(`envase: ${peso} kg em ${estado.tempo_envase} s`);
   }
 

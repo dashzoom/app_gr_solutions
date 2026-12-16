@@ -157,6 +157,10 @@ export class MotorEnvase {
   private preparoFalhou = false;
   private balanca: EstadoBalanca | null = null;
   private ultimoEnvase: EstadoEstacao['ultimo_envase'] = null;
+  /** Hora do último envase que contou (filtro de repique). */
+  private envaseEm: number | null = null;
+  /** A balança desceu abaixo do peso de rearme desde o último envase. */
+  private rearmado = true;
   private readonly bloqueios = new Map<string, string>([
     ['balanca', 'aguardando o DA-300'],
     ['clp', 'aguardando o CLP'],
@@ -207,6 +211,11 @@ export class MotorEnvase {
     return this.executar(() => this.aoEncerrarOp());
   }
 
+  /** OP completa: conclui a OP da integração e termina como encerrarOp. */
+  concluirOp(): Promise<void> {
+    return this.executar(() => this.aoConcluirOp());
+  }
+
   sair(): Promise<void> {
     return this.executar(async () => {
       if (!this.ctx.operador) return this.avisar('aviso', 'Nenhum operador identificado');
@@ -246,6 +255,8 @@ export class MotorEnvase {
   estadoBalanca(v: EstadoBalanca): Promise<void> {
     return this.executar(async () => {
       this.balanca = v;
+      const limite = this.pesoRearme();
+      if (!this.rearmado && limite !== null && v.peso_balanca < limite) this.rearmado = true;
       if (v.alarme) this.bloquear('alarme', `DA-300 em alarme ${v.alarme}`);
       else this.bloqueios.delete('alarme');
     });
@@ -661,11 +672,60 @@ export class MotorEnvase {
       op_manual: c.op.manual,
       envases: c.envasesNaOp,
     });
-    const porOp = this.params['operador.identificacao'] === 'por_op';
-    this.ctx = porOp ? contextoVazio() : semOp(c);
-    this.voltarLeitura();
+    this.terminarOp();
     const n = c.envasesNaOp;
     this.avisar('info', `OP ${c.op.codigo} encerrada: ${n} ${n === 1 ? 'envase' : 'envases'}`);
+  }
+
+  private async aoConcluirOp(): Promise<void> {
+    const c = this.ctx;
+    if (!c.op) return this.avisar('aviso', 'Nenhuma OP em andamento');
+    if (c.op.manual || !c.op.id || !this.completa()) {
+      return this.avisar('aviso', `OP ${c.op.codigo} ainda não completa: ${this.progresso()}`);
+    }
+    await this.producoes.concluirOp(c.op.id);
+    await this.producoes.evento('op_concluida', {
+      op_codigo: c.op.codigo,
+      envases: c.envasesNaOp,
+      kg: c.kgNaOp,
+    });
+    const progresso = this.progresso();
+    this.terminarOp();
+    this.avisar('info', `OP ${c.op.codigo} concluída: ${progresso}`);
+  }
+
+  /** Sai da OP (no modo por_op, o operador sai junto). */
+  private terminarOp(): void {
+    const porOp = this.params['operador.identificacao'] === 'por_op';
+    this.ctx = porOp ? contextoVazio() : semOp(this.ctx);
+    this.voltarLeitura();
+  }
+
+  /** Peso abaixo do qual a balança rearma; null: rearme desligado. */
+  private pesoRearme(): number | null {
+    const p = this.params['envase.peso_rearme'];
+    const limite = p ?? this.balanca?.valor_frasco ?? null;
+    return limite !== null && limite > 0 ? limite : null;
+  }
+
+  /**
+   * Filtros de repique: o mesmo envase sinalizado de novo, ou um sinal sem a embalagem cheia
+   * ter saído da balança. Devolve o motivo para ignorar, ou null se o envase conta.
+   */
+  private repique(): string | null {
+    const agora = this.o.agora();
+    const minimo = this.params['envase.intervalo_minimo_s'];
+    if (minimo > 0 && this.envaseEm !== null && agora - this.envaseEm < minimo * 1000) {
+      const s = ((agora - this.envaseEm) / 1000).toFixed(1).replace('.', ',');
+      return `${s} s depois do anterior (mínimo ${String(minimo).replace('.', ',')} s)`;
+    }
+    const limite = this.pesoRearme();
+    if (limite !== null && !this.rearmado) {
+      return `a balança não desceu abaixo de ${String(limite).replace('.', ',')} kg desde o anterior`;
+    }
+    this.envaseEm = agora;
+    if (limite !== null) this.rearmado = false;
+    return null;
   }
 
   // ------------------------------------------------------------ envase
@@ -755,6 +815,11 @@ export class MotorEnvase {
   }
 
   private async aoEnvase(r: Envase): Promise<void> {
+    const ignorar = this.repique();
+    if (ignorar) {
+      await this.producoes.evento('envase_ignorado', { ...r, motivo: ignorar });
+      return this.avisar('aviso', `Envase de ${r.peso_envasado} kg ignorado: ${ignorar}`);
+    }
     const e = this.etapa;
     if (e.tipo !== 'liberado') {
       await this.producoes.evento('envase_fora_do_ciclo', { ...r });
@@ -819,7 +884,7 @@ export class MotorEnvase {
         envases: this.ctx.envasesNaOp,
         kg: this.ctx.kgNaOp,
       });
-      return this.avisar('info', `OP ${op.codigo} completa: ${this.progresso()}. Encerre a OP`);
+      return this.avisar('info', `OP ${op.codigo} completa: ${this.progresso()}. Conclua a OP`);
     }
     const faixa = fora_tolerancia ? ` (fora da tolerância: ${fora_tolerancia})` : '';
     this.avisar(

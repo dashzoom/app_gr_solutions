@@ -4,7 +4,7 @@ import { BarramentoMemoria, silencioso } from '@envase/conector';
 import { mensagens, topicos } from '@envase/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { criarServidor } from '../src/servidor.js';
-import { TelaEstacao, type DadosEstacao } from '../src/tela.js';
+import { TelaEstacao, type DadosEstacao, type OpConsulta } from '../src/tela.js';
 
 const estacao = { unidade: 'u1', estacao: 'acido' };
 
@@ -51,6 +51,7 @@ describe('servidor da tela', () => {
   let consultasHoje: number;
   let pedidosOpcoes: unknown[];
   let pedidosEnvases: unknown[];
+  let pedidosOps: [Date, Date][];
   let pedidosRegistros: string[];
 
   beforeEach(async () => {
@@ -58,6 +59,7 @@ describe('servidor da tela', () => {
     consultasHoje = 0;
     pedidosOpcoes = [];
     pedidosEnvases = [];
+    pedidosOps = [];
     pedidosRegistros = [];
     const dados: DadosEstacao = {
       info: async () => ({ estacaoId: 'e1', codigo: 'acido', nome: 'Ácido', unidade: 'Unidade 1' }),
@@ -74,6 +76,33 @@ describe('servidor da tela', () => {
       registros: async (_id, op) => {
         pedidosRegistros.push(op);
         return [];
+      },
+      ops: async (_id, de, ate) => {
+        pedidosOps.push([de, ate]);
+        const op = (codigo: string, extra: Partial<OpConsulta> = {}): OpConsulta => ({
+          codigo,
+          descricao: 'Ácido 5 L',
+          manual: false,
+          lote: null,
+          data_prevista: '2026-12-16T03:00:00.000Z',
+          data_conclusao: null,
+          quantidade: 4,
+          embalagem: 'E-5L',
+          envases_previstos: 4,
+          kg_previsto: 20,
+          envases_feitos: 0,
+          kg_feitos: 0,
+          primeiro_envase: null,
+          ultimo_envase: null,
+          ...extra,
+        });
+        return [
+          op('OP1', { envases_feitos: 2, kg_feitos: 9.95 }),
+          op('OP3', { envases_feitos: 4, kg_feitos: 20 }),
+          op('OP2', { envases_feitos: 4, data_conclusao: '2026-12-16T15:00:00.000Z' }),
+          op('X-9', { manual: true, envases_previstos: null, envases_feitos: 1 }),
+          op('OP4'),
+        ];
       },
       envases: async (_id, filtro, op) => {
         pedidosEnvases.push([filtro, op]);
@@ -273,10 +302,29 @@ describe('servidor da tela', () => {
     await fetch(url + '/api/consulta/envases');
     expect(pedidosEnvases.at(-1)).toEqual(['hoje', 'OP1']);
     expect((await fetch(url + '/api/consulta/envases?filtro=mes')).status).toBe(400);
-    const ops = (await (await fetch(url + '/api/consulta/ops')).json()) as {
-      opcoes: { codigo: string }[];
-    };
-    expect(ops.opcoes[0]?.codigo).toBe('OP1');
+    // Envases de uma OP escolhida na consulta de OPs.
+    await fetch(url + '/api/consulta/envases?op=OP-T100');
+    expect(pedidosEnvases.at(-1)).toEqual(['op', 'OP-T100']);
+  });
+
+  it('consulta de OPs: período em dias locais, situação de cada OP', async () => {
+    expect((await fetch(url + '/api/consulta/ops')).status).toBe(400);
+    expect((await fetch(url + '/api/consulta/ops?de=2026-12-16&ate=2026-12-10')).status).toBe(400);
+    expect((await fetch(url + '/api/consulta/ops?de=2020-01-01&ate=2026-12-10')).status).toBe(400);
+    const r = await fetch(url + '/api/consulta/ops?de=2026-12-10&ate=2026-12-16');
+    const j = (await r.json()) as { ops: { codigo: string; situacao: string; kg: string }[] };
+    expect(r.status).toBe(200);
+    const [de, ate] = pedidosOps[0]!;
+    expect(de).toEqual(new Date(2026, 11, 10));
+    expect(ate).toEqual(new Date(2026, 11, 17)); // o último dia inteiro
+    expect(j.ops.map((o) => [o.codigo, o.situacao])).toEqual([
+      ['OP1', 'andamento'],
+      ['OP3', 'completa'],
+      ['OP2', 'concluida'],
+      ['X-9', 'manual'],
+      ['OP4', 'liberada'],
+    ]);
+    expect(j.ops[0]?.kg).toBe('9,950 kg');
   });
 
   it('lista: as opções do campo, e só se escolhe o que está nela', async () => {
@@ -333,6 +381,7 @@ describe('tela numa IHM nova', () => {
       opcoes: async () => [],
       registros: async () => [],
       envases: async () => [],
+      ops: async () => [],
     };
     const tela = new TelaEstacao(mqtt, dados, {
       estacao,

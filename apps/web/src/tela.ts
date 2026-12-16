@@ -52,6 +52,24 @@ export interface EnvaseConsulta {
 
 export type FiltroEnvases = 'op' | 'hoje' | 'semana';
 
+/** Uma OP na consulta: da integração (liberada, em andamento, completa, concluída) ou manual. */
+export interface OpConsulta {
+  codigo: string;
+  descricao: string;
+  manual: boolean;
+  lote: string | null;
+  data_prevista: string | null;
+  data_conclusao: string | null;
+  quantidade: number | null;
+  embalagem: string | null;
+  envases_previstos: number | null;
+  kg_previsto: number | null;
+  envases_feitos: number;
+  kg_feitos: number;
+  primeiro_envase: string | null;
+  ultimo_envase: string | null;
+}
+
 /** A OP em andamento, como vem do core. */
 export interface OpAtual {
   codigo: string;
@@ -72,6 +90,11 @@ export interface DadosEstacao {
     filtro: FiltroEnvases,
     opCodigo: string | null,
   ): Promise<EnvaseConsulta[]>;
+  /**
+   * OPs da estação no período [de, ate): as da integração com data prevista no período ou com
+   * envases aqui no período, e as manuais com envases no período.
+   */
+  ops(estacaoId: string, de: Date, ate: Date): Promise<OpConsulta[]>;
 }
 
 export interface OpcoesTela {
@@ -80,6 +103,8 @@ export interface OpcoesTela {
   log: Registro;
   /** Endereço da tela de gerenciamento; vazio enquanto não existe. */
   gerenciamento?: string;
+  /** Endereço do agente de host; vazio se não houver. */
+  agente?: string;
 }
 
 export class TelaEstacao {
@@ -103,6 +128,7 @@ export class TelaEstacao {
       hoje: null,
       registros: [],
       gerenciamento: o.gerenciamento || null,
+      agente: o.agente || null,
     };
   }
 
@@ -167,12 +193,18 @@ export class TelaEstacao {
     }
   }
 
-  /** Consulta de envases (a OP é a em andamento). */
-  async envases(filtro: FiltroEnvases): Promise<EnvaseConsulta[]> {
+  /** Consulta de envases: de uma OP (a em andamento, se não vier o código), do dia ou da semana. */
+  async envases(filtro: FiltroEnvases, opCodigo?: string): Promise<EnvaseConsulta[]> {
     if (!this.estacaoId) return [];
-    const op = this.entrada.estado?.op?.codigo ?? null;
+    const op = opCodigo ?? this.entrada.estado?.op?.codigo ?? null;
     if (filtro === 'op' && !op) return [];
     return this.dados.envases(this.estacaoId, filtro, op);
+  }
+
+  /** Consulta de OPs da estação no período. */
+  async ops(de: Date, ate: Date): Promise<OpConsulta[]> {
+    if (!this.estacaoId) return [];
+    return this.dados.ops(this.estacaoId, de, ate);
   }
 
   /** Lista de um campo agora (vazia se o cadastro da estação ainda não chegou). */

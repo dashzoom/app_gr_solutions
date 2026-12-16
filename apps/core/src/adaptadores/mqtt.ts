@@ -142,6 +142,7 @@ export async function ligarEntradas(
     const acoes: Record<typeof m.acao, () => Promise<void>> = {
       liberar: () => motor.liberar(),
       encerrar_op: () => motor.encerrarOp(),
+      concluir_op: () => motor.concluirOp(),
       sair: () => motor.sair(),
       op_manual_confirmar: () => motor.confirmarOpManual(),
       op_manual_descartar: () => motor.descartarOpManual(),

@@ -270,6 +270,21 @@ export class ProducoesPg implements Producoes {
     });
   }
 
+  async concluirOp(opId: string): Promise<void> {
+    await transacao(this.db, async (q) => {
+      await q.query(
+        `update ordem_producao set data_conclusao = now(), status = 'concluida'
+          where id = $1 and data_conclusao is null`,
+        [opId],
+      );
+      await q.query(
+        `update reserva_op set fim = now()
+          where ordem_producao_id = $1 and estacao_id = $2 and fim is null and excluido_em is null`,
+        [opId, this.id.estacaoId],
+      );
+    });
+  }
+
   async evento(tipo: string, dados: Record<string, unknown>): Promise<void> {
     await this.db.query(`insert into evento (estacao_id, tipo, dados) values ($1, $2, $3)`, [
       this.id.estacaoId,

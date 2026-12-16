@@ -7,3 +7,6 @@ coverage/
 !.env.example
 *.log
 .DS_Store
+
+# Ferramentas locais (worktrees de agentes)
+.claude/

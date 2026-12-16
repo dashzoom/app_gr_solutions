@@ -139,6 +139,10 @@ class ProducoesFalsas implements Producoes {
   async evento(tipo: string, dados: Record<string, unknown>) {
     this.eventos.push({ tipo, dados });
   }
+  concluidas: string[] = [];
+  async concluirOp(opId: string) {
+    this.concluidas.push(opId);
+  }
 }
 
 class SaidasFalsas implements Saidas {
@@ -173,7 +177,8 @@ class SaidasFalsas implements Saidas {
 function montar(params: Partial<Parametros> = {}, opcoes: Partial<OpcoesMotor> = {}) {
   let agora = 1_000_000;
   const cadastro = new CadastroFalso();
-  cadastro.params = params;
+  // Os filtros de repique ficam desligados nos testes que não são deles.
+  cadastro.params = { 'envase.intervalo_minimo_s': 0, 'envase.peso_rearme': 0, ...params };
   const producoes = new ProducoesFalsas();
   const saidas = new SaidasFalsas();
   let reserva: RespostaReserva = { concedida: true };
@@ -234,6 +239,60 @@ function montar(params: Partial<Parametros> = {}, opcoes: Partial<OpcoesMotor> =
     },
   };
 }
+
+// ---------------------------------------------------------------- filtros de repique
+
+describe('filtros de repique do envase', () => {
+  it('intervalo mínimo: o mesmo sinal 0,4 s depois é ignorado e vira evento', async () => {
+    const t = montar({ 'envase.intervalo_minimo_s': 2 });
+    await t.liberar();
+    await t.motor.envaseConcluido(t.envase);
+    t.avancar(400);
+    await t.motor.envaseConcluido(t.envase);
+    expect(t.producoes.registradas).toHaveLength(1);
+    expect(t.producoes.eventos.at(-1)).toMatchObject({
+      tipo: 'envase_ignorado',
+      dados: { peso_envasado: 5.002, motivo: '0,4 s depois do anterior (mínimo 2 s)' },
+    });
+    expect(t.estado.mensagem).toMatchObject({ nivel: 'aviso' });
+    t.avancar(2000);
+    await t.motor.envaseConcluido(t.envase);
+    expect(t.producoes.registradas).toHaveLength(2);
+  });
+
+  it('rearme: o próximo só conta depois de a balança descer abaixo do frasco', async () => {
+    const t = montar({ 'envase.peso_rearme': null });
+    await t.liberar();
+    await t.motor.envaseConcluido(t.envase);
+    // A bombona cheia continua na balança.
+    await t.balanca(5, 0.05, { peso_balanca: 5.002 });
+    await t.motor.envaseConcluido(t.envase);
+    expect(t.producoes.registradas).toHaveLength(1);
+    expect(t.producoes.eventos.at(-1)?.dados.motivo).toBe(
+      'a balança não desceu abaixo de 0,05 kg desde o anterior',
+    );
+    // Saiu a cheia (peso abaixo de 0,05 kg), entrou a vazia: o próximo conta.
+    await t.balanca(5, 0.05, { peso_balanca: 0.01 });
+    await t.balanca(5, 0.05, { peso_balanca: 0.3 });
+    await t.motor.envaseConcluido(t.envase);
+    expect(t.producoes.registradas).toHaveLength(2);
+  });
+
+  it('peso de rearme do parâmetro vence o frasco; 0 desliga', async () => {
+    const t = montar({ 'envase.peso_rearme': 0.5 });
+    await t.liberar();
+    await t.motor.envaseConcluido(t.envase);
+    await t.balanca(5, 0.05, { peso_balanca: 0.4 });
+    await t.motor.envaseConcluido(t.envase);
+    expect(t.producoes.registradas).toHaveLength(2);
+
+    const d = montar({ 'envase.peso_rearme': 0 });
+    await d.liberar();
+    await d.motor.envaseConcluido(d.envase);
+    await d.motor.envaseConcluido(d.envase);
+    expect(d.producoes.registradas).toHaveLength(2);
+  });
+});
 
 // ---------------------------------------------------------------- ciclo completo
 
@@ -613,13 +672,32 @@ describe('plano e progresso da OP', () => {
     expect(t.estado).toMatchObject({ envases_na_op: 4, kg_na_op: 20.074, op_completa: true });
     expect(t.estado.fase).toBe('lendo');
     expect(t.saidas.bits).toBe('1110'); // validações ok, Comando 0
-    expect(t.estado.mensagem?.texto).toBe('OP OP1 completa: 4/4 envases. Encerre a OP');
+    expect(t.estado.mensagem?.texto).toBe('OP OP1 completa: 4/4 envases. Conclua a OP');
     expect(t.producoes.eventos.at(-1)?.tipo).toBe('op_completa');
     // Mais um envase no DA-300 sem liberação vira evento, não produção.
     await t.motor.envaseConcluido(t.envase);
     expect(t.producoes.registradas).toHaveLength(3);
     await t.motor.encerrarOp();
     expect(t.estado).toMatchObject({ op: null, op_plano: null, op_completa: false });
+  });
+
+  it('concluir: só com a OP completa; grava a conclusão e sai da OP', async () => {
+    const t = montar();
+    t.cadastro.feitos.set('OP1', { envases: 3, kg: 15 });
+    await t.liberar();
+    await t.motor.concluirOp();
+    expect(t.producoes.concluidas).toEqual([]);
+    expect(t.estado.mensagem?.texto).toBe('OP OP1 ainda não completa: 3/4 envases');
+    await t.motor.envaseConcluido(t.envase);
+    expect(t.estado.op_completa).toBe(true);
+    await t.motor.concluirOp();
+    expect(t.producoes.concluidas).toEqual(['op1']);
+    expect(t.producoes.eventos.at(-1)).toEqual({
+      tipo: 'op_concluida',
+      dados: { op_codigo: 'OP1', envases: 4, kg: 20.002 },
+    });
+    expect(t.estado).toMatchObject({ op: null, operador: null, op_completa: false });
+    expect(t.estado.mensagem?.texto).toBe('OP OP1 concluída: 4/4 envases');
   });
 
   it('OP já completa ao ser lida não libera; sem bloquear nos parâmetros, segue', async () => {

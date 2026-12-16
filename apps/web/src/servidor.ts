@@ -8,7 +8,7 @@ import express, { type Express } from 'express';
 import { z } from 'zod';
 import { formatarDia, formatarHora, formatarKg } from './painel.js';
 import { PASTA_PUBLIC, render } from './render.js';
-import { CAMPOS_LISTA, type TelaEstacao } from './tela.js';
+import { CAMPOS_LISTA, type OpConsulta, type TelaEstacao } from './tela.js';
 
 export interface OpcoesServidor {
   estacao: EstacaoRef;
@@ -20,8 +20,37 @@ export interface OpcoesServidor {
 }
 
 const pedidoCmd = z.object({
-  acao: z.enum(['liberar', 'encerrar_op', 'sair', 'op_manual_confirmar', 'op_manual_descartar']),
+  acao: z.enum([
+    'liberar',
+    'encerrar_op',
+    'concluir_op',
+    'sair',
+    'op_manual_confirmar',
+    'op_manual_descartar',
+  ]),
 });
+const dia = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+/** Período em dias locais: de 00:00 do primeiro até 00:00 do dia seguinte ao último. */
+const periodo = z
+  .object({ de: dia, ate: dia })
+  .transform(({ de, ate }) => {
+    const fim = new Date(`${ate}T00:00:00`);
+    fim.setDate(fim.getDate() + 1);
+    return { de: new Date(`${de}T00:00:00`), ate: fim };
+  })
+  .refine(({ de, ate }) => !isNaN(de.getTime()) && !isNaN(ate.getTime()) && de < ate)
+  .refine(({ de, ate }) => ate.getTime() - de.getTime() <= 400 * 86_400_000);
+
+/** Situação da OP na consulta. */
+export function situacaoOp(
+  op: OpConsulta,
+): 'concluida' | 'manual' | 'completa' | 'andamento' | 'liberada' {
+  if (op.manual) return 'manual';
+  if (op.data_conclusao) return 'concluida';
+  if (op.envases_previstos && op.envases_feitos >= op.envases_previstos) return 'completa';
+  return op.envases_feitos > 0 ? 'andamento' : 'liberada';
+}
+
 const campoLista = z.enum(CAMPOS_LISTA as [string, ...string[]]);
 const pedidoLeitura = z.object({
   campo: campoLista,
@@ -112,9 +141,11 @@ export function criarServidor(o: OpcoesServidor): Express {
   // Consultas do menu da IHM.
   app.get('/api/consulta/envases', async (req, res) => {
     const f = z.enum(['op', 'hoje', 'semana']).safeParse(req.query.filtro ?? 'hoje');
-    if (!f.success) return void res.status(400).json({ erro: 'filtro inválido' });
+    const op = z.string().trim().min(1).max(64).optional().safeParse(req.query.op);
+    if (!f.success || !op.success) return void res.status(400).json({ erro: 'filtro inválido' });
     try {
-      const lista = await o.tela.envases(f.data);
+      // Com o código da OP (consulta de OPs), os envases dela; sem, os da OP em andamento.
+      const lista = op.data ? await o.tela.envases('op', op.data) : await o.tela.envases(f.data);
       res.json({
         envases: lista.map((e) => ({
           ...e,
@@ -133,9 +164,24 @@ export function criarServidor(o: OpcoesServidor): Express {
     }
   });
 
-  app.get('/api/consulta/ops', async (_req, res) => {
+  // OPs da estação num período de dias (de e ate inclusive, AAAA-MM-DD, hora local).
+  app.get('/api/consulta/ops', async (req, res) => {
+    const p = periodo.safeParse(req.query);
+    if (!p.success) return void res.status(400).json({ erro: 'período inválido' });
+    const { de, ate } = p.data;
     try {
-      res.json({ opcoes: await o.tela.opcoes('op') });
+      const ops = await o.tela.ops(de, ate);
+      res.json({
+        ops: ops.map((op) => ({
+          ...op,
+          situacao: situacaoOp(op),
+          data: op.data_prevista ? formatarDia(op.data_prevista) : '',
+          ultimo: op.ultimo_envase
+            ? `${formatarDia(op.ultimo_envase)} ${formatarHora(op.ultimo_envase)}`
+            : '',
+          kg: formatarKg(op.kg_feitos),
+        })),
+      });
     } catch (e) {
       o.log.erro(`consulta de OPs: ${(e as Error).message}`);
       res.status(500).json({ erro: 'falha ao ler o banco' });

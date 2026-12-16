@@ -179,8 +179,16 @@ estação (com `op.confirmar_*` desligados, produto e embalagem vêm da estrutur
 5. Plano da OP (do ERP): envases previstos = soma das embalagens da estrutura (sem elas, a quantidade
    da OP) e kg previstos = soma dos produtos. Os envases e os kg já feitos nesta estação contam desde
    o banco (retomar a OP continua de onde parou). Com `op.bloquear_ao_completar` (true), ao chegar
-   nos previstos o Comando volta a 0, a válvula fecha e a tela pede para encerrar a OP; ler de novo
-   uma OP já completa também é recusado. OP manual não tem plano: só conta envases e kg.
+   nos previstos o Comando volta a 0, a válvula fecha e a tela troca Encerrar OP por **Concluir OP**
+   (`core/cmd concluir_op`): grava `data_conclusao` e status `concluida` na OP, fecha a reserva da
+   estação (tudo sobe para a unidade) e a OP sai das listas. Ler de novo uma OP já completa também
+   é recusado. OP manual não tem plano: só conta envases e kg, e termina com Encerrar OP.
+6. Filtros de repique do sinal de envase (um envase ignorado vira evento `envase_ignorado`, com o
+   motivo, e aviso na tela): `envase.intervalo_minimo_s` (2): um envase menos de N s depois do
+   anterior não conta; `envase.peso_rearme` (null = o valor de frasco do DA-300; 0 desliga): depois
+   de um envase, o próximo só conta quando a balança tiver descido abaixo desse peso (a embalagem
+   cheia saiu). No conn-envase, o mesmo envase relido (peso e tempo iguais em até 3 s, quando o DA-300
+   levanta o flag de novo) não é publicado.
 
 Cada validação liga o seu bit na Central[n] na hora. DA-300 ou CLP sem resposta, alarme do DA-300 ou
 LifeBit parado bloqueiam: o Comando volta a 0 e a estação libera de novo sozinha quando o bloqueio
@@ -189,7 +197,8 @@ estado da estação sai retido em `.../core/estado`, para as telas.
 
 Parâmetros na tabela `parametro` (valor da unidade, sobrescrito pelo da estação): `operador.identificacao`
 (`por_op`), `operador.turno_horas` (8), `op.confirmar_produto` (true), `op.confirmar_embalagem` (true),
-`op.permitir_manual` (true), `op.bloquear_ao_completar` (true), `envase.reler` ([]), `entrada.operador` (`["leitor","pin"]`),
+`op.permitir_manual` (true), `op.bloquear_ao_completar` (true), `envase.reler` ([]),
+`envase.intervalo_minimo_s` (2), `envase.peso_rearme` (null), `entrada.operador` (`["leitor","pin"]`),
 `entrada.op`, `entrada.produto` e `entrada.embalagem` (`["leitor","digitado","lista"]`).
 
 Provisório até definir a receita: setpoint = peso nominal da embalagem e frasco =
@@ -212,7 +221,7 @@ desconhecida). A reserva concedida desce às estações pelo sync. Configuraçã
 Sobe a unidade (core e sync, com a carga de teste) e uma estação com o banco vazio (sync, core, web,
 conectores e os simuladores do DA-300 e do CLP). Faz o papel do leitor e do operador (pela API da
 tela: PIN e senha, embalagem escolhida na lista, encerrar a OP), envasa a OP3 inteira (4 de 4: a
-válvula fecha sozinha) e confere produções e consumos no banco da estação, o progresso, os registros
+válvula fecha sozinha; um envase repetido pelo DA-300 é descartado), conclui a OP e confere produções e consumos no banco da estação, o progresso, os registros
 e as consultas da tela e, depois de subir, o banco da unidade (precisa de `npm run build`, `npm run db:up` e
 `socat`):
 
@@ -242,8 +251,13 @@ Material Symbols servidos localmente: a IHM fica sem internet). O Chromium do qu
 - Botões: Encerrar OP (com confirmação), Tentar de novo quando o DA-300 não confirma o setpoint
   (`core/cmd liberar`) e Trocar operador (`sair`). OP fora da integração abre a pergunta (usar como OP
   manual ou descartar).
-- Menu (canto superior direito): consulta de envases (OP atual, hoje, 7 dias; `/api/consulta/envases`),
-  OPs da estação com o andamento (`/api/consulta/ops`) e Gerenciamento, que abre
+- Os IDs curtos na tela são os 8 últimos caracteres do UUID (o começo de um UUIDv7 é o relógio e se
+  repete entre envases próximos); a etiqueta leva o UUID inteiro.
+- Menu (canto superior direito): consulta de envases (OP atual, hoje, 7 dias; `/api/consulta/envases`,
+  ou `?op=` para uma OP), OPs da estação (`/api/consulta/ops?de=&ate=`: as da integração com data
+  prevista ou envases no período, e as manuais; situação liberada, em andamento, completa, concluída
+  ou manual; cada OP abre a lista dos envases dela), Configurações do equipamento, que abre o agente
+  de host (`AGENTE_URL`), e Gerenciamento, que abre
   `GERENCIAMENTO_URL` (a tela de administração da unidade, fases F3/F4) ou avisa que ainda não está
   instalada.
 - O leitor USB também digita como teclado no Chromium: a página descarta as teclas, para um Enter do
@@ -256,7 +270,8 @@ Material Symbols servidos localmente: a IHM fica sem internet). O Chromium do qu
 Mudou classe numa view ou no script? `npm run css -w @envase/web` e commite o `public/css/envase.css`.
 
 Configuração: `UNIDADE`, `ESTACAO`, `DATABASE_URL`, `MQTT_*`, `PORTA` (8080), `HOST`,
-`OP_STATUS_LIBERADOS` (`liberada`, o mesmo do core), `GERENCIAMENTO_URL` (vazio).
+`OP_STATUS_LIBERADOS` (`liberada`, o mesmo do core), `GERENCIAMENTO_URL` (vazio), `AGENTE_URL`
+(`http://127.0.0.1:4006`).
 
 ## Sync-agent (apps/sync)
 

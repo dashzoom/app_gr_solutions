@@ -238,4 +238,17 @@ describe.skipIf(!disponivel)('adaptadores Postgres da estação', () => {
     expect(await cadastro.envasesDaOp('X-1')).toMatchObject({ envases: 1 });
     expect(await cadastro.envasesDaOp('X-2')).toEqual({ envases: 0, kg: 0 }); // não gravou
   });
+
+  it('concluir a OP grava a conclusão e fecha a reserva desta estação', async () => {
+    const op1 = '0190a000-0000-7000-8000-000000000030';
+    expect(await cadastro.reservaLocal(op1)).toBe('minha');
+    await producoes.concluirOp(op1);
+    const r = await c.query<{ status: string; concluida: boolean }>(
+      `select status, data_conclusao is not null as concluida from ordem_producao where id = $1`,
+      [op1],
+    );
+    expect(r.rows[0]).toEqual({ status: 'concluida', concluida: true });
+    expect(await cadastro.reservaLocal(op1)).toBeNull();
+    expect((await cadastro.op('OP1'))?.data_conclusao).toBeInstanceOf(Date);
+  });
 });

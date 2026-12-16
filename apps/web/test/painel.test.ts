@@ -251,7 +251,7 @@ describe('painel da estação', () => {
     expect(p.registros[0]?.tempo).toBe('6,0 s');
   });
 
-  it('OP completa: fase pede o encerramento e o botão vira o próximo passo', () => {
+  it('OP completa: fase pede a conclusão e o botão vira Concluir OP', () => {
     const p = montarPainel(
       entrada({
         estado: estado({
@@ -264,9 +264,19 @@ describe('painel da estação', () => {
         }),
       }),
     );
-    expect(p.fase).toMatchObject({ texto: 'OP completa: encerre a OP', nivel: 'ok' });
+    expect(p.fase).toMatchObject({ texto: 'OP completa: conclua a OP', nivel: 'ok' });
     expect(p.op).toMatchObject({ contagem: '4/4', pct: 100, completa: true });
-    expect(p.principal).toMatchObject({ acao: 'encerrar_op', estilo: 'primario' });
+    expect(p.principal).toEqual({
+      acao: 'concluir_op',
+      texto: 'Concluir OP',
+      estilo: 'primario',
+      confirmar: 'Concluir a OP OP1? 4/4 envases, 199,903 kg. Ela sai da lista de OPs.',
+    });
+    // Sem completar, segue Encerrar OP (vermelho).
+    const n = montarPainel(
+      entrada({ estado: estado({ fase: 'pronto', ...tudoConfirmado, op_plano: plano }) }),
+    );
+    expect(n.principal).toMatchObject({ acao: 'encerrar_op', estilo: 'perigo' });
   });
 
   it('sem OP, nenhum registro aparece; gerenciamento vem da configuração', () => {
@@ -277,6 +287,9 @@ describe('painel da estação', () => {
     expect(p.registros).toEqual([]);
     expect(p.gerenciamento).toBe('http://unidade/gerenciar');
     expect(montarPainel(entrada()).gerenciamento).toBeNull();
+    expect(montarPainel(entrada({ agente: 'http://127.0.0.1:4006' })).agente).toBe(
+      'http://127.0.0.1:4006',
+    );
   });
 
   it('bloqueado e preparo sem confirmação', () => {

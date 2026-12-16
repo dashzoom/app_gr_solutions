@@ -8,3 +8,4 @@ db/
 apps/web/public/css/
 # O Prettier (glimmer) troca as aspas e remove o doctype das views
 apps/web/views/
+.claude/

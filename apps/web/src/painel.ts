@@ -38,6 +38,8 @@ export interface Entrada {
   registros: Registro[];
   /** Endereço da tela de gerenciamento (na unidade); null enquanto não existe. */
   gerenciamento?: string | null;
+  /** Endereço do agente de host (configurações do equipamento); null se não houver. */
+  agente?: string | null;
 }
 
 export interface Equipamento {
@@ -72,7 +74,12 @@ export interface Leitura {
 }
 
 export type Acao =
-  'liberar' | 'encerrar_op' | 'sair' | 'op_manual_confirmar' | 'op_manual_descartar';
+  | 'liberar'
+  | 'encerrar_op'
+  | 'concluir_op'
+  | 'sair'
+  | 'op_manual_confirmar'
+  | 'op_manual_descartar';
 
 export interface Painel {
   versao: string;
@@ -106,6 +113,7 @@ export interface Painel {
   registros: { n: number; hora: string; peso: string; tempo: string; nivel: Nivel; id: string }[];
   hoje: { envases: string; kg: string } | null;
   gerenciamento: string | null;
+  agente: string | null;
   principal: {
     acao: Acao;
     texto: string;
@@ -230,12 +238,20 @@ export function montarPainel(e: Entrada): Painel {
   let principal: Painel['principal'] = null;
   if (est?.preparo_falhou && !bloqueios.length) {
     principal = { acao: 'liberar', texto: 'Liberar de novo', estilo: 'primario', confirmar: null };
+  } else if (est?.op && est.op_completa && !est.op_manual) {
+    // Feitos os envases previstos: concluir é o próximo passo (a OP sai das listas).
+    const previstos = est.op_plano?.envases_previstos ?? est.envases_na_op;
+    principal = {
+      acao: 'concluir_op',
+      texto: 'Concluir OP',
+      estilo: 'primario',
+      confirmar: `Concluir a OP ${est.op.codigo}? ${est.envases_na_op}/${previstos} envases, ${formatarKg(est.kg_na_op)}. Ela sai da lista de OPs.`,
+    };
   } else if (est?.op) {
     principal = {
       acao: 'encerrar_op',
       texto: 'Encerrar OP',
-      // OP completa: encerrar é o próximo passo, não um cancelamento.
-      estilo: est.op_completa ? 'primario' : 'perigo',
+      estilo: 'perigo',
       confirmar: `Encerrar a OP ${est.op.codigo}? ${envases(est.envases_na_op)} nesta OP.`,
     };
   }
@@ -298,6 +314,7 @@ export function montarPainel(e: Entrada): Painel {
     hoje: e.hoje ? { envases: envases(e.hoje.envases), kg: `${kg1.format(e.hoje.kg)} kg` } : null,
     principal,
     gerenciamento: e.gerenciamento ?? null,
+    agente: e.agente ?? null,
     sair: coreOnline && !!item.operador,
     mensagem: est?.mensagem ?? null,
     bloqueios,
@@ -314,7 +331,7 @@ function montarFase(
     return { texto: `OP ${est.op_pendente} fora da integração`, nivel: 'aviso', icone: 'help' };
   }
   if (est.op_completa) {
-    return { texto: 'OP completa: encerre a OP', nivel: 'ok', icone: 'task_alt' };
+    return { texto: 'OP completa: conclua a OP', nivel: 'ok', icone: 'task_alt' };
   }
   if (est.fase === 'liberado') {
     return { texto: 'Liberado: envase no DA-300', nivel: 'ok', icone: 'water_drop' };

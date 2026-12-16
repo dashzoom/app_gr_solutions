@@ -74,6 +74,7 @@
     <button type="button" data-menu="envases" class="flex h-16 items-center gap-4 rounded-2xl bg-dz-grafite px-4 text-left text-lg font-semibold active:bg-dz-ciano active:text-dz-grafite"><span class="icone text-3xl text-dz-ciano">table_view</span>Consultar envases</button>
     <button type="button" data-menu="ops" class="flex h-16 items-center gap-4 rounded-2xl bg-dz-grafite px-4 text-left text-lg font-semibold active:bg-dz-ciano active:text-dz-grafite"><span class="icone text-3xl text-dz-ciano">assignment</span>OPs da estação</button>
     <button type="button" data-menu="gerenciamento" class="flex h-16 items-center gap-4 rounded-2xl bg-dz-grafite px-4 text-left text-lg font-semibold active:bg-dz-ciano active:text-dz-grafite"><span class="icone text-3xl text-dz-ciano">settings</span>Gerenciamento</button>
+    <button type="button" data-menu="agente" class="flex h-16 items-center gap-4 rounded-2xl bg-dz-grafite px-4 text-left text-lg font-semibold active:bg-dz-ciano active:text-dz-grafite"><span class="icone text-3xl text-dz-ciano">developer_board</span>Configurações do equipamento</button>
     <div id="menu-info" class="mt-auto text-xs text-dz-cinza"></div>
   </nav>
 </div>
@@ -83,10 +84,10 @@
   <div class="flex h-14 shrink-0 items-center gap-3 rounded-2xl bg-dz-slate px-4">
     <span id="consulta-icone" class="icone text-3xl text-dz-ciano"></span>
     <div id="consulta-titulo" class="text-xl font-bold"></div>
-    <div id="consulta-filtros" class="ml-4 flex gap-2"></div>
     <div id="consulta-total" class="ml-auto text-sm font-semibold text-dz-cinza"></div>
     <button type="button" data-fechar class="flex h-11 items-center gap-2 rounded-full bg-white/10 px-4 font-semibold active:bg-white/20"><span class="icone text-2xl">close</span>Fechar</button>
   </div>
+  <div id="consulta-filtros" class="flex shrink-0 flex-wrap items-center gap-2 empty:hidden"></div>
   <div id="consulta-tabela" class="min-h-0 flex-1 overflow-auto rounded-2xl bg-dz-slate"></div>
 </div>
 
