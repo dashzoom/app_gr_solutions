@@ -1,0 +1,19 @@
+{
+  "name": "@envase/conector",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Base comum dos conectores: MQTT com status retido e LWT, registro e ciclo de vida do processo",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@envase/shared": "0.1.0",
+    "mqtt": "^5.18.0"
+  }
+}

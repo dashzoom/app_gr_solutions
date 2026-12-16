@@ -12,8 +12,8 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "tsc -b packages/shared packages/migrations connectors/conn-envase",
-    "clean": "tsc -b --clean packages/shared packages/migrations connectors/conn-envase",
+    "build": "tsc -b packages/shared packages/conector packages/migrations connectors/conn-envase connectors/conn-clp",
+    "clean": "tsc -b --clean packages/shared packages/conector packages/migrations connectors/conn-envase connectors/conn-clp",
     "typecheck": "tsc -p tsconfig.test.json",
     "test": "vitest run",
     "test:watch": "vitest",

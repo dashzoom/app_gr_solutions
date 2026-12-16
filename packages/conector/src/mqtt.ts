@@ -1,6 +1,6 @@
 import mqtt, { type MqttClient } from 'mqtt';
 import type { Mensagem } from '@envase/shared';
-import type { Barramento } from './conector.js';
+import type { Barramento } from './barramento.js';
 
 export interface OpcoesMqtt {
   url: string;

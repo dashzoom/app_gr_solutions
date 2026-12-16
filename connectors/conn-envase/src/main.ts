@@ -1,25 +1,15 @@
 #!/usr/bin/env node
 // conn-envase: DA-300 (Modbus RTU) ↔ MQTT. Configuração por variáveis de ambiente (ver config.ts).
-import { readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
+import { conectarMqtt, encerrarAoSinal, lerVersao, logConsole as log } from '@envase/conector';
 import { topicos } from '@envase/shared';
-import { conectarMqtt } from './barramento-mqtt.js';
 import { ConectorEnvase } from './conector.js';
 import { lerConfig } from './config.js';
 import { Da300 } from './da300.js';
 import { abrirSerial } from './linha-serial.js';
 import { MestreRtu } from './mestre.js';
 
-const versao = (
-  JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
-    version: string;
-  }
-).version;
-
-const log = {
-  info: (m: string) => console.log(m),
-  erro: (m: string) => console.error(m),
-};
+const versao = lerVersao(import.meta.url);
 
 async function main(): Promise<void> {
   const cfg = lerConfig();
@@ -51,18 +41,11 @@ async function main(): Promise<void> {
   log.info(`conn-envase ${versao}: ${cfg.DA300_PORTA} ${cfg.DA300_BAUD} id ${cfg.DA300_ID}`);
   await conector.iniciar();
 
-  let saindo = false;
-  const sair = async (sinal: string) => {
-    if (saindo) return;
-    saindo = true;
-    log.info(`${sinal}: encerrando`);
+  encerrarAoSinal(async () => {
     await conector.parar();
     await mqtt.encerrar().catch(() => undefined);
     await serial.fechar();
-    process.exit(0);
-  };
-  process.on('SIGTERM', () => void sair('SIGTERM'));
-  process.on('SIGINT', () => void sair('SIGINT'));
+  }, log);
 }
 
 main().catch((e: Error) => {

@@ -1,31 +1,11 @@
+import { BarramentoMemoria } from '@envase/conector';
 import { mensagens, uuidv7 } from '@envase/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { ConectorEnvase, type Barramento } from '../src/conector.js';
+import { ConectorEnvase } from '../src/conector.js';
 import { Da300 } from '../src/da300.js';
 import { MestreRtu } from '../src/mestre.js';
 import { Da300Simulado } from '../src/simulador.js';
 import { parDeLinhas } from './par.js';
-
-interface Publicada {
-  topico: string;
-  payload: unknown;
-  qos?: 0 | 1;
-  retain?: boolean;
-}
-
-class BarramentoFalso implements Barramento {
-  publicadas: Publicada[] = [];
-  assinaturas = new Map<string, (p: Buffer) => void>();
-  async publicar(topico: string, payload: unknown, o: { qos?: 0 | 1; retain?: boolean } = {}) {
-    this.publicadas.push({ topico, payload, ...o });
-  }
-  async assinar(topico: string, fn: (p: Buffer) => void) {
-    this.assinaturas.set(topico, fn);
-  }
-  em(sufixo: string) {
-    return this.publicadas.filter((p) => p.topico.endsWith(sufixo));
-  }
-}
 
 const estacao = { unidade: 'u1', estacao: 'acido' };
 
@@ -34,7 +14,7 @@ function montar() {
   const sim = new Da300Simulado(b);
   const mestre = new MestreRtu(a, { timeoutMs: 100, intervaloMs: 1 });
   const da300 = new Da300(mestre, 1);
-  const mqtt = new BarramentoFalso();
+  const mqtt = new BarramentoMemoria();
   let agora = 1_000_000;
   const conector = new ConectorEnvase(da300, mqtt, {
     estacao,

@@ -15,8 +15,9 @@ unidade ou global) vem da configuração.
 | Pasta                 | O que é                                                                                                      |
 | --------------------- | ------------------------------------------------------------------------------------------------------------ |
 | `packages/shared`     | Contratos compartilhados: tópicos e mensagens MQTT (zod), registros do DA-300, layout da DB3 do CLP, UUID v7 |
+| `packages/conector`   | Base comum dos conectores: MQTT com status retido e LWT, status do equipamento, barramento em memória        |
 | `packages/migrations` | Schema Postgres (igual em todos os nós), replicação por outbox e o executor `envase-migrate`                 |
-| `connectors/`         | Conectores de hardware: `conn-envase` (DA-300); a criar: conn-clp, conn-leitor, conn-impressora              |
+| `connectors/`         | Conectores de hardware: `conn-envase` (DA-300), `conn-clp` (S7, DB3); a criar: conn-leitor, conn-impressora  |
 | `dev/`                | Postgres 13 e Mosquitto em Docker, só para desenvolvimento                                                   |
 | `docs/`, `db/`        | Material de referência: manual do DA-300, DB3 do CLP, desenho do quadro, ERD original                        |
 
@@ -72,6 +73,33 @@ socat pty,raw,echo=0,link=/tmp/da300-sim pty,raw,echo=0,link=/tmp/da300-mestre &
 node connectors/conn-envase/dist/simulador-cli.js /tmp/da300-sim   # "e 1.002" simula um envase
 DA300_PORTA=/tmp/da300-mestre UNIDADE=dev ESTACAO=e1 MQTT_URL=mqtt://localhost:1884 \
   node connectors/conn-envase/dist/main.js
+```
+
+## conn-clp (CLP S7, DB3)
+
+Escreve a Central[n] da estação na DB3 do CLP por S7 PUT/GET (cliente próprio, sem dependências,
+conferido contra o python-snap7) e conversa com o core pelo MQTT da estação:
+
+- a cada `CICLO_MS` (100) lê a Central[n] (o eco) e grava a Central inteira com LifeBit = 1;
+- o CLP zera o LifeBit: se o conector não vê o zero em `LIFEBIT_TIMEOUT_MS` (1000), o status vai
+  para `sem_resposta` ("o CLP não zera o LifeBit") e o eco sai com `conectado: false`;
+- grava o que vier em `.../clp/cmd/envase` (validações, Comando, ValvulaAtiva e os valores do DA-300).
+  **O core repete o comando** pelo menos a cada segundo: sem comando novo em `COMANDO_VALIDADE_MS`
+  (3000), o conector grava validações e Comando zerados, para a válvula não ficar liberada com o core parado;
+- publica `.../clp/estado` quando o eco muda (o LifeBit não conta) e a cada segundo;
+- mantém `.../clp/status` retido, como o conn-envase.
+
+O CLP precisa da DB3 não otimizada e do acesso PUT/GET liberado. Configuração por ambiente:
+`UNIDADE`, `ESTACAO`, `CENTRAL` (1 a 16), `CLP_HOST` (obrigatórias), `CLP_PORTA` (102), `CLP_RACK` (0),
+`CLP_SLOT` (1), `CLP_TIMEOUT_MS`, `CICLO_MS`, `LIFEBIT_TIMEOUT_MS`, `COMANDO_VALIDADE_MS`, `MQTT_*`.
+
+Sem o CLP, use o simulador (DB3 em memória; a varredura zera o LifeBit e aplica a regra da válvula:
+três validações + Comando + LifeBit vivo):
+
+```bash
+node connectors/conn-clp/dist/simulador-cli.js 10102    # "s" STOP/RUN, "c 1" mostra a Central 1
+UNIDADE=dev ESTACAO=e1 CENTRAL=1 CLP_HOST=127.0.0.1 CLP_PORTA=10102 MQTT_URL=mqtt://localhost:1884 \
+  node connectors/conn-clp/dist/main.js
 ```
 
 ## Convenções

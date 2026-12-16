@@ -1,20 +1,6 @@
+import { StatusConector, silencioso, type Barramento, type Registro } from '@envase/conector';
 import { mensagens, topicos, uuidv7, type EstacaoRef, type Mensagem } from '@envase/shared';
 import type { Da300, Da300Estado } from './da300.js';
-
-/** O broker MQTT (mqtt.js em produção, um falso nos testes). */
-export interface Barramento {
-  publicar(
-    topico: string,
-    payload: unknown,
-    opcoes?: { qos?: 0 | 1; retain?: boolean },
-  ): Promise<void>;
-  assinar(topico: string, fn: (payload: Buffer) => void): Promise<void>;
-}
-
-export interface Registro {
-  info(msg: string): void;
-  erro(msg: string): void;
-}
 
 export interface OpcoesConector {
   estacao: EstacaoRef;
@@ -29,10 +15,6 @@ export interface OpcoesConector {
   agora?: () => number;
 }
 
-type Equipamento = 'ok' | 'sem_resposta';
-
-const silencioso: Registro = { info: () => {}, erro: () => {} };
-
 /**
  * conn-envase: lê o DA-300 em ciclo e publica estado e envases; aplica o
  * setpoint pedido pelo core. O DA-300 decide o corte; aqui só se lê e se repassa.
@@ -42,9 +24,7 @@ export class ConectorEnvase {
   private rodando = false;
   private timer: NodeJS.Timeout | null = null;
   private cicloAtual: Promise<void> = Promise.resolve();
-  private falhas = 0;
-  private equipamento: Equipamento | null = null;
-  private ultimoErro: string | undefined;
+  private readonly status: StatusConector;
   private ultimoEstado = '';
   private ultimaPublicacao = 0;
 
@@ -61,6 +41,15 @@ export class ConectorEnvase {
       agora: Date.now,
       ...opcoes,
     };
+    this.status = new StatusConector({
+      mqtt,
+      topico: this.topicos.status,
+      versao: this.o.versao,
+      nome: 'DA-300',
+      falhasParaSemResposta: this.o.falhasParaSemResposta,
+      log: this.o.log,
+      agora: this.o.agora,
+    });
   }
 
   get topicos() {
@@ -96,11 +85,10 @@ export class ConectorEnvase {
         estado = { ...estado, fim_envase_apos_leitura: false };
       }
     } catch (e) {
-      await this.registrarFalha(e);
+      await this.status.falhou(e);
       return;
     }
-    this.falhas = 0;
-    await this.marcarEquipamento('ok');
+    await this.status.ok();
     await this.publicarEstado(estado);
   }
 
@@ -139,33 +127,9 @@ export class ConectorEnvase {
     this.ultimaPublicacao = agora;
   }
 
-  private async registrarFalha(e: unknown): Promise<void> {
-    this.falhas++;
-    const erro = e instanceof Error ? e.message : String(e);
-    if (this.falhas === 1) this.o.log.erro(`DA-300: ${erro}`);
-    if (this.falhas >= this.o.falhasParaSemResposta) {
-      await this.marcarEquipamento('sem_resposta', erro);
-    }
-  }
-
-  private async marcarEquipamento(equipamento: Equipamento, erro?: string): Promise<void> {
-    if (this.equipamento === equipamento) return;
-    this.equipamento = equipamento;
-    this.ultimoErro = erro;
-    this.o.log.info(`DA-300: ${equipamento}${erro ? ` (${erro})` : ''}`);
-    await this.publicarStatus();
-  }
-
   /** Status online retido; chamar também a cada (re)conexão ao broker, sobre o LWT. */
-  async publicarStatus(): Promise<void> {
-    const status: Mensagem<'status'> = {
-      estado: 'online',
-      versao: this.o.versao,
-      ts: this.o.agora(),
-      ...(this.equipamento ? { equipamento: this.equipamento } : {}),
-      ...(this.ultimoErro ? { erro: this.ultimoErro } : {}),
-    };
-    await this.mqtt.publicar(this.topicos.status, status, { qos: 1, retain: true });
+  publicarStatus(): Promise<void> {
+    return this.status.publicar();
   }
 
   private async aoComando(payload: Buffer): Promise<void> {

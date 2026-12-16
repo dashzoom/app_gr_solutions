@@ -1,0 +1,20 @@
+{
+  "name": "@envase/conn-clp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Conector do CLP S7 (PUT/GET na DB3) com o MQTT da estação, e simulador do CLP",
+  "type": "module",
+  "main": "dist/main.js",
+  "bin": {
+    "conn-clp": "dist/main.js",
+    "clp-simulador": "dist/simulador-cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@envase/conector": "0.1.0",
+    "@envase/shared": "0.1.0",
+    "zod": "^4.6.7"
+  }
+}
