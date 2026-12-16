@@ -8,10 +8,9 @@ const host = require('./host');
 const { resumirInterfaces } = require('./hardware');
 const { padraoPorMac } = require('./hostname');
 
-// Únicos nomes lógicos de serviço aceitos — o adapter mapeia cada um pra
-// unit/container reais. Mantido como allowlist explícita (nunca repassa um
-// nome de serviço arbitrário vindo de payload MQTT/HTTP pro shell).
-const ALLOWED_SERVICES = ['app', 'conector', 'vpn', 'mqtt'];
+// Nomes de serviço aceitos: a lista da plataforma (adapter.nomes) — o adapter
+// mapeia cada um pra unit real. Allowlist explícita (nunca repassa um nome de
+// serviço arbitrário vindo de payload MQTT/HTTP pro shell).
 
 // Nomes lógicos de interface expostos na API/UI — nunca o nome real do
 // device direto do payload (mesma allowlist explícita do ALLOWED_SERVICES).
@@ -23,7 +22,7 @@ const NET_IFACES = { wifi: 'wifi_iface', eth: 'eth_iface' };
 function createActions({ adapter, config, coletor, trocaHostname, aoTrocarHostname, lerInterfaces }) {
   const interfaces = lerInterfaces || (() => host.getInterfaces().then(resumirInterfaces));
   const guardService = (name, fn) => {
-    if (!ALLOWED_SERVICES.includes(name)) {
+    if (!adapter.nomes.includes(name)) {
       return Promise.resolve({ ok: false, message: `serviço não permitido: ${name}` });
     }
     return fn(name);
@@ -54,10 +53,6 @@ function createActions({ adapter, config, coletor, trocaHostname, aoTrocarHostna
     wifiConnectionUp: (name) => guardWifiConnection(name, host.connectionUp),
     wifiConnectionDelete: (name) => guardWifiConnection(name, host.connectionDelete),
     wifiConnect: (ssid, psk) => host.wifiConnect(ssid, psk, config.wifi_iface),
-    // Sobrescreve o .ovpn que o oeebox-vpn.service usa e já reinicia o
-    // serviço com a config nova — upload sozinho não aplicaria nada.
-    vpnConfigUpload: (content) => host.saveVpnConfig(config.repo_root, content)
-      .then((out) => adapter.serviceRestart('vpn').then((r) => ({ ...out, restart: r.message }))),
     // resumidas com a mesma regra da coleta do hardware (card "Rede", D5/D6)
     interfaces: () => interfaces(),
     hardware: () => coletor.coletar(),
@@ -75,6 +70,7 @@ function createActions({ adapter, config, coletor, trocaHostname, aoTrocarHostna
     },
     reboot: () => host.reboot(),
     version: () => host.getVersion(config.repo_root),
+    services: () => adapter.listarServicos(),
     serviceStatus: (name) => guardService(name, adapter.serviceStatus),
     serviceRestart: (name) => guardService(name, adapter.serviceRestart),
     networkGet: (logical) => host.getIpConfig(resolveIface(logical)),
@@ -83,4 +79,4 @@ function createActions({ adapter, config, coletor, trocaHostname, aoTrocarHostna
   };
 }
 
-module.exports = { createActions, ALLOWED_SERVICES, NET_IFACES };
+module.exports = { createActions, NET_IFACES };

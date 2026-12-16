@@ -16,7 +16,7 @@
     "build": "tsc -b packages/shared packages/conector packages/migrations connectors/conn-envase connectors/conn-leitor connectors/conn-clp apps/core apps/sync apps/web",
     "clean": "tsc -b --clean packages/shared packages/conector packages/migrations connectors/conn-envase connectors/conn-leitor connectors/conn-clp apps/core apps/sync apps/web",
     "typecheck": "tsc -p tsconfig.test.json",
-    "test": "vitest run",
+    "test": "vitest run && npm test -w @envase/host-agent",
     "test:watch": "vitest",
     "lint": "eslint .",
     "format": "prettier --write .",

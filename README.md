@@ -271,7 +271,7 @@ Mudou classe numa view ou no script? `npm run css -w @envase/web` e commite o `p
 
 Configuração: `UNIDADE`, `ESTACAO`, `DATABASE_URL`, `MQTT_*`, `PORTA` (8080), `HOST`,
 `OP_STATUS_LIBERADOS` (`liberada`, o mesmo do core), `GERENCIAMENTO_URL` (vazio), `AGENTE_URL`
-(`http://127.0.0.1:4006`).
+(`https://127.0.0.1:8443/`).
 
 ## Sync-agent (apps/sync)
 

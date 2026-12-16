@@ -1,4 +1,24 @@
-# Agente de host - Dashzoom OEE
+# Agente de host - Envase DashZoom
+
+O `host_agent_dashzoom` da borda OEE Box (programa_borda_oee_box, commit `629bf3f`), mantido
+e adaptado ao envase como o doc de arquitetura prevê:
+
+- **Plataformas** (`HOST_PLATFORM`): `ixhub` (estação, IHM 7") e `iot2050` (unidade, gateway).
+- **Serviços por plataforma** em vez da lista fixa `app/conector/vpn/mqtt`: cada adapter declara
+  os seus (`src/platforms/ixhub.js`, `iot2050.js`, via `systemd.js`); a tela lista só as units
+  instaladas (`GET /api/services`, MQTT `services`). VPN só no IOT2050 (`openvpn-automazoom`).
+- **Hardware no tópico da estação**: `u/<unidade>/e/<estacao>/agente/hardware` (sem estação, no
+  IOT2050: `u/<unidade>/agente/hardware`), com `UNIDADE`/`ESTACAO` do `/etc/envase/estacao.env`.
+- **Fora**: o envio do `.ovpn` (a VPN da unidade tem estrutura própria) e o atalho `app/restart`.
+- **Configuração** em `AGENT_ENV_PATH` (`/etc/envase/host-agent.env`, modo 600) e certificado em
+  `/etc/envase/host-agent/`, fora do app: sobrevivem às atualizações. Versão lida de `<app>/VERSAO`
+  (gravado pelo `deploy/instalar-estacao.sh`).
+- **Quiosque**: o menu da tela de operação (Configurações do equipamento) abre
+  `https://127.0.0.1:8443/`; o Chromium confia só na chave deste certificado
+  (`--ignore-certificate-errors-spki-list`, impressão em `/etc/envase/host-agent.spki`). O
+  "Voltar à operação" aparece quando aberto na própria IHM. O teclado é o onboard do sistema.
+- Código no estilo de origem (fora do lint e do Prettier da raiz); testes com `node --test`
+  (`npm test -w @envase/host-agent`, também no `npm test` da raiz).
 
 Roda no **sistema operacional** do dispositivo (não em container) e executa o
 que só o host consegue fazer — wifi (`nmcli`), reiniciar serviços, reboot —
@@ -32,7 +52,8 @@ por `HOST_PLATFORM` (o `instalar.sh` de cada hardware grava no `.env`).
 | `POST /api/wifi/connections/up` | sim | `{name}` — reconecta um perfil salvo |
 | `POST /api/wifi/connections/delete` | sim | `{name}` — apaga um perfil salvo |
 | `POST /api/wifi/connect` | sim | `{ssid, psk}` — conecta (cria/atualiza o perfil) |
-| `GET /api/service/status?name=` | sim | `app\|conector\|vpn\|mqtt` |
+| `GET /api/services` | sim | serviços da plataforma instalados (`[{name, rotulo}]`) |
+| `GET /api/service/status?name=` | sim | um dos `name` da plataforma |
 | `POST /api/service/restart` | sim | `{name}` (allowlist) |
 | `GET /api/network/:iface` | sim | IP atual (DHCP/fixo) — `:iface` = `wifi\|eth` |
 | `POST /api/network/:iface/dhcp` | sim | volta pra DHCP |
@@ -81,8 +102,9 @@ Mesmo protocolo de sempre — automações existentes continuam funcionando:
 | `interfaces` | — | `ip -j a` |
 | `version` | — | commit/branch instalado |
 | `service/status` | `{"name":"vpn"}` | status do serviço |
-| `service/restart` | `{"name":"vpn"}` | reinicia (allowlist: app/conector/vpn/mqtt) |
-| `vpn/restart`, `app/restart` | — | atalhos (compat. com o agente bash antigo) |
+| `services` | — | serviços da plataforma instalados |
+| `service/restart` | `{"name":"core"}` | reinicia (só nomes da plataforma) |
+| `vpn/restart` | — | atalho (compat. com o agente bash antigo; só no IOT2050) |
 | `network/status` | `{"iface":"eth"}` | IP atual (`iface`: `wifi\|eth`) |
 | `network/dhcp` | `{"iface":"eth"}` | volta pra DHCP |
 | `network/static` | `{"iface":"eth","address":"192.168.1.50/24","gateway":"192.168.1.1","dns":"8.8.8.8"}` | IP fixo |
@@ -94,10 +116,9 @@ Resposta em `device/<DEVICE_ID>/res/<ação>`.
 
 **Hardware do equipamento (D6):** o agente publica a coleta do hardware
 (`src/core/hardware.js`: serial, modelo, versão, rede, CPU/RAM/disco,
-temperaturas, serviços, quedas da VPN) em `oeebox/equipamento/hardware`
+temperaturas, serviços, quedas da VPN) em `u/<unidade>/e/<estacao>/agente/hardware`
 (qos 1, retido) ao conectar, a cada 15 min e a cada mensagem em
-`oeebox/equipamento/hardware/coletar`. O OEEBox repassa para a plataforma.
-Contrato: `oee_box_dashzoom/docs/CONTRATOS.md` (3.x). Na web: `GET /api/hardware`, mostrado no card **Hardware** do painel (temperatura, processador, memória, ligado há, discos, modelo, sistema; atualiza a cada minuto).
+`.../agente/hardware/coletar`; sobe para a unidade pela bridge. Na web: `GET /api/hardware`, mostrado no card **Hardware** do painel (temperatura, processador, memória, ligado há, discos, modelo, sistema; atualiza a cada minuto).
 
 **Nome do equipamento (hostname, D7):** card **Dispositivo** do painel,
 `POST /api/hostname` ou o comando `hostname/set` (`src/core/hostname.js`).
@@ -118,25 +139,16 @@ Testes: `npm test`.
 
 ## Instalação
 
-Já integrada ao instalador da stack — ver
-[`../deploy/comum/instalar-borda.sh`](../deploy/comum/instalar-borda.sh) (`npm install` +
-`.env` com senha de bootstrap `admin`/`admin` + unit `oeebox-agent.service`).
-Pra rodar manualmente:
-
-```bash
-cd host_agent_dashzoom
-npm install
-cp .env.example .env   # DEVICE_ID = identidade do equipamento (ex.: hostname), HOST_PLATFORM=ixhub
-node scripts/hash-password.js "<senha>"   # cole em AGENT_PASSWORD_HASH no .env
-openssl rand -hex 32                       # cole em AGENT_SECRET no .env
-npm start
-```
+Pelo instalador do envase (`deploy/instalar-estacao.sh` → `deploy/estacao/aplicar.sh`): unit
+`envase-host-agent.service` (root), certificado autoassinado da IHM em `/etc/envase/host-agent/`
+e, na primeira vez, `/etc/envase/host-agent.env` com a senha inicial **`admin`/`admin`** e um
+segredo aleatório. Troque a senha no card **Senha do admin**.
 
 ## Teste rápido
 
 ```bash
 # Web
-curl http://localhost:4006/health
+curl -k https://localhost:8443/health
 
 # MQTT
 mosquitto_pub -h localhost -u dashzoom -P <senha> \
@@ -144,10 +156,3 @@ mosquitto_pub -h localhost -u dashzoom -P <senha> \
 mosquitto_sub -h localhost -u dashzoom -P <senha> \
   -t device/<DEVICE_ID>/res/#
 ```
-
-## Nota sobre `agent.sh` (bash, legado)
-
-Os arquivos `agent.sh`, `install.sh`, `dashzoom-agent.service` e
-`dashzoom-agent.env.example` são a implementação anterior (bash, só MQTT,
-sem web) — mantidos por enquanto só como referência/rollback até a
-reescrita acima ser validada em campo, depois serão removidos.

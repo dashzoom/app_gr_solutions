@@ -97,6 +97,32 @@
   }
 
   async function loadServiceStatuses() {
+    // Lista da plataforma (só as units instaladas neste equipamento).
+    const corpo = document.getElementById('services-body');
+    if (corpo && !corpo.dataset.carregado) {
+      const lista = await api('GET', '/api/services');
+      if (lista.ok) {
+        corpo.innerHTML = '';
+        for (const s of lista.data) {
+          const tr = document.createElement('tr');
+          tr.setAttribute('data-service', s.name);
+          const nome = document.createElement('td');
+          nome.textContent = s.rotulo;
+          const st = document.createElement('td');
+          st.className = 'svc-status';
+          st.textContent = '…';
+          const acao = document.createElement('td');
+          const btn = document.createElement('button');
+          btn.setAttribute('data-action', 'service-restart');
+          btn.setAttribute('data-service', s.name);
+          btn.textContent = 'Reiniciar';
+          acao.appendChild(btn);
+          tr.append(nome, st, acao);
+          corpo.appendChild(tr);
+        }
+        corpo.dataset.carregado = '1';
+      }
+    }
     for (const tr of $all('tr[data-service]')) {
       const name = tr.getAttribute('data-service');
       const r = await api('GET', `/api/service/status?name=${encodeURIComponent(name)}`);
@@ -259,29 +285,6 @@
       });
     }
   });
-
-  const vpnForm = document.getElementById('vpn-upload-form');
-  if (vpnForm) {
-    vpnForm.addEventListener('submit', function (ev) {
-      ev.preventDefault();
-      const input = vpnForm.ovpn;
-      const file = input.files[0];
-      const result = document.getElementById('vpn-upload-result');
-      if (!file) return;
-      if (!confirm(`Substituir a configuração de VPN por "${file.name}" e reiniciar o serviço agora?`)) return;
-
-      const reader = new FileReader();
-      reader.onerror = function () { result.textContent = 'Erro: falha ao ler o arquivo.'; };
-      reader.onload = function () {
-        result.textContent = 'enviando…';
-        api('POST', '/api/vpn/config', { content: reader.result }).then(function (r) {
-          result.textContent = r.ok ? `OK: config salva, ${r.data.restart}` : `Erro: ${r.message}`;
-          if (r.ok) { input.value = ''; loadServiceStatuses(); }
-        });
-      };
-      reader.readAsText(file);
-    });
-  }
 
   const wifiForm = document.getElementById('wifi-connect-form');
   if (wifiForm) {

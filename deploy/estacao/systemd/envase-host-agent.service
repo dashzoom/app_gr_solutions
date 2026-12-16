@@ -1,0 +1,20 @@
+[Unit]
+Description=Envase: agente de host (rede, Wi-Fi, serviços, hostname, hardware)
+After=network-online.target mosquitto.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+# Roda como root: nmcli, systemctl, hostnamectl e reboot.
+EnvironmentFile=/etc/envase/estacao.env
+# Usuário, hash da senha, segredo da sessão e certificado (modo 600, fora do app).
+Environment=AGENT_ENV_PATH=/etc/envase/host-agent.env
+WorkingDirectory=/userdata/envase/app/apps/host-agent
+ExecStart=/userdata/envase/node/bin/node /userdata/envase/app/apps/host-agent/src/index.js
+Restart=always
+RestartSec=3
+# Saída no journal: journalctl -u envase-host-agent -f
+
+[Install]
+WantedBy=multi-user.target

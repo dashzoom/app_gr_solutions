@@ -1,15 +1,17 @@
 'use strict';
 
 // Registro de adaptadores por hardware/SO — HOST_PLATFORM escolhe qual
-// carregar (o instalar.sh de cada hardware grava no .env). Contrato de cada
-// adapter (ver src/platforms/ixhub.js):
-//   { name, async serviceStatus(logicalName), async serviceRestart(logicalName),
-//     hardware: { serial(ler), units: [...], temperaturas?(zonas) } }
-// logicalName ∈ ['app', 'conector', 'vpn', 'mqtt'] (core/actions.js);
+// carregar (o aplicar.sh do envase grava no host-agent.env). Contrato de cada
+// adapter (ver src/platforms/ixhub.js e systemd.js):
+//   { name, nomes: [...], async serviceStatus(name), async serviceRestart(name),
+//     async listarServicos(), hardware: { serial(ler), units: [...], temperaturas?(zonas) } }
+// nomes = os serviços que esta plataforma aceita (lista por plataforma);
 // hardware = o que é da placa na coleta do hardware (core/hardware.js).
 const KNOWN = {
+  // estação do envase (IXHUB 7")
   ixhub: () => require('./ixhub'),
-  'orangepi-pc-plus': () => require('./orangepi-pc-plus'),
+  // unidade do envase (IOT2050, gateway)
+  iot2050: () => require('./iot2050'),
 };
 
 function load(name) {

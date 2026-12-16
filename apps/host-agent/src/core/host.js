@@ -122,11 +122,11 @@ async function reboot() {
   return 'reiniciando em instantes';
 }
 
-// Versão da borda: <stack>/VERSAO_BORDA, gravado pelos scripts de deploy
-// (deploy/comum/versao-borda.sh); sem ele (notebook), o git do repo.
+// Versão instalada: <app>/VERSAO, gravado pelo deploy/instalar-estacao.sh do
+// envase; sem ele (notebook), o git do repo.
 function lerVersaoBorda(repoRoot) {
   let texto;
-  try { texto = fs.readFileSync(path.join(repoRoot, 'VERSAO_BORDA'), 'utf8'); } catch { return null; }
+  try { texto = fs.readFileSync(path.join(repoRoot, 'VERSAO'), 'utf8'); } catch { return null; }
   const campos = {};
   for (const linha of texto.split('\n')) {
     const i = linha.indexOf('=');
@@ -245,27 +245,6 @@ async function setIpStatic(iface, { address, gateway, dns } = {}) {
   return resultado;
 }
 
-// Caminho fixo consumido pelo oeebox-vpn.service (deploy/comum/systemd/oeebox-vpn.service:
-// `openvpn --config <repo>/vpn_dashzoom/dashzoom_vpn_config.ovpn`) — repoRoot
-// vem de config.repo_root (mesmo valor usado por getVersion).
-function vpnConfigPath(repoRoot) {
-  return path.join(repoRoot, 'vpn_dashzoom', 'dashzoom_vpn_config.ovpn');
-}
-
-// Validação mínima (não é um parser de .ovpn): só garante que não é lixo/
-// outro tipo de arquivo antes de sobrescrever a config que o openvpn usa.
-async function saveVpnConfig(repoRoot, content) {
-  const texto = String(content || '');
-  if (!texto.trim()) throw new Error('arquivo vazio');
-  if (!/^\s*client\b/m.test(texto) || !/^\s*remote\s+\S+/m.test(texto)) {
-    throw new Error('não parece um .ovpn válido (faltam as diretivas "client"/"remote")');
-  }
-  const dest = vpnConfigPath(repoRoot);
-  await fs.promises.mkdir(path.dirname(dest), { recursive: true });
-  await fs.promises.writeFile(dest, texto, { mode: 0o600 });
-  return { path: dest };
-}
-
 module.exports = {
   run,
   wifiScan,
@@ -279,5 +258,4 @@ module.exports = {
   getIpConfig,
   setIpDhcp,
   setIpStatic,
-  saveVpnConfig,
 };

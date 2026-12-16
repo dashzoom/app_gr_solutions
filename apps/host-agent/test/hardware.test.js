@@ -6,7 +6,7 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const hardware = require('../src/core/hardware');
 const ixhub = require('../src/platforms/ixhub');
-const orange = require('../src/platforms/orangepi-pc-plus');
+const iot2050 = require('../src/platforms/iot2050');
 
 const IP_IXHUB = [
   { ifname: 'lo', link_type: 'loopback', flags: ['LOOPBACK', 'UP', 'LOWER_UP'], addr_info: [{ family: 'inet', local: '127.0.0.1' }] },
@@ -141,11 +141,11 @@ test('IXHUB: mensagem completa no formato do roteiro', async () => {
   assert.ok(JSON.stringify(m).length < 3000, 'mensagem com menos de 3 KB');
 });
 
-test('Orange Pi: serial do cpuinfo, borda na mesma partição do /, VPN antiga', async () => {
+test('IOT2050: serial do cpuinfo, dados na mesma partição do /, VPN da unidade', async () => {
   const arquivos = {
     '/proc/cpuinfo': 'processor\t: 0\nHardware\t: Allwinner sun8i Family\nSerial\t\t: 02816b0c4ab0a1b2\n',
-    '/proc/device-tree/model': 'Xunlong Orange Pi PC Plus\0',
-    '/etc/os-release': 'PRETTY_NAME="Armbian 25.8.1 trixie"\n',
+    '/proc/device-tree/model': 'SIMATIC IOT2050 Advanced\0',
+    '/etc/os-release': 'PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"\n',
     '/sys/class/thermal/thermal_zone0/type': 'cpu_thermal\n',
     '/sys/class/thermal/thermal_zone0/temp': '41234\n',
     '/sys/class/thermal/thermal_zone1/type': 'gpu_thermal\n',
@@ -159,27 +159,27 @@ test('Orange Pi: serial do cpuinfo, borda na mesma partição do /, VPN antiga',
   ];
   const { coletor } = montar({
     arquivos,
-    adapter: orange,
-    repoRoot: '/opt/oeebox',
+    adapter: iot2050,
+    repoRoot: '/opt/envase/app',
     comandos: {
       'ip -j a': JSON.stringify(ip),
       'ip -j route show default': JSON.stringify([{ gateway: '192.168.88.1' }]),
-      'nmcli ': new Error('nmcli: falhou'), // Orange sem NetworkManager
-      'systemctl show': 'Id=oeebox.service\nLoadState=loaded\nActiveState=active\nNRestarts=0\n\n'
-        + 'Id=oeebox-vpn.service\nLoadState=loaded\nActiveState=inactive\nNRestarts=0\n\n'
-        + 'Id=openvpn@dashzoom.service\nLoadState=loaded\nActiveState=active\nNRestarts=3',
+      'nmcli ': new Error('nmcli: falhou'), // sem NetworkManager
+      'systemctl show': 'Id=envase-core.service\nLoadState=loaded\nActiveState=active\nNRestarts=0\n\n'
+        + 'Id=envase-sync.service\nLoadState=loaded\nActiveState=inactive\nNRestarts=0\n\n'
+        + 'Id=openvpn-automazoom.service\nLoadState=loaded\nActiveState=active\nNRestarts=3',
     },
   });
   const m = await coletor.coletar();
-  assert.strictEqual(m.adaptador, 'orangepi-pc-plus');
+  assert.strictEqual(m.adaptador, 'iot2050');
   assert.strictEqual(m.equipamento.id, '02816b0c4ab0a1b2');
-  assert.strictEqual(m.equipamento.modelo, 'Xunlong Orange Pi PC Plus');
+  assert.strictEqual(m.equipamento.modelo, 'SIMATIC IOT2050 Advanced');
   assert.strictEqual(m.equipamento.kernel, '');
   assert.deepStrictEqual(m.recursos.discos, [{ ponto: '/', total_mb: 6041, usado_mb: 3686 }]);
   assert.deepStrictEqual(m.recursos.temperaturas_c, { cpu_thermal: 41.2 });
   assert.deepStrictEqual(m.rede.wifi, null);
   assert.strictEqual(m.rede.vpn_ip, '172.16.0.62');
-  assert.deepStrictEqual(m.servicos['openvpn@dashzoom'], { estado: 'active', reinicios: 3 });
+  assert.deepStrictEqual(m.servicos['openvpn-automazoom'], { estado: 'active', reinicios: 3 });
   assert.deepStrictEqual(m.recursos.ram_total_mb, 483);
 });
 
@@ -224,9 +224,10 @@ test('quedas da VPN: conta quando o tun some, não na primeira leitura', async (
   assert.strictEqual(m.eventos.quedas_vpn, 2);
 });
 
+// A VPN é da unidade (IOT2050): a estação não tem unit de VPN.
 test('quedas da VPN pelo log do OpenVPN (persist-tun: o tun não some)', async () => {
   const comandos = { ...COMANDOS_IXHUB };
-  const { coletor } = montar({ arquivos: ARQUIVOS_IXHUB, comandos });
+  const { coletor } = montar({ arquivos: ARQUIVOS_IXHUB, comandos, adapter: iot2050 });
   // a VPN já estava no ar quando o agente subiu; sem linha nova o journalctl
   // sai com 1 (vira erro): não desliga a leitura
   comandos.journalctl = new Error('journalctl: falhou');
@@ -256,12 +257,12 @@ test('quedas da VPN pelo log: pede pelo horário do início e depois pelo cursor
   const pedidos = [];
   const comandos = { ...COMANDOS_IXHUB };
   comandos.journalctl = (args) => { pedidos.push(args.join(' ')); return '-- cursor: s=a;i=5'; };
-  const { coletor } = montar({ arquivos: ARQUIVOS_IXHUB, comandos });
+  const { coletor } = montar({ arquivos: ARQUIVOS_IXHUB, comandos, adapter: iot2050 });
   await coletor.conferirVpn();
   await coletor.conferirVpn();
   assert.deepStrictEqual(pedidos, [
-    '-u oeebox-vpn.service -u openvpn@dashzoom.service --since @1765540000 -o cat --no-pager --show-cursor',
-    '-u oeebox-vpn.service -u openvpn@dashzoom.service --after-cursor=s=a;i=5 -o cat --no-pager --show-cursor',
+    '-u openvpn-automazoom.service --since @1765540000 -o cat --no-pager --show-cursor',
+    '-u openvpn-automazoom.service --after-cursor=s=a;i=5 -o cat --no-pager --show-cursor',
   ]);
 });
 
@@ -269,7 +270,7 @@ test('quedas da VPN pelo log: VPN que sobe depois do agente (boot) não conta', 
   const comandos = { ...COMANDOS_IXHUB };
   comandos['ip -j a'] = JSON.stringify(IP_IXHUB.filter((i) => i.ifname !== 'tun0'));
   comandos.journalctl = '-- No entries --';
-  const { coletor } = montar({ arquivos: ARQUIVOS_IXHUB, comandos });
+  const { coletor } = montar({ arquivos: ARQUIVOS_IXHUB, comandos, adapter: iot2050 });
   await coletor.conferirVpn();
   comandos['ip -j a'] = JSON.stringify(IP_IXHUB);
   comandos.journalctl = 'Initialization Sequence Completed\n-- cursor: s=b;i=2';

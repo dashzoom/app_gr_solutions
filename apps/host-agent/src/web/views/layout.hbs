@@ -3,15 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Agente de Host — Dashzoom OEE</title>
+  <title>Agente de Host — Envase DashZoom</title>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">Agente de Host <span class="muted">Dashzoom OEE</span></div>
+    <div class="brand">Agente de Host <span class="muted">Envase DashZoom</span></div>
     <div class="topbar-actions">
       <button id="refreshPage" type="button" class="link-back-btn" title="Atualizar página">↻ Atualizar</button>
-      <a id="oeeboxLink" href="#" class="link-back">← Voltar ao OEEBox</a>
+      <a id="operacaoLink" href="http://127.0.0.1:8080/" class="link-back" hidden>← Voltar à operação</a>
     </div>
   </header>
   <main class="content">
@@ -19,8 +19,10 @@
   </main>
   <script>
     (function () {
-      var link = document.getElementById('oeeboxLink');
-      if (link) link.href = 'https://' + window.location.hostname + '/';
+      // A tela de operação só escuta na própria IHM: o link só aparece no quiosque.
+      var link = document.getElementById('operacaoLink');
+      var local = ['localhost', '127.0.0.1'].indexOf(window.location.hostname) >= 0;
+      if (link && local) link.hidden = false;
 
       var refreshBtn = document.getElementById('refreshPage');
       if (refreshBtn) refreshBtn.addEventListener('click', function () { location.reload(); });

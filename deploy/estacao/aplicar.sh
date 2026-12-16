@@ -30,7 +30,40 @@ migrar() { # env-do-banco tipo
 echo "migrations da estação:"
 migrar /etc/envase/db.env estacao
 
-SERVICOS="envase-core envase-sync envase-web envase-conn-envase envase-conn-leitor"
+# Agente de host: configuração e certificado em /etc/envase, fora do app (sobrevivem às
+# atualizações e à troca de senha pela tela dele). Certificado próprio de cada IHM.
+AGENTE=/etc/envase/host-agent
+install -d -m 700 $AGENTE
+if [ ! -f $AGENTE/cert.pem ]; then
+  openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=$(hostname)" \
+    -addext "subjectAltName=DNS:localhost,DNS:$(hostname),IP:127.0.0.1" \
+    -keyout $AGENTE/key.pem -out $AGENTE/cert.pem 2>/dev/null
+  chmod 600 $AGENTE/key.pem
+fi
+# Impressão da chave pública (não é segredo): o quiosque confia só neste certificado.
+openssl x509 -in $AGENTE/cert.pem -pubkey -noout | openssl pkey -pubin -outform der |
+  openssl dgst -sha256 -binary | base64 > /etc/envase/host-agent.spki
+chmod 644 /etc/envase/host-agent.spki
+if [ ! -f /etc/envase/host-agent.env ]; then
+  ( umask 077
+    {
+      echo "DEVICE_ID=$(hostname)"
+      echo "HOST_PLATFORM=ixhub"
+      echo "HTTPS_ENABLED=true"
+      echo "HTTPS_PORT=8443"
+      echo "TLS_CERT_PATH=$AGENTE/cert.pem"
+      echo "TLS_KEY_PATH=$AGENTE/key.pem"
+      echo "AGENT_WIFI_IFACE=wlan0"
+      echo "AGENT_ETH_IFACE=eth0"
+      echo "MQTT_LOCAL_URL=mqtt://127.0.0.1:1883"
+      echo "AGENT_USER=admin"
+      echo "AGENT_PASSWORD_HASH=$(node apps/host-agent/scripts/hash-password.js admin)"
+      echo "AGENT_SECRET=$(openssl rand -hex 32)"
+    } > /etc/envase/host-agent.env )
+  echo "agente de host: senha inicial admin/admin (troque na tela do agente)"
+fi
+
+SERVICOS="envase-core envase-sync envase-web envase-conn-envase envase-conn-leitor envase-host-agent"
 if [ "$BANCADA" = "--bancada" ]; then
   [ -f /etc/envase/unidade.env ] || cp deploy/bancada/unidade.env /etc/envase/unidade.env
   if [ ! -f /etc/envase/unidade-db.env ]; then

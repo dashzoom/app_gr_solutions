@@ -35,4 +35,8 @@ echo "enviando para $DESTINO..."
 # shellcheck disable=SC2086
 tar -czf - --exclude='*.tsbuildinfo' --exclude='*.map' $LISTA |
   ssh "$DESTINO" 'rm -rf /userdata/envase/app.novo && mkdir -p /userdata/envase/app.novo && tar -xzf - -C /userdata/envase/app.novo'
+# Versão instalada (lida pelo agente de host): commit, ramo, data e modo.
+COMMIT=$(git rev-parse --short HEAD)$(git diff --quiet HEAD -- . 2>/dev/null || echo '+alterado')
+printf 'commit=%s\nramo=%s\ninstalado=%s\nmodo=%s\n' "$COMMIT" "$(git rev-parse --abbrev-ref HEAD)" \
+  "$(date '+%Y-%m-%d %H:%M')" "$([ -n "$BANCADA" ] && echo bancada || echo producao)" | ssh "$DESTINO" 'cat > /userdata/envase/app.novo/VERSAO'
 ssh "$DESTINO" "bash /userdata/envase/app.novo/deploy/estacao/aplicar.sh $BANCADA"

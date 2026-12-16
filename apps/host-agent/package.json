@@ -1,10 +1,15 @@
 {
-  "name": "oeebox-host-agent",
+  "name": "@envase/host-agent",
   "version": "0.1.0",
-  "description": "Agente de host Dashzoom OEE — wifi/vpn/reboot/status via MQTT local e web. Nucleo independente de hardware; o que muda por dispositivo fica isolado em src/platforms/ (HOST_PLATFORM).",
+  "description": "Agente de host do envase (do host_agent_dashzoom do OEE Box) — wifi/IP/serviços/hostname/reboot/hardware via MQTT local e web. Nucleo independente de hardware; o que muda por dispositivo fica isolado em src/platforms/ (HOST_PLATFORM).",
   "license": "UNLICENSED",
   "private": true,
   "main": "src/index.js",
+  "files": [
+    "src",
+    "public",
+    "scripts"
+  ],
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",

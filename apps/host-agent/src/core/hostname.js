@@ -154,8 +154,10 @@ function criarTrocaHostname({ deps, log }) {
   // continua dono da trava; o reaberto não pergunta nada)
   function ajustarTravaChromium(antigo, nome) {
     let ajustadas = 0;
-    for (const home of deps.homes()) {
-      const trava = path.join(home, '.config', 'chromium', 'SingletonLock');
+    // perfil padrão e o do quiosque do envase (--user-data-dir)
+    const travas = deps.homes().flatMap((home) => ['chromium', 'envase-quiosque']
+      .map((perfil) => path.join(home, '.config', perfil, 'SingletonLock')));
+    for (const trava of travas) {
       let alvo;
       try { alvo = fs.readlinkSync(trava); } catch { continue; }
       if (!alvo.startsWith(`${antigo}-`)) continue;

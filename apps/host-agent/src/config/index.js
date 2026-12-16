@@ -30,7 +30,9 @@ function loadDotenv(file) {
   }
 }
 
-const ENV_PATH = path.resolve(__dirname, '../../.env');
+// No envase o arquivo fica fora do app (sobrevive às atualizações):
+// AGENT_ENV_PATH=/etc/envase/host-agent.env, no envase-host-agent.service.
+const ENV_PATH = process.env.AGENT_ENV_PATH || path.resolve(__dirname, '../../.env');
 loadDotenv(ENV_PATH);
 
 function num(v, def) {
@@ -53,7 +55,7 @@ function required(name) {
   const v = process.env[name];
   if (!v) {
     // eslint-disable-next-line no-console
-    console.error(`ERRO: defina ${name} em host_agent_dashzoom/.env`);
+    console.error(`ERRO: defina ${name} em ${ENV_PATH}`);
     process.exit(1);
   }
   return v;
@@ -63,8 +65,17 @@ const config = {
   device_id: required('DEVICE_ID'),
   // Seleciona o adaptador em src/platforms/ — sem default (ver src/platforms/index.js).
   host_platform: required('HOST_PLATFORM'),
-  // Raiz do repo (programa_borda_oee_box), usada por core/host.js pra "git rev-parse".
-  repo_root: path.resolve(__dirname, '..', '..', '..'),
+  // Raiz do app do envase (/userdata/envase/app na IHM): arquivo VERSAO, git
+  // no notebook e o disco de dados na coleta do hardware.
+  repo_root: path.resolve(__dirname, '..', '..', '..', '..'),
+
+  // Identidade no envase (de /etc/envase/estacao.env): o hardware sai no
+  // tópico da estação (u/<unidade>/e/<estacao>/agente/hardware) ou, sem
+  // estação (IOT2050), no da unidade.
+  envase: {
+    unidade: str(process.env.UNIDADE),
+    estacao: str(process.env.ESTACAO),
+  },
 
   // Usada só se HTTPS_ENABLED=false (fallback HTTP puro — ver web/server.js).
   agent_port: num(process.env.AGENT_PORT, 4006),

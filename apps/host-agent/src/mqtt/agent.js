@@ -10,10 +10,13 @@ const log = require('../log');
 const CMD_BASE = `device/${config.device_id}/cmd`;
 const RES_BASE = `device/${config.device_id}/res`;
 
-// Hardware da borda (D6): retido, para o OEE Box que (re)inicia receber a
-// última coleta na hora; ele repassa para a plataforma. Coleta ao conectar no
+// Hardware do equipamento (D6): retido, no tópico da estação (ou da unidade,
+// no IOT2050), que sobe para a unidade pela bridge. Coleta ao conectar no
 // broker, a cada 15 min e quando alguém publicar em .../coletar (não retido).
-const TOPICO_HARDWARE = 'oeebox/equipamento/hardware';
+const { unidade, estacao } = config.envase;
+const TOPICO_HARDWARE = unidade && estacao
+  ? `u/${unidade}/e/${estacao}/agente/hardware`
+  : unidade ? `u/${unidade}/agente/hardware` : `device/${config.device_id}/hardware`;
 const TOPICO_COLETAR = `${TOPICO_HARDWARE}/coletar`;
 const INTERVALO_HARDWARE_MS = 15 * 60 * 1000;
 const INTERVALO_VPN_MS = 30 * 1000;
@@ -82,8 +85,8 @@ function start(actions, coletor) {
 }
 
 // Mesmo vocabulário de ações usado pelas rotas web (core/actions.js) — um só
-// dispatcher, dois transportes. Aliases vpn/restart e app/restart preservam
-// os nomes de ação do agent.sh (bash) original.
+// dispatcher, dois transportes. O alias vpn/restart preserva o nome de ação do
+// agent.sh (bash) original.
 async function dispatch(action, body, actions) {
   try {
     switch (action) {
@@ -99,9 +102,8 @@ async function dispatch(action, body, actions) {
       case 'hostname/set': return { ok: true, data: await actions.hostnameSet(body.hostname) };
       case 'service/status': return await actions.serviceStatus(body.name);
       case 'service/restart': return await actions.serviceRestart(body.name);
+      case 'services': return { ok: true, data: await actions.services() };
       case 'vpn/restart': return await actions.serviceRestart('vpn');
-      case 'vpn/config': return { ok: true, data: await actions.vpnConfigUpload(body.content) };
-      case 'app/restart': return await actions.serviceRestart('app');
       case 'network/status': return { ok: true, data: await actions.networkGet(body.iface) };
       case 'network/dhcp': return { ok: true, data: await actions.networkSetDhcp(body.iface) };
       case 'network/static': return { ok: true, data: await actions.networkSetStatic(body.iface, body) };

@@ -95,20 +95,10 @@
     <h2>Serviços</h2>
     <table>
       <thead><tr><th>Serviço</th><th>Status</th><th></th></tr></thead>
-      <tbody>
-        <tr data-service="app"><td>OEEBox (app)</td><td class="svc-status">…</td><td><button data-action="service-restart" data-service="app">Reiniciar</button></td></tr>
-        <tr data-service="conector"><td>Conector</td><td class="svc-status">…</td><td><button data-action="service-restart" data-service="conector">Reiniciar</button></td></tr>
-        <tr data-service="vpn"><td>VPN</td><td class="svc-status">…</td><td><button data-action="service-restart" data-service="vpn">Reiniciar</button></td></tr>
-        <tr data-service="mqtt"><td>MQTT local</td><td class="svc-status">…</td><td><button data-action="service-restart" data-service="mqtt">Reiniciar</button></td></tr>
+      <tbody id="services-body"><tr><td colspan="3">…</td></tr>
       </tbody>
     </table>
 
-    <h3>Configuração VPN (.ovpn)</h3>
-    <form id="vpn-upload-form">
-      <label>Arquivo .ovpn<input type="file" name="ovpn" accept=".ovpn,.conf,text/plain" required></label>
-      <button type="submit">Enviar e reiniciar VPN</button>
-    </form>
-    <p id="vpn-upload-result" class="result"></p>
   </div>
 
   <div class="card" id="card-senha">

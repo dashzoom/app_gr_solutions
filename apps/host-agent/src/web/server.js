@@ -14,7 +14,6 @@ const PUBLIC = path.join(__dirname, '..', '..', 'public');
 
 function start(actions) {
   const app = express();
-  // Default (100kb) estoura em .ovpn com ca/cert/key/tls-auth embutidos inline.
   app.use(express.json({ limit: '2mb' }));
   app.use(express.urlencoded({ extended: true }));
   app.use(express.static(PUBLIC));
@@ -144,6 +143,14 @@ function start(actions) {
     }
   });
 
+  app.get('/api/services', async (_req, res) => {
+    try {
+      res.json({ ok: true, data: await actions.services() });
+    } catch (err) {
+      res.status(500).json({ ok: false, message: err.message });
+    }
+  });
+
   app.get('/api/service/status', async (req, res) => {
     res.json(await actions.serviceStatus(req.query.name));
   });
@@ -156,13 +163,6 @@ function start(actions) {
     res.json({ ok: true, message: await actions.reboot() });
   });
 
-  app.post('/api/vpn/config', async (req, res) => {
-    try {
-      res.json({ ok: true, data: await actions.vpnConfigUpload(req.body.content) });
-    } catch (err) {
-      res.status(400).json({ ok: false, message: err.message });
-    }
-  });
 
   // :iface é um nome LÓGICO ('wifi'|'eth'), nunca o device real — ver
   // NET_IFACES em core/actions.js.
