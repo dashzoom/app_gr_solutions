@@ -19,6 +19,9 @@ export interface OrdemProducao {
   data_conclusao: Date | null;
   /** Descrição do produto final, para a tela. */
   descricao: string;
+  quantidade: number;
+  data_prevista: Date | null;
+  lote_codigo: string | null;
 }
 
 export interface Produto {
@@ -36,6 +39,9 @@ export interface Valvula {
   nome: string;
 }
 
+/** Item da estrutura da OP, com a quantidade planejada pelo ERP. */
+export type ItemEstrutura = Produto & { quantidade: number };
+
 export interface ProdutoNaValvula {
   produto: Produto;
   valvula: Valvula;
@@ -49,7 +55,9 @@ export interface Cadastro {
   op(codigo: string): Promise<OrdemProducao | null>;
   produto(codigo: string): Promise<Produto | null>;
   /** Itens da estrutura da OP (produtos ativos). */
-  estrutura(opId: string): Promise<Produto[]>;
+  estrutura(opId: string): Promise<ItemEstrutura[]>;
+  /** Envases concluídos desta OP (pelo código) nesta estação. */
+  envasesDaOp(codigo: string): Promise<{ envases: number; kg: number }>;
   /** Válvula ativa desta estação que tem hoje o produto. */
   valvulaComProduto(produtoId: string): Promise<Valvula | null>;
   /** Produtos que estão hoje nas válvulas ativas desta estação. */

@@ -1,7 +1,8 @@
 // Gera as cargas da bancada a partir de apps/core/test/semente.ts:
 // - semente-unidade.sql: a carga completa, para um banco de unidade vazio (sem a reserva da
 //   OP1: a estação a pede à unidade, como em produção);
-// - semente-incremental.sql: o que entrou depois (PIN e senha, OP2, embalagens da estação),
+// - semente-incremental.sql: o que entrou depois (PIN e senha, OP2, OP3, lotes e datas,
+//   embalagens da estação),
 //   idempotente, para uma bancada que já tinha a carga antiga.
 // Uso: node deploy/bancada/gerar-semente.ts
 import { writeFileSync } from 'node:fs';
@@ -46,6 +47,18 @@ insert into estrutura_ordem_producao (ordem_producao_id, produto_id, quantidade,
   ('0190a000-0000-7000-8000-000000000031', '0190a000-0000-7000-8000-000000000020', 400, 'produto'),
   ('0190a000-0000-7000-8000-000000000031', '0190a000-0000-7000-8000-000000000023', 20, 'embalagem')
   on conflict do nothing;
+insert into ordem_producao (id, unidade_id, codigo, produto_final_id, quantidade, status, lote_codigo, data_prevista) values
+  ('0190a000-0000-7000-8000-000000000032', '0190a000-0000-7000-8000-000000000001', 'OP3',
+   '0190a000-0000-7000-8000-000000000022', 4, 'liberada', 'L-2612-03', date_trunc('day', now()))
+  on conflict do nothing;
+insert into estrutura_ordem_producao (ordem_producao_id, produto_id, quantidade, produto_tipo) values
+  ('0190a000-0000-7000-8000-000000000032', '0190a000-0000-7000-8000-000000000020', 20, 'produto'),
+  ('0190a000-0000-7000-8000-000000000032', '0190a000-0000-7000-8000-000000000021', 4, 'embalagem')
+  on conflict do nothing;
+update ordem_producao set lote_codigo = 'L-2612-01', data_prevista = date_trunc('day', now()) + interval '1 day'
+ where id = '0190a000-0000-7000-8000-000000000030' and lote_codigo is null;
+update ordem_producao set lote_codigo = 'L-2612-02', data_prevista = date_trunc('day', now()) + interval '2 days'
+ where id = '0190a000-0000-7000-8000-000000000031' and lote_codigo is null;
 insert into estacao_embalagem (estacao_id, produto_id) values
   ('0190a000-0000-7000-8000-000000000003', '0190a000-0000-7000-8000-000000000021'),
   ('0190a000-0000-7000-8000-000000000003', '0190a000-0000-7000-8000-000000000023')

@@ -5,6 +5,7 @@ import { PARAMETROS_PADRAO, type Parametros } from '../src/motor/parametros.js';
 import type {
   Cadastro,
   EstadoEstacao,
+  ItemEstrutura,
   NovoEnvase,
   Operador,
   OrdemProducao,
@@ -33,6 +34,9 @@ const op = (id: string, codigo: string, extra: Partial<OrdemProducao> = {}): Ord
   status: 'liberada',
   data_conclusao: null,
   descricao: `Final ${codigo}`,
+  quantidade: 10,
+  data_prevista: new Date('2026-12-20T00:00:00Z'),
+  lote_codigo: `L-${codigo}`,
   ...extra,
 });
 const OP1 = op('op1', 'OP1');
@@ -55,6 +59,8 @@ const SEM_VALVULA = prod('semv', 'produto');
 const BOMBONA = prod('bomb5', 'embalagem', 5);
 const BOMBONA_20 = prod('bomb20', 'embalagem', 20);
 const SEM_PESO = prod('sempeso', 'embalagem');
+/** Item da estrutura com a quantidade planejada. */
+const q = (p: Produto, quantidade: number): ItemEstrutura => ({ ...p, quantidade });
 const V7: Valvula = { id: 'v7', id_global: 7, nome: '101-Y-007' };
 const V8: Valvula = { id: 'v8', id_global: 8, nome: '101-Y-008' };
 
@@ -68,12 +74,14 @@ class CadastroFalso implements Cadastro {
   operadores = [ANA, BIA, SEM_PERMISSAO];
   ops = [OP1, OP2, OP_DOIS, OP_FORA, OP_CONCLUIDA, OP_SUSPENSA];
   produtos = [ACIDO, OUTRO, SEM_VALVULA, BOMBONA, BOMBONA_20, SEM_PESO];
-  estruturas = new Map<string, Produto[]>([
-    ['op1', [ACIDO, BOMBONA]],
-    ['op2', [ACIDO, BOMBONA_20]],
-    ['op5', [ACIDO, OUTRO, BOMBONA]],
-    ['op6', [SEM_VALVULA, BOMBONA]],
+  // OP1: 20 kg de ácido em 4 bombonas de 5 kg.
+  estruturas = new Map<string, ItemEstrutura[]>([
+    ['op1', [q(ACIDO, 20), q(BOMBONA, 4)]],
+    ['op2', [q(ACIDO, 200), q(BOMBONA_20, 10)]],
+    ['op5', [q(ACIDO, 10), q(OUTRO, 10), q(BOMBONA, 4)]],
+    ['op6', [q(SEM_VALVULA, 10), q(BOMBONA, 2)]],
   ]);
+  feitos = new Map<string, { envases: number; kg: number }>();
   naEstacao: ProdutoNaValvula[] = [
     { produto: ACIDO, valvula: V7 },
     { produto: OUTRO, valvula: V8 },
@@ -99,6 +107,9 @@ class CadastroFalso implements Cadastro {
   }
   async estrutura(opId: string) {
     return this.estruturas.get(opId) ?? [];
+  }
+  async envasesDaOp(codigo: string) {
+    return this.feitos.get(codigo) ?? { envases: 0, kg: 0 };
   }
   async valvulaComProduto(p: string) {
     return this.naEstacao.find((pv) => pv.produto.id === p)?.valvula ?? null;
@@ -579,6 +590,66 @@ describe('identificação do operador', () => {
 
 // ---------------------------------------------------------------- OP manual
 
+describe('plano e progresso da OP', () => {
+  it('mostra o plano do ERP, soma os envases e bloqueia a válvula ao completar', async () => {
+    const t = montar();
+    t.cadastro.feitos.set('OP1', { envases: 1, kg: 4.98 }); // um envase de outro dia
+    await t.liberar();
+    expect(t.estado).toMatchObject({
+      op_plano: {
+        envases_previstos: 4,
+        kg_previsto: 20,
+        quantidade: 10,
+        data_prevista: '2026-12-20T00:00:00.000Z',
+        lote: 'L-OP1',
+      },
+      envases_na_op: 1,
+      kg_na_op: 4.98,
+      op_completa: false,
+    });
+    for (const peso of [4.99, 5.004, 5.1]) {
+      await t.motor.envaseConcluido({ ...t.envase, peso_envasado: peso });
+    }
+    expect(t.estado).toMatchObject({ envases_na_op: 4, kg_na_op: 20.074, op_completa: true });
+    expect(t.estado.fase).toBe('lendo');
+    expect(t.saidas.bits).toBe('1110'); // validações ok, Comando 0
+    expect(t.estado.mensagem?.texto).toBe('OP OP1 completa: 4/4 envases. Encerre a OP');
+    expect(t.producoes.eventos.at(-1)?.tipo).toBe('op_completa');
+    // Mais um envase no DA-300 sem liberação vira evento, não produção.
+    await t.motor.envaseConcluido(t.envase);
+    expect(t.producoes.registradas).toHaveLength(3);
+    await t.motor.encerrarOp();
+    expect(t.estado).toMatchObject({ op: null, op_plano: null, op_completa: false });
+  });
+
+  it('OP já completa ao ser lida não libera; sem bloquear nos parâmetros, segue', async () => {
+    const t = montar();
+    t.cadastro.feitos.set('OP1', { envases: 4, kg: 20 });
+    await t.liberar();
+    expect(t.estado).toMatchObject({ op_completa: true, fase: 'lendo' });
+    expect(t.saidas.setpoints).toEqual([]);
+
+    const n = montar({ 'op.bloquear_ao_completar': false });
+    n.cadastro.feitos.set('OP1', { envases: 4, kg: 20 });
+    await n.liberar();
+    expect(n.estado).toMatchObject({ op_completa: false, fase: 'liberado' });
+  });
+
+  it('OP manual: sem plano, mas com os envases já feitos pelo código', async () => {
+    const t = montar();
+    t.cadastro.feitos.set('OP-999', { envases: 2, kg: 10.1 });
+    await t.ler('operador', 'C100');
+    await t.ler('op', 'OP-999');
+    await t.motor.confirmarOpManual();
+    expect(t.estado).toMatchObject({
+      op_manual: true,
+      op_plano: null,
+      envases_na_op: 2,
+      kg_na_op: 10.1,
+    });
+  });
+});
+
 describe('PIN e senha', () => {
   it('identifica o operador; errado fica vermelho e trava depois de 5 tentativas', async () => {
     const t = montar();
@@ -724,7 +795,7 @@ describe('falhas', () => {
     const t = montar();
     await t.ler('operador', 'C100');
     await t.ler('op', 'OP1');
-    t.cadastro.estruturas.get('op1')!.push(SEM_PESO);
+    t.cadastro.estruturas.get('op1')!.push(q(SEM_PESO, 1));
     await t.ler('embalagem', 'SEMPESO');
     expect(t.estado.mensagem?.texto).toBe('Embalagem SEMPESO sem peso nominal cadastrado');
   });

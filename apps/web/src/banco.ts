@@ -1,5 +1,6 @@
 import type pg from 'pg';
-import type { CampoLista, Opcao, OpAtual, DadosEstacao } from './tela.js';
+import type { Registro } from './painel.js';
+import type { CampoLista, DadosEstacao, EnvaseConsulta, InfoOp, Opcao, OpAtual } from './tela.js';
 
 const kg = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
 
@@ -33,9 +34,34 @@ export function dadosPg(
     // OPs prontas para esta estação: liberadas, sem conclusão, com produto numa válvula daqui
     // e embalagem com peso na estrutura, e sem reserva aberta em outra estação.
     async op(estacaoId) {
-      const r = await db.query<Opcao>(
-        `select o.codigo, coalesce(pf.descricao, '') as descricao,
-                coalesce(to_char(o.data_prevista, 'DD/MM'), '') as detalhe
+      const r = await db.query<{
+        codigo: string;
+        descricao: string;
+        lote: string | null;
+        data_prevista: Date | null;
+        quantidade: string;
+        embalagem: string | null;
+        envases_previstos: string | null;
+        kg_previsto: string | null;
+        envases_feitos: number;
+      }>(
+        `select o.codigo, coalesce(pf.descricao, '') as descricao, o.lote_codigo as lote,
+                o.data_prevista, o.quantidade,
+                (select string_agg(p.codigo, ', ' order by p.codigo)
+                   from estrutura_ordem_producao eo join produto p on p.id = eo.produto_id
+                  where eo.ordem_producao_id = o.id and eo.excluido_em is null
+                    and p.tipo = 'embalagem') as embalagem,
+                (select sum(eo.quantidade)
+                   from estrutura_ordem_producao eo join produto p on p.id = eo.produto_id
+                  where eo.ordem_producao_id = o.id and eo.excluido_em is null
+                    and p.tipo = 'embalagem') as envases_previstos,
+                (select sum(eo.quantidade)
+                   from estrutura_ordem_producao eo join produto p on p.id = eo.produto_id
+                  where eo.ordem_producao_id = o.id and eo.excluido_em is null
+                    and p.tipo = 'produto') as kg_previsto,
+                (select count(*)::int from producao pr
+                  where pr.estacao_id = $1 and pr.op_codigo = o.codigo
+                    and pr.status = 'concluido' and pr.excluido_em is null) as envases_feitos
            from ordem_producao o
            join estacao e on e.id = $1 and e.unidade_id = o.unidade_id
            left join produto pf on pf.id = o.produto_final_id
@@ -58,7 +84,19 @@ export function dadosPg(
           limit 200`,
         [estacaoId, opStatusLiberados],
       );
-      return r.rows;
+      const num = (v: string | null) => (v === null ? null : Number(v));
+      return r.rows.map((l) => {
+        const op: InfoOp = {
+          lote: l.lote,
+          data_prevista: l.data_prevista ? l.data_prevista.toISOString() : null,
+          quantidade: Number(l.quantidade),
+          embalagem: l.embalagem,
+          envases_previstos: num(l.envases_previstos),
+          kg_previsto: num(l.kg_previsto),
+          envases_feitos: l.envases_feitos,
+        };
+        return { codigo: l.codigo, descricao: l.descricao, detalhe: l.lote ?? '', op };
+      });
     },
     // Produtos das válvulas daqui; com a OP da integração, só os da estrutura.
     async produto(estacaoId, op) {
@@ -129,6 +167,62 @@ export function dadosPg(
     },
     opcoes(estacaoId, campo, op) {
       return listas[campo](estacaoId, op);
+    },
+    async registros(estacaoId, opCodigo) {
+      const r = await db.query<{
+        id: string;
+        inicio: Date;
+        peso_envasado: string;
+        tempo_envase: string | null;
+        fora_tolerancia: 'alto' | 'baixo' | null;
+      }>(
+        `select id, inicio, peso_envasado, tempo_envase, fora_tolerancia
+           from producao
+          where estacao_id = $1 and op_codigo = $2 and status = 'concluido' and excluido_em is null
+          order by inicio desc
+          limit 200`,
+        [estacaoId, opCodigo],
+      );
+      return r.rows.map((l): Registro => ({
+        id: l.id,
+        inicio: l.inicio.toISOString(),
+        peso_envasado: Number(l.peso_envasado),
+        tempo_envase: l.tempo_envase === null ? null : Number(l.tempo_envase),
+        fora_tolerancia: l.fora_tolerancia,
+      }));
+    },
+    async envases(estacaoId, filtro, opCodigo) {
+      const onde = {
+        op: 'p.op_codigo = $2',
+        hoje: "p.inicio >= date_trunc('day', now())",
+        semana: "p.inicio >= now() - interval '7 days'",
+      }[filtro];
+      const r = await db.query<
+        Omit<EnvaseConsulta, 'inicio' | 'peso_envasado' | 'tempo_envase'> & {
+          inicio: Date;
+          peso_envasado: string;
+          tempo_envase: string | null;
+        }
+      >(
+        `select p.id, p.inicio, p.op_codigo, p.op_manual, pr.codigo as produto,
+                em.codigo as embalagem, p.peso_envasado, p.tempo_envase, p.fora_tolerancia,
+                u.nome as operador
+           from producao p
+           join produto pr on pr.id = p.produto_id
+           join produto em on em.id = p.embalagem_id
+           left join usuario u on u.id = p.operador_id
+          where p.estacao_id = $1 and p.status = 'concluido' and p.excluido_em is null
+            and ${onde}
+          order by p.inicio desc
+          limit 500`,
+        filtro === 'op' ? [estacaoId, opCodigo] : [estacaoId],
+      );
+      return r.rows.map((l) => ({
+        ...l,
+        inicio: l.inicio.toISOString(),
+        peso_envasado: Number(l.peso_envasado),
+        tempo_envase: l.tempo_envase === null ? null : Number(l.tempo_envase),
+      }));
     },
   };
 }

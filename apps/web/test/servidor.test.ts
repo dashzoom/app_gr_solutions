@@ -26,6 +26,9 @@ const estadoCore = {
   valor_frasco: null,
   peso_balanca: 0,
   envases_na_op: 0,
+  kg_na_op: 0,
+  op_plano: null,
+  op_completa: false,
   ultimo_envase: null,
   preparo_falhou: false,
   bloqueios: [],
@@ -47,11 +50,15 @@ describe('servidor da tela', () => {
   let url: string;
   let consultasHoje: number;
   let pedidosOpcoes: unknown[];
+  let pedidosEnvases: unknown[];
+  let pedidosRegistros: string[];
 
   beforeEach(async () => {
     mqtt = new BarramentoMemoria();
     consultasHoje = 0;
     pedidosOpcoes = [];
+    pedidosEnvases = [];
+    pedidosRegistros = [];
     const dados: DadosEstacao = {
       info: async () => ({ estacaoId: 'e1', codigo: 'acido', nome: 'Ácido', unidade: 'Unidade 1' }),
       hoje: async () => {
@@ -63,6 +70,39 @@ describe('servidor da tela', () => {
         return campo === 'produto'
           ? [{ codigo: 'P-ACIDO', descricao: 'Ácido', detalhe: 'Válvula 101-Y-003' }]
           : [{ codigo: 'OP1', descricao: 'Ácido 5 L', detalhe: '' }];
+      },
+      registros: async (_id, op) => {
+        pedidosRegistros.push(op);
+        return [];
+      },
+      envases: async (_id, filtro, op) => {
+        pedidosEnvases.push([filtro, op]);
+        return [
+          {
+            id: '01a27f89-25cf-7d29-927e-baa5149ee73c',
+            inicio: '2026-12-16T13:00:00.000Z',
+            op_codigo: 'OP1',
+            op_manual: false,
+            produto: 'P-ACIDO',
+            embalagem: 'E-5L',
+            peso_envasado: 49.8,
+            tempo_envase: 6.2,
+            fora_tolerancia: null,
+            operador: 'Ana',
+          },
+          {
+            id: '01a27f89-25cf-7d29-927e-baa5149ee73d',
+            inicio: '2026-12-16T13:01:00.000Z',
+            op_codigo: 'OP1',
+            op_manual: false,
+            produto: 'P-ACIDO',
+            embalagem: 'E-5L',
+            peso_envasado: 50.004,
+            tempo_envase: null,
+            fora_tolerancia: 'alto',
+            operador: null,
+          },
+        ];
       },
     };
     tela = new TelaEstacao(mqtt, dados, {
@@ -140,6 +180,14 @@ describe('servidor da tela', () => {
     mqtt.entregar(topicos.coreEstado(estacao), m(envase));
     await new Promise((r) => setTimeout(r, 10));
     expect(consultasHoje - antes).toBe(1);
+    expect(pedidosRegistros).toEqual([]);
+    // Outra OP: os registros dela vêm do banco.
+    mqtt.entregar(topicos.coreEstado(estacao), {
+      ...m(envase),
+      estado: { ...estadoCore, ultimo_envase: envase, op: { codigo: 'OP2', descricao: 'x' } },
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(pedidosRegistros).toEqual(['OP2']);
   });
 
   it('SSE: manda o painel na conexão e a cada mudança', async () => {
@@ -201,6 +249,36 @@ describe('servidor da tela', () => {
     expect(leituras().map((l) => [l.valor, l.tipo, l.origem])).toEqual([['OP1', 'op', 'digitado']]);
   });
 
+  it('consultas: envases (com filtro e a OP em andamento) e OPs da estação', async () => {
+    // Sem OP em andamento, "OP atual" não consulta o banco.
+    expect(await (await fetch(url + '/api/consulta/envases?filtro=op')).json()).toMatchObject({
+      envases: [],
+      total: { envases: 0 },
+    });
+    mqtt.entregar(topicos.coreEstado(estacao), {
+      ts: 1,
+      msg_id: crypto.randomUUID(),
+      estado: { ...estadoCore, op: { codigo: 'OP1', descricao: 'Ácido 5 L' } },
+    });
+    const r = await fetch(url + '/api/consulta/envases?filtro=op');
+    const j = (await r.json()) as { total: unknown; envases: object[] };
+    expect(r.status).toBe(200);
+    expect(pedidosEnvases).toEqual([['op', 'OP1']]);
+    expect(j.total).toEqual({ envases: 2, kg: '99,804 kg' });
+    expect(j.envases[1]).toMatchObject({
+      peso: '50,004 kg',
+      dia: '16/12',
+      fora_tolerancia: 'alto',
+    });
+    await fetch(url + '/api/consulta/envases');
+    expect(pedidosEnvases.at(-1)).toEqual(['hoje', 'OP1']);
+    expect((await fetch(url + '/api/consulta/envases?filtro=mes')).status).toBe(400);
+    const ops = (await (await fetch(url + '/api/consulta/ops')).json()) as {
+      opcoes: { codigo: string }[];
+    };
+    expect(ops.opcoes[0]?.codigo).toBe('OP1');
+  });
+
   it('lista: as opções do campo, e só se escolhe o que está nela', async () => {
     comCore({ op: { codigo: 'X-1', descricao: 'OP manual' }, op_manual: true });
     const r = await fetch(`${url}/api/opcoes/produto`);
@@ -253,6 +331,8 @@ describe('tela numa IHM nova', () => {
         chegou ? { estacaoId: 'e1', codigo: 'acido', nome: 'Ácido', unidade: 'U1' } : null,
       hoje: async () => ({ envases: 0, kg: 0 }),
       opcoes: async () => [],
+      registros: async () => [],
+      envases: async () => [],
     };
     const tela = new TelaEstacao(mqtt, dados, {
       estacao,

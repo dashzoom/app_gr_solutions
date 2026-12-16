@@ -11,6 +11,7 @@ import { PARAMETROS_PADRAO, type Parametros } from './parametros.js';
 import type {
   Cadastro,
   EstadoEstacao,
+  ItemEstrutura,
   Operador,
   ProdutoNaValvula,
   Producoes,
@@ -56,7 +57,10 @@ interface Contexto {
   op: OpAtual | null;
   reservaOffline: boolean;
   /** Itens da estrutura da OP, para validar as leituras; null na OP manual. */
-  estrutura: Produto[] | null;
+  estrutura: ItemEstrutura[] | null;
+  /** O que o ERP planejou para a OP; null na OP manual. */
+  plano: EstadoEstacao['op_plano'];
+  kgNaOp: number;
   produto: Produto | null;
   valvula: Valvula | null;
   produtoConfirmado: boolean;
@@ -78,6 +82,8 @@ const contextoVazio = (): Contexto => ({
   op: null,
   reservaOffline: false,
   estrutura: null,
+  plano: null,
+  kgNaOp: 0,
   produto: null,
   valvula: null,
   produtoConfirmado: false,
@@ -306,6 +312,9 @@ export class MotorEnvase {
       valor_frasco: e.tipo === 'leitura' ? (this.balanca?.valor_frasco ?? null) : e.frasco,
       peso_balanca: this.balanca?.peso_balanca ?? null,
       envases_na_op: c.envasesNaOp,
+      kg_na_op: Math.round(c.kgNaOp * 1000) / 1000,
+      op_plano: c.plano,
+      op_completa: this.completa(),
       ultimo_envase: this.ultimoEnvase,
       preparo_falhou: this.preparoFalhou,
       bloqueios: [...this.bloqueios.values()],
@@ -500,6 +509,7 @@ export class MotorEnvase {
       return this.recusar('op', codigo, `OP ${codigo}: ${r.motivo}`);
     }
 
+    const feitos = await this.cadastro.envasesDaOp(op.codigo);
     // Trocando de OP, o que era da anterior sai; sem OP, vale o que já foi lido, se for da OP.
     const base = c.op ? semOp(c) : c;
     const erros = semChave(base.erros, 'op');
@@ -533,6 +543,9 @@ export class MotorEnvase {
       op: { id: op.id, codigo: op.codigo, descricao: op.descricao, manual: false },
       reservaOffline: offline,
       estrutura,
+      plano: this.plano(op, estrutura),
+      envasesNaOp: feitos.envases,
+      kgNaOp: feitos.kg,
       produto,
       valvula,
       produtoConfirmado,
@@ -543,6 +556,9 @@ export class MotorEnvase {
     };
     this.voltarLeitura();
     if (erroEmbalagem) return this.avisar('erro', erroEmbalagem);
+    if (this.completa()) {
+      return this.avisar('aviso', `OP ${codigo} já completa: ${this.progresso()}`);
+    }
     this.avisar(
       offline ? 'aviso' : 'info',
       offline ? `OP ${codigo} (reserva local, unidade sem resposta)` : `OP ${codigo} reservada`,
@@ -559,8 +575,11 @@ export class MotorEnvase {
     }
     // Produto e embalagem lidos antes da OP continuam valendo (já foram validados na estação).
     const base = this.ctx.op ? semOp(this.ctx) : this.ctx;
+    const feitos = await this.cadastro.envasesDaOp(codigo);
     this.ctx = {
       ...base,
+      envasesNaOp: feitos.envases,
+      kgNaOp: feitos.kg,
       op: { id: null, codigo, descricao: 'OP manual (fora da integração)', manual: true },
       opPendente: null,
       opcoesProduto: base.produto ? [] : daEstacao,
@@ -661,8 +680,42 @@ export class MotorEnvase {
       c.valvula &&
       c.produtoConfirmado &&
       c.embalagem &&
-      c.embalagemConfirmada
+      c.embalagemConfirmada &&
+      !this.completa()
     );
+  }
+
+  /** Plano do ERP: embalagens e kg previstos pela estrutura (ou pela quantidade da OP). */
+  private plano(
+    op: { quantidade: number; data_prevista: Date | null; lote_codigo: string | null },
+    estrutura: ItemEstrutura[],
+  ): EstadoEstacao['op_plano'] {
+    const produtos = estrutura.filter((e) => e.tipo === 'produto');
+    const embalagens = estrutura.filter((e) => e.tipo === 'embalagem');
+    const soma = (l: ItemEstrutura[]) =>
+      l.length ? l.reduce((t, e) => t + e.quantidade, 0) : null;
+    const envases = soma(embalagens) ?? (op.quantidade > 0 ? op.quantidade : null);
+    const peso = embalagens.length === 1 ? embalagens[0]!.peso_nominal : null;
+    return {
+      envases_previstos: envases,
+      kg_previsto: soma(produtos) ?? (envases !== null && peso ? envases * peso : null),
+      quantidade: op.quantidade,
+      data_prevista: op.data_prevista ? op.data_prevista.toISOString() : null,
+      lote: op.lote_codigo,
+    };
+  }
+
+  /** Os envases previstos foram feitos (e o parâmetro manda bloquear). */
+  private completa(): boolean {
+    const previstos = this.ctx.plano?.envases_previstos;
+    return (
+      !!previstos && this.params['op.bloquear_ao_completar'] && this.ctx.envasesNaOp >= previstos
+    );
+  }
+
+  private progresso(): string {
+    const c = this.ctx;
+    return `${c.envasesNaOp}/${c.plano?.envases_previstos ?? '?'} envases`;
   }
 
   /** Volta a etapa à leitura (Comando = 0); avaliar() prepara de novo se ainda der. */
@@ -737,7 +790,7 @@ export class MotorEnvase {
       tempo_envase: r.tempo_envase,
       fora_tolerancia,
     };
-    this.ctx = { ...c, envasesNaOp: c.envasesNaOp + 1 };
+    this.ctx = { ...c, envasesNaOp: c.envasesNaOp + 1, kgNaOp: c.kgNaOp + r.peso_envasado };
     this.saidas.imprimir(id, {
       producao_id: id,
       op: op.codigo,
@@ -759,6 +812,14 @@ export class MotorEnvase {
         embalagemConfirmada: this.ctx.embalagemConfirmada && !reler.includes('embalagem'),
       };
       this.voltarLeitura();
+    }
+    if (this.completa()) {
+      await this.producoes.evento('op_completa', {
+        op_codigo: op.codigo,
+        envases: this.ctx.envasesNaOp,
+        kg: this.ctx.kgNaOp,
+      });
+      return this.avisar('info', `OP ${op.codigo} completa: ${this.progresso()}. Encerre a OP`);
     }
     const faixa = fora_tolerancia ? ` (fora da tolerância: ${fora_tolerancia})` : '';
     this.avisar(

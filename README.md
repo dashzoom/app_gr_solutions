@@ -56,6 +56,12 @@ basta, sem superusuário. Trocar o `NODE_ID` de um banco já configurado só com
 | `npm run lint` / `npm run format`   | ESLint e Prettier                                          |
 | `npm run db:up` / `npm run db:down` | Sobe e derruba o ambiente de desenvolvimento               |
 | `npm run migrate`                   | Aplica as migrations pendentes (`DATABASE_URL`, `NODE_ID`) |
+| `npm run db:schema`                 | Regera `db/schema.sql` a partir das migrations             |
+
+A estrutura inteira do banco fica em [`db/schema.sql`](db/schema.sql), gerada (não editar à mão):
+migra um banco temporário e grava o `pg_dump --schema-only`. Toda migration nova vem com
+`npm run db:schema` no mesmo commit; um teste falha se a lista de migrations do arquivo ficar para
+trás.
 
 ## conn-envase (DA-300)
 
@@ -170,6 +176,11 @@ estação (com `op.confirmar_*` desligados, produto e embalagem vêm da estrutur
    `consumo`s (produto em kg, embalagem 1 un) numa transação, e a etiqueta é pedida com o UUID da
    produção. A estação segue liberada para o próximo envase até encerrar a OP; `envase.reler` lista
    as leituras a confirmar de novo a cada envase.
+5. Plano da OP (do ERP): envases previstos = soma das embalagens da estrutura (sem elas, a quantidade
+   da OP) e kg previstos = soma dos produtos. Os envases e os kg já feitos nesta estação contam desde
+   o banco (retomar a OP continua de onde parou). Com `op.bloquear_ao_completar` (true), ao chegar
+   nos previstos o Comando volta a 0, a válvula fecha e a tela pede para encerrar a OP; ler de novo
+   uma OP já completa também é recusado. OP manual não tem plano: só conta envases e kg.
 
 Cada validação liga o seu bit na Central[n] na hora. DA-300 ou CLP sem resposta, alarme do DA-300 ou
 LifeBit parado bloqueiam: o Comando volta a 0 e a estação libera de novo sozinha quando o bloqueio
@@ -178,7 +189,7 @@ estado da estação sai retido em `.../core/estado`, para as telas.
 
 Parâmetros na tabela `parametro` (valor da unidade, sobrescrito pelo da estação): `operador.identificacao`
 (`por_op`), `operador.turno_horas` (8), `op.confirmar_produto` (true), `op.confirmar_embalagem` (true),
-`op.permitir_manual` (true), `envase.reler` ([]), `entrada.operador` (`["leitor","pin"]`),
+`op.permitir_manual` (true), `op.bloquear_ao_completar` (true), `envase.reler` ([]), `entrada.operador` (`["leitor","pin"]`),
 `entrada.op`, `entrada.produto` e `entrada.embalagem` (`["leitor","digitado","lista"]`).
 
 Provisório até definir a receita: setpoint = peso nominal da embalagem e frasco =
@@ -200,8 +211,9 @@ desconhecida). A reserva concedida desce às estações pelo sync. Configuraçã
 
 Sobe a unidade (core e sync, com a carga de teste) e uma estação com o banco vazio (sync, core, web,
 conectores e os simuladores do DA-300 e do CLP). Faz o papel do leitor e do operador (pela API da
-tela: PIN e senha, embalagem escolhida na lista, encerrar a OP), registra dois envases e confere produções e
-consumos no banco da estação, no painel da tela e, depois de subir, no banco da unidade (precisa de `npm run build`, `npm run db:up` e
+tela: PIN e senha, embalagem escolhida na lista, encerrar a OP), envasa a OP3 inteira (4 de 4: a
+válvula fecha sozinha) e confere produções e consumos no banco da estação, o progresso, os registros
+e as consultas da tela e, depois de subir, o banco da unidade (precisa de `npm run build`, `npm run db:up` e
 `socat`):
 
 ```bash
@@ -217,15 +229,23 @@ Material Symbols servidos localmente: a IHM fica sem internet). O Chromium do qu
 - O servidor assina o estado do core (`.../core/estado`) e o status dos conectores e monta o painel
   em `src/painel.ts` (toda a regra de apresentação, testada). O navegador recebe o painel pronto por
   SSE (`/eventos`) e só desenha (`public/js/estacao.js`).
+- Layout em três colunas: à esquerda as identificações em cartões compactos; no centro a OP em
+  andamento (lote, data prevista, contagem `2/4`, kg feitos / previstos, barra de progresso e a
+  tabela dos envases da OP, do banco local); à direita a balança, o último envase, o dia e os botões.
 - Cada campo é um cartão: verde validado, vermelho lido e recusado (com o código e o motivo). Tocar
   num cartão seleciona o campo (`/api/selecionar`) e abre o que o administrador permite: ler com o
   leitor, a lista (`/api/opcoes/:campo`, escolha em `/api/escolher`), o teclado (`/api/leitura`) ou,
-  no operador, PIN e senha (`/api/identificar`). As listas saem do banco local: OPs liberadas com
+  no operador, PIN e senha (`/api/identificar`). A lista de OPs é uma tabela (OP, produto, lote,
+  data, quantidade, embalagem e envases feitos/previstos). As listas saem do banco local: OPs liberadas com
   produto numa válvula daqui e embalagem com peso na estrutura, sem reserva em outra estação; os
   produtos das válvulas (da OP, se houver); as embalagens da OP ou as vinculadas à estação.
 - Botões: Encerrar OP (com confirmação), Tentar de novo quando o DA-300 não confirma o setpoint
   (`core/cmd liberar`) e Trocar operador (`sair`). OP fora da integração abre a pergunta (usar como OP
   manual ou descartar).
+- Menu (canto superior direito): consulta de envases (OP atual, hoje, 7 dias; `/api/consulta/envases`),
+  OPs da estação com o andamento (`/api/consulta/ops`) e Gerenciamento, que abre
+  `GERENCIAMENTO_URL` (a tela de administração da unidade, fases F3/F4) ou avisa que ainda não está
+  instalada.
 - O leitor USB também digita como teclado no Chromium: a página descarta as teclas, para um Enter do
   leitor não apertar um botão.
 - Do banco local: o nome da estação e os envases do dia. Com o core parado ou a conexão caída, uma
@@ -236,7 +256,7 @@ Material Symbols servidos localmente: a IHM fica sem internet). O Chromium do qu
 Mudou classe numa view ou no script? `npm run css -w @envase/web` e commite o `public/css/envase.css`.
 
 Configuração: `UNIDADE`, `ESTACAO`, `DATABASE_URL`, `MQTT_*`, `PORTA` (8080), `HOST`,
-`OP_STATUS_LIBERADOS` (`liberada`, o mesmo do core).
+`OP_STATUS_LIBERADOS` (`liberada`, o mesmo do core), `GERENCIAMENTO_URL` (vazio).
 
 ## Sync-agent (apps/sync)
 

@@ -2,6 +2,7 @@ import type pg from 'pg';
 import { resolverParametros, type Parametros } from '../motor/parametros.js';
 import type {
   Cadastro,
+  ItemEstrutura,
   NovoEnvase,
   Operador,
   OrdemProducao,
@@ -100,13 +101,15 @@ export class CadastroPg implements Cadastro {
   }
 
   async op(codigo: string): Promise<OrdemProducao | null> {
-    const r = await this.db.query<OrdemProducao>(
-      `select o.id, o.codigo, o.status, o.data_conclusao, coalesce(p.descricao, '') as descricao
+    const r = await this.db.query<Omit<OrdemProducao, 'quantidade'> & { quantidade: string }>(
+      `select o.id, o.codigo, o.status, o.data_conclusao, coalesce(p.descricao, '') as descricao,
+              o.quantidade, o.data_prevista, o.lote_codigo
          from ordem_producao o left join produto p on p.id = o.produto_final_id
         where o.unidade_id = $1 and o.codigo = $2 and o.excluido_em is null`,
       [this.id.unidadeId, codigo],
     );
-    return r.rows[0] ?? null;
+    const o = r.rows[0];
+    return o ? { ...o, quantidade: Number(o.quantidade) } : null;
   }
 
   async produto(codigo: string): Promise<Produto | null> {
@@ -120,16 +123,30 @@ export class CadastroPg implements Cadastro {
     return p ? { ...p, peso_nominal: numero(p.peso_nominal) } : null;
   }
 
-  async estrutura(opId: string): Promise<Produto[]> {
-    const r = await this.db.query<LinhaProduto>(
-      `select p.id, p.codigo, p.descricao, p.tipo, p.peso_nominal, p.ativo
+  async estrutura(opId: string): Promise<ItemEstrutura[]> {
+    const r = await this.db.query<LinhaProduto & { quantidade: string }>(
+      `select p.id, p.codigo, p.descricao, p.tipo, p.peso_nominal, p.ativo, e.quantidade
          from estrutura_ordem_producao e join produto p on p.id = e.produto_id
         where e.ordem_producao_id = $1 and e.excluido_em is null
           and p.ativo and p.excluido_em is null
         order by p.codigo`,
       [opId],
     );
-    return r.rows.map((p) => ({ ...p, peso_nominal: numero(p.peso_nominal) }));
+    return r.rows.map((p) => ({
+      ...p,
+      peso_nominal: numero(p.peso_nominal),
+      quantidade: Number(p.quantidade),
+    }));
+  }
+
+  async envasesDaOp(codigo: string): Promise<{ envases: number; kg: number }> {
+    const r = await this.db.query<{ envases: number; kg: string }>(
+      `select count(*)::int as envases, coalesce(sum(peso_envasado), 0) as kg
+         from producao
+        where estacao_id = $1 and op_codigo = $2 and status = 'concluido' and excluido_em is null`,
+      [this.id.estacaoId, codigo],
+    );
+    return { envases: r.rows[0]?.envases ?? 0, kg: Number(r.rows[0]?.kg ?? 0) };
   }
 
   async valvulaComProduto(produtoId: string): Promise<Valvula | null> {

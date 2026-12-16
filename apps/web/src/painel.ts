@@ -18,6 +18,15 @@ export interface Hoje {
   kg: number;
 }
 
+/** Um envase da OP em andamento, do banco local. */
+export interface Registro {
+  id: string;
+  inicio: string;
+  peso_envasado: number;
+  tempo_envase: number | null;
+  fora_tolerancia: 'alto' | 'baixo' | null;
+}
+
 export interface Entrada {
   versao: string;
   estacao: InfoEstacao;
@@ -25,6 +34,10 @@ export interface Entrada {
   estado: EstadoCore | null;
   status: Partial<Record<Conector, Status>>;
   hoje: Hoje | null;
+  /** Envases da OP em andamento, do mais novo ao mais antigo. */
+  registros: Registro[];
+  /** Endereço da tela de gerenciamento (na unidade); null enquanto não existe. */
+  gerenciamento?: string | null;
 }
 
 export interface Equipamento {
@@ -75,8 +88,24 @@ export interface Painel {
   opPendente: string | null;
   peso: { balanca: string | null; setpoint: string | null; frasco: string | null };
   ultimo: { texto: string; nivel: Nivel; id: string } | null;
-  nestaOp: string | null;
+  /** A OP em andamento: o que o ERP planejou e o andamento nesta estação. */
+  op: {
+    codigo: string;
+    descricao: string;
+    manual: boolean;
+    lote: string | null;
+    data: string | null;
+    /** "2/4" com plano; "3" sem plano. */
+    contagem: string;
+    /** "99,804 / 200 kg" com plano; "149,903 kg" sem. */
+    kg: string;
+    /** 0 a 100, com plano. */
+    pct: number | null;
+    completa: boolean;
+  } | null;
+  registros: { n: number; hora: string; peso: string; tempo: string; nivel: Nivel; id: string }[];
   hoje: { envases: string; kg: string } | null;
+  gerenciamento: string | null;
   principal: {
     acao: Acao;
     texto: string;
@@ -95,6 +124,16 @@ export const formatarKg = (v: number | null | undefined): string | null =>
   v === null || v === undefined ? null : `${kg3.format(v)} kg`;
 
 const envases = (n: number) => `${n} ${n === 1 ? 'envase' : 'envases'}`;
+const kgPlano = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 3 });
+const hora = new Intl.DateTimeFormat('pt-BR', {
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+});
+const dia = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit' });
+
+export const formatarHora = (iso: string) => hora.format(new Date(iso));
+export const formatarDia = (iso: string) => dia.format(new Date(iso));
 
 const EQUIPAMENTOS: { chave: Conector; nome: string }[] = [
   { chave: 'balanca', nome: 'DA-300' },
@@ -195,10 +234,40 @@ export function montarPainel(e: Entrada): Painel {
     principal = {
       acao: 'encerrar_op',
       texto: 'Encerrar OP',
-      estilo: 'perigo',
+      // OP completa: encerrar é o próximo passo, não um cancelamento.
+      estilo: est.op_completa ? 'primario' : 'perigo',
       confirmar: `Encerrar a OP ${est.op.codigo}? ${envases(est.envases_na_op)} nesta OP.`,
     };
   }
+
+  let op: Painel['op'] = null;
+  if (est?.op) {
+    const plano = est.op_plano;
+    const previstos = plano?.envases_previstos ?? null;
+    op = {
+      codigo: est.op.codigo,
+      descricao: est.op.descricao,
+      manual: est.op_manual,
+      lote: plano?.lote ?? null,
+      data: plano?.data_prevista ? formatarDia(plano.data_prevista) : null,
+      contagem: previstos ? `${est.envases_na_op}/${previstos}` : `${est.envases_na_op}`,
+      // Mesma precisão dos registros do DA-300.
+      kg: plano?.kg_previsto
+        ? `${kg3.format(est.kg_na_op)} / ${kgPlano.format(plano.kg_previsto)} kg`
+        : `${kg3.format(est.kg_na_op)} kg`,
+      pct: previstos ? Math.min(100, Math.round((est.envases_na_op / previstos) * 100)) : null,
+      completa: est.op_completa,
+    };
+  }
+  const total = e.registros.length;
+  const registros = (est?.op ? e.registros : []).map((r, i) => ({
+    n: total - i,
+    hora: formatarHora(r.inicio),
+    peso: formatarKg(r.peso_envasado) ?? '',
+    tempo: r.tempo_envase === null ? '' : `${kg1.format(r.tempo_envase)} s`,
+    nivel: (r.fora_tolerancia ? 'aviso' : 'ok') as Nivel,
+    id: r.id,
+  }));
 
   const u = est?.ultimo_envase;
   return {
@@ -224,9 +293,11 @@ export function montarPainel(e: Entrada): Painel {
           id: u.id,
         }
       : null,
-    nestaOp: est?.op ? envases(est.envases_na_op) : null,
+    op,
+    registros,
     hoje: e.hoje ? { envases: envases(e.hoje.envases), kg: `${kg1.format(e.hoje.kg)} kg` } : null,
     principal,
+    gerenciamento: e.gerenciamento ?? null,
     sair: coreOnline && !!item.operador,
     mensagem: est?.mensagem ?? null,
     bloqueios,
@@ -241,6 +312,9 @@ function montarFase(
   if (!est) return { texto: 'Aguardando o core da estação', nivel: 'off', icone: 'hourglass_top' };
   if (est.op_pendente) {
     return { texto: `OP ${est.op_pendente} fora da integração`, nivel: 'aviso', icone: 'help' };
+  }
+  if (est.op_completa) {
+    return { texto: 'OP completa: encerre a OP', nivel: 'ok', icone: 'task_alt' };
   }
   if (est.fase === 'liberado') {
     return { texto: 'Liberado: envase no DA-300', nivel: 'ok', icone: 'water_drop' };

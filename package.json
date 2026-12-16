@@ -23,6 +23,7 @@
     "format:check": "prettier --check .",
     "db:up": "docker compose -f dev/docker-compose.yml up -d",
     "db:down": "docker compose -f dev/docker-compose.yml down",
+    "db:schema": "node dev/schema.ts",
     "migrate": "npm run build && node packages/migrations/dist/cli.js"
   },
   "devDependencies": {

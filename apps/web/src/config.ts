@@ -12,6 +12,8 @@ const esquema = z.object({
   PORTA: z.coerce.number().int().min(1).max(65535).default(8080),
   /** Só a própria IHM, por padrão: a tela pode mandar leituras e comandos ao core. */
   HOST: z.string().default('127.0.0.1'),
+  /** Tela de gerenciamento (na unidade), aberta pelo menu da IHM; vazio enquanto não existe. */
+  GERENCIAMENTO_URL: z.string().default(''),
   /** Status de OP que contam como liberada (o mesmo do core), para a lista de OPs. */
   OP_STATUS_LIBERADOS: z
     .string()

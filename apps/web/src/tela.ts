@@ -2,7 +2,14 @@
 // conectores) e pelo banco (nome da estação, envases do dia). Avisa a cada mudança.
 import type { Barramento, Registro } from '@envase/conector';
 import { CONECTORES, mensagens, topicos, type EstacaoRef } from '@envase/shared';
-import { montarPainel, type Entrada, type Hoje, type InfoEstacao, type Painel } from './painel.js';
+import {
+  montarPainel,
+  type Entrada,
+  type Hoje,
+  type InfoEstacao,
+  type Painel,
+  type Registro as RegistroEnvase,
+} from './painel.js';
 
 /** Campos que têm lista para escolher na tela. */
 export type CampoLista = 'op' | 'produto' | 'embalagem';
@@ -13,7 +20,37 @@ export interface Opcao {
   descricao: string;
   /** Válvula, peso da embalagem, data prevista da OP... */
   detalhe: string;
+  /** Só nas OPs: as colunas da tabela. */
+  op?: InfoOp;
 }
+
+/** Uma OP disponível para a estação, como vem do ERP, e o que já foi feito aqui. */
+export interface InfoOp {
+  lote: string | null;
+  /** Data prevista, ISO. */
+  data_prevista: string | null;
+  quantidade: number;
+  embalagem: string | null;
+  envases_previstos: number | null;
+  kg_previsto: number | null;
+  envases_feitos: number;
+}
+
+/** Um envase registrado, para as consultas. */
+export interface EnvaseConsulta {
+  id: string;
+  inicio: string;
+  op_codigo: string;
+  op_manual: boolean;
+  produto: string;
+  embalagem: string;
+  peso_envasado: number;
+  tempo_envase: number | null;
+  fora_tolerancia: 'alto' | 'baixo' | null;
+  operador: string | null;
+}
+
+export type FiltroEnvases = 'op' | 'hoje' | 'semana';
 
 /** A OP em andamento, como vem do core. */
 export interface OpAtual {
@@ -27,19 +64,30 @@ export interface DadosEstacao {
   hoje(estacaoId: string): Promise<Hoje>;
   /** O que o operador pode escolher num campo, conforme a OP em andamento. */
   opcoes(estacaoId: string, campo: CampoLista, op: OpAtual | null): Promise<Opcao[]>;
+  /** Envases da OP nesta estação, do mais novo ao mais antigo. */
+  registros(estacaoId: string, opCodigo: string): Promise<RegistroEnvase[]>;
+  /** Consulta de envases desta estação. */
+  envases(
+    estacaoId: string,
+    filtro: FiltroEnvases,
+    opCodigo: string | null,
+  ): Promise<EnvaseConsulta[]>;
 }
 
 export interface OpcoesTela {
   estacao: EstacaoRef;
   versao: string;
   log: Registro;
+  /** Endereço da tela de gerenciamento; vazio enquanto não existe. */
+  gerenciamento?: string;
 }
 
 export class TelaEstacao {
   private entrada: Entrada;
   private estacaoId: string | null = null;
   private ouvintes = new Set<(p: Painel) => void>();
-  private ultimoEnvase = 'null';
+  /** Último envase e OP já vistos: mudou um dos dois, relê o banco. */
+  private ultimoEnvase = '[null,null]';
   private buscando = false;
 
   constructor(
@@ -53,6 +101,8 @@ export class TelaEstacao {
       estado: null,
       status: {},
       hoje: null,
+      registros: [],
+      gerenciamento: o.gerenciamento || null,
     };
   }
 
@@ -64,7 +114,8 @@ export class TelaEstacao {
       this.entrada = { ...this.entrada, estado: m.estado };
       // O core só publica depois de achar a estação no banco: o cadastro já chegou.
       if (!this.estacaoId) void this.atualizarCadastro();
-      const envase = JSON.stringify(m.estado.ultimo_envase);
+      // Envase novo ou outra OP: totais do dia e registros da OP saem do banco de novo.
+      const envase = JSON.stringify([m.estado.ultimo_envase, m.estado.op?.codigo]);
       if (envase !== this.ultimoEnvase) {
         this.ultimoEnvase = envase;
         void this.atualizarHoje();
@@ -104,11 +155,24 @@ export class TelaEstacao {
   private async atualizarHoje(): Promise<void> {
     if (!this.estacaoId) return;
     try {
-      this.entrada = { ...this.entrada, hoje: await this.dados.hoje(this.estacaoId) };
+      const op = this.entrada.estado?.op?.codigo;
+      const [hoje, registros] = await Promise.all([
+        this.dados.hoje(this.estacaoId),
+        op ? this.dados.registros(this.estacaoId, op) : Promise.resolve([]),
+      ]);
+      this.entrada = { ...this.entrada, hoje, registros };
       this.avisar();
     } catch (e) {
       this.o.log.erro(`envases do dia: ${(e as Error).message}`);
     }
+  }
+
+  /** Consulta de envases (a OP é a em andamento). */
+  async envases(filtro: FiltroEnvases): Promise<EnvaseConsulta[]> {
+    if (!this.estacaoId) return [];
+    const op = this.entrada.estado?.op?.codigo ?? null;
+    if (filtro === 'op' && !op) return [];
+    return this.dados.envases(this.estacaoId, filtro, op);
   }
 
   /** Lista de um campo agora (vazia se o cadastro da estação ainda não chegou). */

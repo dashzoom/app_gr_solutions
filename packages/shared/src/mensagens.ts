@@ -86,8 +86,23 @@ export const estacaoEstadoSchema = z.object({
   setpoint: kg.nullable(),
   valor_frasco: kg.nullable(),
   peso_balanca: kg.nullable(),
-  /** Envases registrados desde que a OP foi lida nesta estação. */
+  /** Envases e kg já registrados desta OP nesta estação (também de sessões anteriores). */
   envases_na_op: z.number().int().nonnegative(),
+  kg_na_op: kg,
+  /** O que o ERP planejou para a OP (null na OP manual). */
+  op_plano: z
+    .object({
+      /** Embalagens previstas (quantidade da embalagem na estrutura). */
+      envases_previstos: z.number().nullable(),
+      /** Total de produto previsto em kg (quantidade do produto na estrutura). */
+      kg_previsto: z.number().nullable(),
+      quantidade: z.number(),
+      data_prevista: z.string().nullable(),
+      lote: z.string().nullable(),
+    })
+    .nullable(),
+  /** Todos os envases previstos feitos: a válvula fica bloqueada até encerrar a OP. */
+  op_completa: z.boolean(),
   ultimo_envase: z
     .object({
       /** UUID da produção, o mesmo da etiqueta (rastreabilidade). */

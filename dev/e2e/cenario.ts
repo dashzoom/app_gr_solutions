@@ -26,6 +26,7 @@ let estado: {
   bloqueios: string[];
   mensagem: { texto: string } | null;
   ultimo_envase: unknown;
+  op_completa?: boolean;
 } = {
   fase: '?',
   bloqueios: [],
@@ -91,7 +92,11 @@ try {
   await naTela('/api/identificar', { pin: '1001', senha: '1234' });
   await esperar(() => estado.operador !== null, 3000, 'operador identificado');
   // O leitor não sabe o tipo do código: o core reconhece pelo cadastro.
-  for (const valor of ['OP1', 'P-ACIDO']) {
+  // OP3: o ERP prevê 4 envases de 5 L (20 kg); ao completar, a válvula fecha.
+  const ops = await (await fetch(web + '/api/opcoes/op')).json();
+  const op3 = ops.opcoes?.find((o: { codigo: string }) => o.codigo === 'OP3')?.op;
+  log('tela: OP3 na lista', JSON.stringify(op3));
+  for (const valor of ['OP3', 'P-ACIDO']) {
     log(`leitor: ${valor}`);
     await publicar('leitor/leitura', { tipo: 'desconhecido', valor });
     await new Promise((r) => setTimeout(r, 300));
@@ -104,6 +109,8 @@ try {
   for (const [peso, tempo] of [
     ['5.003', '6.2'],
     ['4.998', '6.0'],
+    ['5.001', '6.1'],
+    ['4.997', '6.0'],
   ]) {
     await new Promise((r) => setTimeout(r, 500));
     log(`DA-300: envase de ${peso} kg em ${tempo} s`);
@@ -115,10 +122,17 @@ try {
       `envase de ${peso} registrado`,
     );
   }
+  await esperar(() => estado.op_completa === true, 3000, 'OP completa');
+  // Completa: o core tira a liberação (Comando 0 no CLP).
+  await esperar(() => estado.fase !== 'liberado', 3000, 'válvula bloqueada');
+  const faseCompleta = estado.fase;
   await new Promise((r) => setTimeout(r, 300));
   const html = await (await fetch(web + '/')).text();
   const painel = JSON.parse(/window\.PAINEL_INICIAL = (.*);<\/script>/.exec(html)?.[1] ?? 'null');
-  log('tela: nesta OP', painel?.nestaOp, '| hoje', JSON.stringify(painel?.hoje));
+  log('tela: OP', JSON.stringify(painel?.op), '| hoje', JSON.stringify(painel?.hoje));
+  log('tela: fase', painel?.fase?.texto, '| registros', painel?.registros?.length);
+  const daOp = await (await fetch(web + '/api/consulta/envases?filtro=op')).json();
+  log('tela: consulta da OP', JSON.stringify(daOp.total));
   log('tela: Encerrar OP');
   await naTela('/api/cmd', { acao: 'encerrar_op' });
   await esperar(() => estado.fase === 'sem_operador', 3000, 'OP encerrada');
@@ -148,11 +162,20 @@ try {
   }
   log('unidade: producao', JSON.stringify(naUnidade));
   const ok =
-    painel?.nestaOp === '2 envases' &&
-    painel?.hoje?.envases === '2 envases' &&
+    op3?.envases_previstos === 4 &&
+    op3?.kg_previsto === 20 &&
+    painel?.op?.contagem === '4/4' &&
+    painel?.op?.pct === 100 &&
+    painel?.op?.completa === true &&
+    painel?.fase?.texto === 'OP completa: encerre a OP' &&
+    painel?.registros?.length === 4 &&
+    painel?.registros?.[0]?.peso === '4,997 kg' &&
+    daOp.total?.envases === 4 &&
+    faseCompleta !== 'liberado' &&
+    painel?.hoje?.envases === '4 envases' &&
     painel?.estacao?.nome === 'Ácido' &&
-    naEstacao.length === 2 &&
-    naEstacao.every((p) => p.status === 'concluido' && p.valvula === 3 && p.op_codigo === 'OP1') &&
+    naEstacao.length === 4 &&
+    naEstacao.every((p) => p.status === 'concluido' && p.valvula === 3 && p.op_codigo === 'OP3') &&
     naEstacao[0].peso_envasado === 5.003 &&
     JSON.stringify(naEstacao[1].consumos) ===
       JSON.stringify([

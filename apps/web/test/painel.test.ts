@@ -19,6 +19,9 @@ const estado = (e: Partial<EstadoCore> = {}): EstadoCore => ({
   valor_frasco: null,
   peso_balanca: null,
   envases_na_op: 0,
+  kg_na_op: 0,
+  op_plano: null,
+  op_completa: false,
   ultimo_envase: null,
   preparo_falhou: false,
   bloqueios: [],
@@ -40,6 +43,7 @@ const entrada = (e: Partial<Entrada> = {}): Entrada => ({
   estado: estado(),
   status: {},
   hoje: null,
+  registros: [],
   ...e,
 });
 
@@ -132,7 +136,7 @@ describe('painel da estação', () => {
     expect(p.leituras.find((l) => l.proxima)?.tipo).toBe('produto');
     expect(p.principal).toMatchObject({ acao: 'encerrar_op', estilo: 'perigo' });
     expect(p.principal?.confirmar).toBe('Encerrar a OP OP1? 0 envases nesta OP.');
-    expect(p.nestaOp).toBe('0 envases');
+    expect(p.op).toMatchObject({ codigo: 'OP1', contagem: '0', completa: false });
   });
 
   it('produto para escolher na lista', () => {
@@ -197,8 +201,82 @@ describe('painel da estação', () => {
       nivel: 'aviso',
       id: '01a27f89-25cf-7d29-927e-baa5149ee73c',
     });
-    expect(p.nestaOp).toBe('12 envases');
+    expect(p.op).toMatchObject({ codigo: 'OP1', contagem: '12', kg: '0,000 kg', pct: null });
     expect(p.hoje).toEqual({ envases: '1 envase', kg: '60,0 kg' });
+  });
+
+  const plano = {
+    envases_previstos: 4,
+    kg_previsto: 200,
+    quantidade: 200,
+    data_prevista: '2026-12-20T03:00:00.000Z',
+    lote: 'L-01',
+  };
+  const registro = (n: number, peso: number, fora: 'alto' | null = null) => ({
+    id: `0000000${n}-0000-7000-8000-000000000000`,
+    inicio: `2026-12-16T1${n}:00:00.000Z`,
+    peso_envasado: peso,
+    tempo_envase: 6,
+    fora_tolerancia: fora,
+  });
+
+  it('OP com plano do ERP: contagem 2/4, kg, progresso e os envases registrados', () => {
+    const p = montarPainel(
+      entrada({
+        estado: estado({
+          fase: 'liberado',
+          ...tudoConfirmado,
+          envases_na_op: 2,
+          kg_na_op: 99.804,
+          op_plano: plano,
+        }),
+        registros: [registro(2, 50.004, 'alto'), registro(1, 49.8)],
+      }),
+    );
+    expect(p.op).toEqual({
+      codigo: 'OP1',
+      descricao: 'Ácido 30% 5 L',
+      manual: false,
+      lote: 'L-01',
+      data: '20/12',
+      contagem: '2/4',
+      kg: '99,804 / 200 kg',
+      pct: 50,
+      completa: false,
+    });
+    expect(p.registros.map((r) => [r.n, r.peso, r.nivel])).toEqual([
+      [2, '50,004 kg', 'aviso'],
+      [1, '49,800 kg', 'ok'],
+    ]);
+    expect(p.registros[0]?.tempo).toBe('6,0 s');
+  });
+
+  it('OP completa: fase pede o encerramento e o botão vira o próximo passo', () => {
+    const p = montarPainel(
+      entrada({
+        estado: estado({
+          fase: 'pronto',
+          ...tudoConfirmado,
+          envases_na_op: 4,
+          kg_na_op: 199.903,
+          op_plano: plano,
+          op_completa: true,
+        }),
+      }),
+    );
+    expect(p.fase).toMatchObject({ texto: 'OP completa: encerre a OP', nivel: 'ok' });
+    expect(p.op).toMatchObject({ contagem: '4/4', pct: 100, completa: true });
+    expect(p.principal).toMatchObject({ acao: 'encerrar_op', estilo: 'primario' });
+  });
+
+  it('sem OP, nenhum registro aparece; gerenciamento vem da configuração', () => {
+    const p = montarPainel(
+      entrada({ registros: [registro(1, 5)], gerenciamento: 'http://unidade/gerenciar' }),
+    );
+    expect(p.op).toBeNull();
+    expect(p.registros).toEqual([]);
+    expect(p.gerenciamento).toBe('http://unidade/gerenciar');
+    expect(montarPainel(entrada()).gerenciamento).toBeNull();
   });
 
   it('bloqueado e preparo sem confirmação', () => {

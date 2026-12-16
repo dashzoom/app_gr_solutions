@@ -47,6 +47,7 @@ async function main(): Promise<void> {
       estacao,
       versao: `${versao}-${VERSAO_TELAS}`,
       log,
+      gerenciamento: cfg.GERENCIAMENTO_URL,
     },
   );
   await tela.iniciar();

@@ -92,16 +92,19 @@ describe.skipIf(!disponivel)('adaptadores Postgres da estação', () => {
       status: 'liberada',
       data_conclusao: null,
       descricao: 'Ácido 30% 5 L',
+      quantidade: 100,
+      lote_codigo: 'L-2612-01',
     });
+    expect((await cadastro.op('OP1'))!.data_prevista).toBeInstanceOf(Date);
     expect(await cadastro.produto('E-5L')).toMatchObject({ tipo: 'embalagem', peso_nominal: 5 });
     expect((await cadastro.produto('P-ACIDO'))!.peso_nominal).toBeNull();
     const op = (await cadastro.op('OP1'))!.id;
     const acido = (await cadastro.produto('P-ACIDO'))!.id;
     const final = (await cadastro.produto('P-FINAL'))!.id;
     const estrutura = await cadastro.estrutura(op);
-    expect(estrutura.map((p) => [p.codigo, p.tipo, p.peso_nominal])).toEqual([
-      ['E-5L', 'embalagem', 5],
-      ['P-ACIDO', 'produto', null],
+    expect(estrutura.map((p) => [p.codigo, p.tipo, p.peso_nominal, p.quantidade])).toEqual([
+      ['E-5L', 'embalagem', 5, 100],
+      ['P-ACIDO', 'produto', null, 500],
     ]);
     expect(estrutura.some((p) => p.id === acido)).toBe(true);
     expect(estrutura.some((p) => p.id === final)).toBe(false);
@@ -228,5 +231,11 @@ describe.skipIf(!disponivel)('adaptadores Postgres da estação', () => {
       { entidade: 'consumo', ...subida },
       { entidade: 'evento', ...subida },
     ]);
+  });
+
+  it('envases já feitos de uma OP nesta estação, pelo código', async () => {
+    expect(await cadastro.envasesDaOp('OP1')).toEqual({ envases: 1, kg: 5.002 });
+    expect(await cadastro.envasesDaOp('X-1')).toMatchObject({ envases: 1 });
+    expect(await cadastro.envasesDaOp('X-2')).toEqual({ envases: 0, kg: 0 }); // não gravou
   });
 });

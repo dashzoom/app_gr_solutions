@@ -3,7 +3,8 @@ import type pg from 'pg';
 
 // Carga de teste: unidade u1 com as estações acido (Central 1) e alcalinos (Central 2),
 // operadores (Ana e Duda também com PIN e senha 1234), OP1 (ácido em bombona de 5 kg),
-// OP2 (ácido em bombona de 20 kg), válvulas 3 e 9, embalagens da acido e reserva da OP1.
+// OP2 (ácido em bombona de 20 kg), OP3 (20 kg em 4 bombonas de 5 kg, para ver a OP completar),
+// válvulas 3 e 9, embalagens da acido e reserva da OP1.
 // Usada pelos testes de banco e pelo teste de ponta a ponta (scripts/e2e).
 
 const papel = (nome: string) => `md5('envase:papel:${nome}')::uuid`;
@@ -38,16 +39,20 @@ export async function semear(c: Pick<pg.Client, 'query'>): Promise<void> {
       ('0190a000-0000-7000-8000-000000000022', '0190a000-0000-7000-8000-000000000001', 'P-FINAL', 'Ácido 30% 5 L', 'produto', null),
       ('0190a000-0000-7000-8000-000000000023', '0190a000-0000-7000-8000-000000000001', 'E-20L', 'Bombona 20 L', 'embalagem', 20.000),
       ('0190a000-0000-7000-8000-000000000024', '0190a000-0000-7000-8000-000000000001', 'P-FINAL20', 'Ácido 30% 20 L', 'produto', null);
-    insert into ordem_producao (id, unidade_id, codigo, produto_final_id, quantidade, status) values
+    insert into ordem_producao (id, unidade_id, codigo, produto_final_id, quantidade, status, lote_codigo, data_prevista) values
       ('0190a000-0000-7000-8000-000000000030', '0190a000-0000-7000-8000-000000000001', 'OP1',
-       '0190a000-0000-7000-8000-000000000022', 100, 'liberada'),
+       '0190a000-0000-7000-8000-000000000022', 100, 'liberada', 'L-2612-01', date_trunc('day', now()) + interval '1 day'),
       ('0190a000-0000-7000-8000-000000000031', '0190a000-0000-7000-8000-000000000001', 'OP2',
-       '0190a000-0000-7000-8000-000000000024', 20, 'liberada');
+       '0190a000-0000-7000-8000-000000000024', 20, 'liberada', 'L-2612-02', date_trunc('day', now()) + interval '2 days'),
+      ('0190a000-0000-7000-8000-000000000032', '0190a000-0000-7000-8000-000000000001', 'OP3',
+       '0190a000-0000-7000-8000-000000000022', 4, 'liberada', 'L-2612-03', date_trunc('day', now()));
     insert into estrutura_ordem_producao (ordem_producao_id, produto_id, quantidade, produto_tipo) values
       ('0190a000-0000-7000-8000-000000000030', '0190a000-0000-7000-8000-000000000020', 500, 'produto'),
       ('0190a000-0000-7000-8000-000000000030', '0190a000-0000-7000-8000-000000000021', 100, 'embalagem'),
       ('0190a000-0000-7000-8000-000000000031', '0190a000-0000-7000-8000-000000000020', 400, 'produto'),
-      ('0190a000-0000-7000-8000-000000000031', '0190a000-0000-7000-8000-000000000023', 20, 'embalagem');
+      ('0190a000-0000-7000-8000-000000000031', '0190a000-0000-7000-8000-000000000023', 20, 'embalagem'),
+      ('0190a000-0000-7000-8000-000000000032', '0190a000-0000-7000-8000-000000000020', 20, 'produto'),
+      ('0190a000-0000-7000-8000-000000000032', '0190a000-0000-7000-8000-000000000021', 4, 'embalagem');
     insert into estacao_embalagem (estacao_id, produto_id) values
       ('0190a000-0000-7000-8000-000000000003', '0190a000-0000-7000-8000-000000000021'),
       ('0190a000-0000-7000-8000-000000000003', '0190a000-0000-7000-8000-000000000023');

@@ -6,6 +6,7 @@ import type { Barramento, Registro } from '@envase/conector';
 import { CAMPOS_LEITURA, mensagens, topicos, uuidv7, type EstacaoRef } from '@envase/shared';
 import express, { type Express } from 'express';
 import { z } from 'zod';
+import { formatarDia, formatarHora, formatarKg } from './painel.js';
 import { PASTA_PUBLIC, render } from './render.js';
 import { CAMPOS_LISTA, type TelaEstacao } from './tela.js';
 
@@ -105,6 +106,39 @@ export function criarServidor(o: OpcoesServidor): Express {
     } catch (e) {
       o.log.erro(`opções de ${c.data}: ${(e as Error).message}`);
       res.status(500).json({ erro: 'falha ao ler o cadastro' });
+    }
+  });
+
+  // Consultas do menu da IHM.
+  app.get('/api/consulta/envases', async (req, res) => {
+    const f = z.enum(['op', 'hoje', 'semana']).safeParse(req.query.filtro ?? 'hoje');
+    if (!f.success) return void res.status(400).json({ erro: 'filtro inválido' });
+    try {
+      const lista = await o.tela.envases(f.data);
+      res.json({
+        envases: lista.map((e) => ({
+          ...e,
+          dia: formatarDia(e.inicio),
+          hora: formatarHora(e.inicio),
+          peso: formatarKg(e.peso_envasado),
+        })),
+        total: {
+          envases: lista.length,
+          kg: formatarKg(lista.reduce((t, e) => t + e.peso_envasado, 0)),
+        },
+      });
+    } catch (e) {
+      o.log.erro(`consulta de envases: ${(e as Error).message}`);
+      res.status(500).json({ erro: 'falha ao ler o banco' });
+    }
+  });
+
+  app.get('/api/consulta/ops', async (_req, res) => {
+    try {
+      res.json({ opcoes: await o.tela.opcoes('op') });
+    } catch (e) {
+      o.log.erro(`consulta de OPs: ${(e as Error).message}`);
+      res.status(500).json({ erro: 'falha ao ler o banco' });
     }
   });
 

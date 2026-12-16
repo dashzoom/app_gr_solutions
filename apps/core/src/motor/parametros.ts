@@ -19,6 +19,8 @@ export const esquemaParametros = z.object({
   'op.confirmar_produto': z.boolean().catch(true),
   /** OP da integração: a embalagem da estrutura precisa ser confirmada (lida ou digitada). */
   'op.confirmar_embalagem': z.boolean().catch(true),
+  /** Feitos os envases previstos na OP, o Comando cai a 0 até o operador encerrar a OP. */
+  'op.bloquear_ao_completar': z.boolean().catch(true),
   /** OP fora da integração pode ser lida ou digitada e envasada como OP manual. */
   'op.permitir_manual': z.boolean().catch(true),
   /**

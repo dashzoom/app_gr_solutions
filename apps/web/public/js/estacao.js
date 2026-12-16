@@ -57,6 +57,14 @@
     aguardando: '<span class="icone text-3xl text-dz-ciano animate-pulse">barcode_reader</span>',
     vazio: '<span class="icone text-3xl text-white/20">radio_button_unchecked</span>',
   };
+  const VAZIO = '<span class="text-dz-cinza">—</span>';
+  const num = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 3 });
+  const seg = new Intl.NumberFormat('pt-BR', {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
+  const dia = (iso) =>
+    iso ? new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) : '';
 
   let painel = window.PAINEL_INICIAL;
   let versao = painel ? painel.versao : null;
@@ -89,25 +97,26 @@
       .join('');
 
     const f = $('fase');
-    f.className = `flex h-14 shrink-0 items-center gap-3 rounded-2xl border px-5 ${FAIXA[p.fase.nivel]}`;
+    f.className = `flex h-12 shrink-0 items-center gap-3 rounded-2xl border px-4 ${FAIXA[p.fase.nivel]}`;
     f.innerHTML =
       `<span class="icone text-3xl">${esc(p.fase.icone)}</span>` +
-      `<span class="truncate text-2xl font-bold">${esc(p.fase.texto)}</span>` +
+      `<span class="truncate text-xl font-bold">${esc(p.fase.texto)}</span>` +
       (p.bloqueios.length
-        ? `<span class="ml-auto truncate text-sm font-semibold">${esc(p.bloqueios.join(' · '))}</span>`
+        ? `<span class="ml-auto truncate text-xs font-semibold">${esc(p.bloqueios.join(' · '))}</span>`
         : '');
 
     $('leituras').innerHTML = p.leituras.map(cartao).join('');
+    desenharOp(p);
 
     const m = $('mensagem');
     if (p.mensagem) {
-      m.className = `flex h-12 shrink-0 items-center gap-3 rounded-2xl border px-4 ${FAIXA[p.mensagem.nivel] || FAIXA.info}`;
+      m.className = `flex h-11 shrink-0 items-center gap-3 rounded-2xl border px-4 ${FAIXA[p.mensagem.nivel] || FAIXA.info}`;
       m.innerHTML =
         `<span class="icone text-2xl">${ICONE_MENSAGEM[p.mensagem.nivel] || 'info'}</span>` +
-        `<span class="truncate text-lg font-semibold">${esc(p.mensagem.texto)}</span>`;
+        `<span class="truncate text-base font-semibold">${esc(p.mensagem.texto)}</span>`;
     } else {
       m.className =
-        'flex h-12 shrink-0 items-center gap-3 rounded-2xl border border-transparent px-4';
+        'flex h-11 shrink-0 items-center gap-3 rounded-2xl border border-transparent px-4';
       m.innerHTML = '';
     }
 
@@ -116,18 +125,18 @@
     $('frasco').textContent = p.peso.frasco ?? '—';
     $('ultimo').innerHTML = p.ultimo
       ? `<span class="${TEXTO[p.ultimo.nivel]}">${esc(p.ultimo.texto)}</span>`
-      : '<span class="text-dz-cinza">—</span>';
+      : VAZIO;
     $('ultimo-id').textContent = p.ultimo ? p.ultimo.id.slice(0, 8) : '';
-    $('nesta-op').innerHTML = p.nestaOp ? esc(p.nestaOp) : '<span class="text-dz-cinza">—</span>';
     $('hoje').innerHTML = p.hoje
-      ? `${esc(p.hoje.envases)}<br><span class="text-dz-cinza">${esc(p.hoje.kg)}</span>`
-      : '<span class="text-dz-cinza">—</span>';
+      ? `${esc(p.hoje.envases)} <span class="text-dz-cinza">· ${esc(p.hoje.kg)}</span>`
+      : VAZIO;
 
     const b = $('principal');
     const pr = p.principal;
     b.disabled = !pr;
     b.className =
       'flex h-20 items-center justify-center gap-3 rounded-2xl text-2xl font-extrabold shadow-lg shadow-black/30 transition active:scale-[0.98] ' +
+      (pr && p.op && p.op.completa ? 'animate-pulse ' : '') +
       (!pr
         ? 'bg-white/5 text-white/20'
         : pr.estilo === 'perigo'
@@ -154,55 +163,116 @@
     cortina();
   }
 
+  // Cartão compacto de uma identificação: o que foi lido e a validação.
   function cartao(l) {
-    let corpo;
+    let linha1;
+    let linha2 = '';
     if (l.situacao === 'erro') {
-      corpo =
-        `<div class="truncate text-2xl font-extrabold text-red-100">${esc(l.erro.valor)}</div>` +
-        `<div class="line-clamp-2 text-sm font-semibold text-red-200">${esc(l.erro.motivo)}</div>`;
+      linha1 = `<span class="text-red-100">${esc(l.erro.valor)}</span>`;
+      linha2 = `<span class="text-red-200">${esc(l.erro.motivo)}</span>`;
     } else if (l.codigo) {
       const apagado = l.situacao === 'confirmar' ? 'opacity-60' : '';
-      corpo =
-        `<div class="truncate text-2xl font-extrabold ${apagado}">${esc(l.codigo)}</div>` +
-        `<div class="line-clamp-2 text-sm font-medium text-white/80 ${apagado}">${esc(l.descricao)}</div>` +
-        (l.situacao === 'confirmar'
-          ? '<div class="mt-1 text-xs font-semibold text-dz-ciano">Confirme: leia ou escolha</div>'
-          : l.extra
-            ? `<div class="mt-1 truncate text-xs font-semibold ${l.situacao === 'ok' ? 'text-emerald-200' : 'text-dz-ciano'}">${esc(l.extra)}</div>`
-            : '') +
-        (l.situacao === 'ok' && l.erro
-          ? `<div class="mt-1 truncate text-xs font-semibold text-red-300">Recusado: ${esc(l.erro.valor)}</div>`
-          : '');
+      linha1 = `<span class="${apagado}">${esc(l.codigo)}</span>`;
+      if (l.situacao === 'confirmar')
+        linha2 = '<span class="text-dz-ciano">Confirme: leia ou escolha</span>';
+      else if (l.situacao === 'ok' && l.erro)
+        linha2 = `<span class="text-red-300">Recusado: ${esc(l.erro.valor)}</span>`;
+      else if (l.extra)
+        linha2 = `<span class="${l.situacao === 'ok' ? 'text-emerald-200' : 'text-dz-ciano'}">${esc(l.extra)}</span>`;
+      else linha2 = `<span class="text-white/70">${esc(l.descricao)}</span>`;
     } else if (l.situacao === 'escolher') {
-      corpo = '<div class="text-base font-semibold text-dz-ciano">Toque para escolher</div>';
+      linha1 = '<span class="text-base font-semibold text-dz-ciano">Toque para escolher</span>';
     } else if (l.selecionado) {
-      corpo = '<div class="text-base font-semibold text-dz-ciano">Leia agora</div>';
+      linha1 = '<span class="text-base font-semibold text-dz-ciano">Leia agora</span>';
     } else {
-      corpo = `<div class="text-base font-medium ${l.proxima ? 'text-dz-ciano' : 'text-white/30'}">${l.proxima ? 'Aguardando' : 'Não lido'}</div>`;
+      linha1 = `<span class="text-base font-medium ${l.proxima ? 'text-dz-ciano' : 'text-white/30'}">${l.proxima ? 'Aguardando' : 'Não lido'}</span>`;
     }
     const modos = [
-      l.modos.leitor ? '<span class="icone text-lg">barcode_reader</span>' : '',
-      l.modos.lista ? '<span class="icone text-lg">list</span>' : '',
-      l.modos.digitado ? '<span class="icone text-lg">keyboard</span>' : '',
-      l.modos.pin ? '<span class="icone text-lg">pin</span>' : '',
-    ].join('');
-    const selo = l.selecionado
-      ? '<span class="absolute left-3 top-3 rounded-full bg-dz-ciano px-2 py-0.5 text-[10px] font-extrabold uppercase text-dz-grafite">selecionado</span>'
-      : '';
+      l.modos.leitor ? 'barcode_reader' : '',
+      l.modos.lista ? 'list' : '',
+      l.modos.digitado ? 'keyboard' : '',
+      l.modos.pin ? 'pin' : '',
+    ]
+      .filter(Boolean)
+      .map((m) => `<span class="icone text-sm">${m}</span>`)
+      .join('');
     return (
       `<button type="button" data-tipo="${esc(l.tipo)}" ${l.toque ? '' : 'disabled'} ` +
-      `class="relative flex min-h-0 flex-col rounded-2xl p-4 text-left shadow-lg shadow-black/20 transition ${CARTAO[l.situacao]} ${l.selecionado ? 'ring-4' : ''} ${l.toque ? 'active:scale-[0.98]' : ''}">` +
-      selo +
-      `<div class="mb-2 flex items-center gap-3">` +
-      `<span class="flex h-10 w-10 items-center justify-center rounded-full bg-dz-grafite/70"><span class="icone text-2xl text-dz-ciano">${esc(l.icone)}</span></span>` +
-      `<span class="text-xs font-semibold uppercase tracking-wider text-dz-cinza">${esc(l.titulo)}</span>` +
-      `<span class="ml-auto">${STATUS[l.situacao]}</span></div>` +
-      `<div class="min-h-0">${corpo}</div>` +
-      (l.toque && modos
-        ? `<span class="absolute bottom-3 right-3 flex h-9 items-center gap-1.5 rounded-full bg-black/20 px-3 text-white/70">${modos}</span>`
+      `class="relative flex min-h-0 flex-1 items-center gap-3 rounded-2xl px-3 text-left shadow-lg shadow-black/20 transition ${CARTAO[l.situacao]} ${l.selecionado ? 'ring-4' : ''} ${l.toque ? 'active:scale-[0.98]' : ''}">` +
+      `<span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-dz-grafite/70"><span class="icone text-2xl text-dz-ciano">${esc(l.icone)}</span></span>` +
+      `<span class="flex min-w-0 flex-1 flex-col">` +
+      `<span class="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-dz-cinza">${esc(l.titulo)}` +
+      (l.selecionado
+        ? '<span class="ml-1 rounded-full bg-dz-ciano px-1.5 text-[9px] font-extrabold text-dz-grafite">LEIA</span>'
         : '') +
+      (l.toque && modos ? `<span class="ml-auto flex gap-0.5 text-white/50">${modos}</span>` : '') +
+      `</span>` +
+      `<span class="truncate text-xl font-extrabold leading-tight">${linha1}</span>` +
+      (linha2
+        ? `<span class="line-clamp-2 break-words text-xs font-semibold">${linha2}</span>`
+        : '') +
+      `</span>` +
+      `<span class="shrink-0">${STATUS[l.situacao]}</span>` +
       `</button>`
     );
+  }
+
+  // OP em andamento: plano do ERP, progresso (envases e kg) e os envases registrados.
+  function desenharOp(p) {
+    const o = p.op;
+    const el = $('op');
+    if (!o) {
+      el.innerHTML =
+        '<div class="flex flex-1 flex-col items-center justify-center gap-2 text-dz-cinza">' +
+        '<span class="icone text-6xl text-white/15">assignment</span>' +
+        '<span class="text-lg font-semibold">Nenhuma OP em andamento</span>' +
+        '<span class="text-sm">Os envases da OP aparecem aqui</span></div>';
+      return;
+    }
+    const info = [o.lote ? `Lote ${o.lote}` : '', o.data ? `Prevista ${o.data}` : '']
+      .filter(Boolean)
+      .join(' · ');
+    const barra =
+      o.pct === null
+        ? '<div class="mt-2 text-xs font-semibold text-dz-cinza">Sem quantidade prevista (OP fora da integração)</div>'
+        : `<div class="mt-2 h-4 overflow-hidden rounded-full bg-dz-grafite">` +
+          `<div class="h-full rounded-full transition-all ${o.completa ? 'bg-emerald-400' : 'bg-dz-ciano'}" style="width:${o.pct}%"></div></div>`;
+    const linhas = p.registros.length
+      ? p.registros
+          .map(
+            (r) =>
+              `<tr class="border-t border-white/5">` +
+              `<td class="py-1.5 pl-2 text-dz-cinza">${r.n}</td>` +
+              `<td class="py-1.5">${esc(r.hora)}</td>` +
+              `<td class="py-1.5 text-right font-bold ${TEXTO[r.nivel]}">${esc(r.peso)}</td>` +
+              `<td class="py-1.5 text-right text-dz-cinza">${esc(r.tempo)}</td>` +
+              `<td class="py-1.5 pr-2 text-right font-mono text-xs text-white/30">${esc(r.id.slice(0, 8))}</td></tr>`,
+          )
+          .join('')
+      : '<tr><td colspan="5" class="py-6 text-center text-dz-cinza">Nenhum envase nesta OP ainda</td></tr>';
+    el.innerHTML =
+      `<div class="flex items-start gap-3">` +
+      `<div class="min-w-0 flex-1">` +
+      `<div class="flex items-center gap-2"><span class="truncate text-2xl font-extrabold">${esc(o.codigo)}</span>` +
+      (o.manual
+        ? '<span class="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-200">manual</span>'
+        : '') +
+      (o.completa
+        ? '<span class="rounded-full bg-emerald-500/25 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-200">completa</span>'
+        : '') +
+      `</div>` +
+      `<div class="truncate text-sm text-white/80">${esc(o.descricao)}</div>` +
+      (info ? `<div class="truncate text-xs font-semibold text-dz-cinza">${esc(info)}</div>` : '') +
+      `</div>` +
+      `<div class="shrink-0 text-right">` +
+      `<div class="text-4xl font-extrabold tabular-nums leading-none ${o.completa ? 'text-emerald-300' : ''}">${esc(o.contagem)}</div>` +
+      `<div class="mt-1 text-sm font-semibold tabular-nums text-dz-cinza">${esc(o.kg)}</div>` +
+      `</div></div>` +
+      barra +
+      `<div class="mt-3 min-h-0 flex-1 overflow-y-auto rounded-xl bg-dz-grafite/50">` +
+      `<table class="w-full text-sm tabular-nums"><thead class="sticky top-0 bg-dz-grafite text-[11px] uppercase tracking-wider text-dz-cinza">` +
+      `<tr><th class="py-1.5 pl-2 text-left">#</th><th class="text-left">Hora</th><th class="text-right">Peso</th><th class="text-right">Tempo</th><th class="pr-2 text-right">ID</th></tr></thead>` +
+      `<tbody>${linhas}</tbody></table></div>`;
   }
 
   function cortina() {
@@ -335,6 +405,10 @@
         lista.innerHTML = `<div class="p-4 text-center text-red-300">${esc(j.erro || 'falha')}</div>`;
         return;
       }
+      if (campo === 'op') {
+        lista.innerHTML = tabelaOps(j.opcoes, true);
+        return;
+      }
       lista.innerHTML = j.opcoes.length
         ? j.opcoes
             .map(
@@ -353,6 +427,40 @@
       lista.innerHTML =
         '<div class="p-4 text-center text-red-300">Sem conexão com o servidor da tela</div>';
     }
+  }
+
+  // OPs da estação em tabela: na escolha (linhas tocáveis) e na consulta.
+  function tabelaOps(opcoes, escolher) {
+    if (!opcoes.length)
+      return '<div class="p-4 text-center text-dz-cinza">Nenhuma OP liberada para esta estação</div>';
+    const linhas = opcoes
+      .map((o) => {
+        const i = o.op || {};
+        const prev = i.envases_previstos;
+        const pct = prev ? Math.min(100, Math.round(((i.envases_feitos || 0) / prev) * 100)) : 0;
+        const kg = i.kg_previsto ?? i.quantidade;
+        return (
+          `<tr ${escolher ? `data-codigo="${esc(o.codigo)}"` : ''} class="border-t border-white/5 ${escolher ? 'active:bg-dz-ciano active:text-dz-grafite' : ''}">` +
+          `<td class="py-3 pl-3 text-lg font-extrabold">${esc(o.codigo)}</td>` +
+          `<td class="max-w-[220px] truncate py-3">${esc(o.descricao)}</td>` +
+          `<td class="py-3">${esc(i.lote || '')}</td>` +
+          `<td class="py-3">${esc(dia(i.data_prevista))}</td>` +
+          `<td class="py-3 text-right font-semibold">${kg == null ? '' : `${esc(num.format(kg))} kg`}</td>` +
+          `<td class="max-w-[120px] truncate py-3 pl-3">${esc(i.embalagem || '')}</td>` +
+          `<td class="py-3 pr-3 text-right"><div class="font-semibold">${esc(i.envases_feitos || 0)}/${esc(prev ?? '—')}</div>` +
+          (prev
+            ? `<div class="ml-auto mt-1 h-1.5 w-16 overflow-hidden rounded-full bg-white/10"><div class="h-full rounded-full bg-dz-ciano" style="width:${pct}%"></div></div>`
+            : '') +
+          `</td></tr>`
+        );
+      })
+      .join('');
+    return (
+      `<table class="w-full text-sm tabular-nums"><thead class="sticky top-0 bg-dz-slate text-[11px] uppercase tracking-wider text-dz-cinza">` +
+      `<tr><th class="py-2 pl-3 text-left">OP</th><th class="text-left">Produto</th><th class="text-left">Lote</th><th class="text-left">Data</th>` +
+      `<th class="text-right">Quantidade</th><th class="pl-3 text-left">Embalagem</th><th class="pr-3 text-right">Envases</th></tr></thead>` +
+      `<tbody>${linhas}</tbody></table>`
+    );
   }
 
   function fecharEntrada() {
@@ -381,6 +489,120 @@
     }
     const o = ev.target.closest('[data-codigo]');
     if (o) enviar('/api/escolher', { campo, valor: o.dataset.codigo });
+  });
+
+  // ---------- menu e consultas ----------
+
+  $('menu-abrir').addEventListener('click', () => {
+    $('menu-info').textContent = painel ? `Versão ${painel.versao}` : '';
+    mostrar('menu', true);
+  });
+  $('menu').addEventListener('click', (ev) => {
+    if (ev.target === $('menu')) return mostrar('menu', false);
+    const b = ev.target.closest('[data-menu]');
+    if (!b) return;
+    mostrar('menu', false);
+    const m = b.dataset.menu;
+    if (m === 'envases') abrirConsultaEnvases(painel && painel.op ? 'op' : 'hoje');
+    else if (m === 'ops') abrirConsultaOps();
+    else if (m === 'gerenciamento') {
+      if (painel && painel.gerenciamento) location.href = painel.gerenciamento;
+      else
+        abrirInfo(
+          'Gerenciamento',
+          'A tela de gerenciamento (cadastros, usuários, parâmetros e relatórios) ainda não está instalada nesta unidade. Quando estiver, ela abre por aqui.',
+        );
+    }
+  });
+
+  function abrirInfo(titulo, texto) {
+    $('info-titulo').textContent = titulo;
+    $('info-texto').textContent = texto;
+    mostrar('info', true);
+  }
+  $('info').addEventListener('click', (ev) => {
+    if (ev.target.closest('[data-fechar]')) mostrar('info', false);
+  });
+
+  const FILTROS = [
+    ['op', 'OP atual'],
+    ['hoje', 'Hoje'],
+    ['semana', '7 dias'],
+  ];
+  let consulta = null;
+
+  function cabecalhoConsulta(icone, titulo) {
+    $('consulta-icone').textContent = icone;
+    $('consulta-titulo').textContent = titulo;
+    $('consulta-total').textContent = '';
+    $('consulta-tabela').innerHTML = '<div class="p-6 text-center text-dz-cinza">Carregando…</div>';
+    mostrar('consulta', true);
+  }
+
+  async function lerJson(url) {
+    try {
+      const r = await fetch(url);
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.erro || `falha (${r.status})`);
+      return j;
+    } catch (e) {
+      $('consulta-tabela').innerHTML =
+        `<div class="p-6 text-center text-red-300">${esc(e.message === 'Failed to fetch' ? 'Sem conexão com o servidor da tela' : e.message)}</div>`;
+      return null;
+    }
+  }
+
+  async function abrirConsultaEnvases(filtro) {
+    consulta = `envases:${filtro}`;
+    cabecalhoConsulta('table_view', 'Envases');
+    $('consulta-filtros').innerHTML = FILTROS.map(
+      ([f, t]) =>
+        `<button type="button" data-filtro="${f}" class="h-10 rounded-full px-4 text-sm font-semibold ${f === filtro ? 'bg-dz-ciano text-dz-grafite' : 'bg-white/10 active:bg-white/20'}">${t}</button>`,
+    ).join('');
+    const j = await lerJson(`/api/consulta/envases?filtro=${filtro}`);
+    if (!j || consulta !== `envases:${filtro}`) return;
+    $('consulta-total').textContent = `${j.total.envases} envases · ${j.total.kg || '0 kg'}`;
+    const TOL = { alto: 'acima', baixo: 'abaixo' };
+    $('consulta-tabela').innerHTML = j.envases.length
+      ? `<table class="w-full text-sm tabular-nums"><thead class="sticky top-0 bg-dz-slate text-[11px] uppercase tracking-wider text-dz-cinza">` +
+        `<tr><th class="py-2 pl-3 text-left">Data</th><th class="text-left">Hora</th><th class="text-left">OP</th><th class="text-left">Produto</th>` +
+        `<th class="text-left">Embalagem</th><th class="text-right">Peso</th><th class="text-right">Tempo</th><th class="pl-3 text-left">Tolerância</th>` +
+        `<th class="text-left">Operador</th><th class="pr-3 text-right">ID</th></tr></thead><tbody>` +
+        j.envases
+          .map(
+            (e) =>
+              `<tr class="border-t border-white/5">` +
+              `<td class="py-2 pl-3 text-dz-cinza">${esc(e.dia)}</td><td>${esc(e.hora)}</td>` +
+              `<td class="font-bold">${esc(e.op_codigo)}${e.op_manual ? ' <span class="text-[10px] text-amber-300">MANUAL</span>' : ''}</td>` +
+              `<td>${esc(e.produto)}</td><td>${esc(e.embalagem)}</td>` +
+              `<td class="text-right font-bold ${e.fora_tolerancia ? 'text-amber-300' : 'text-emerald-300'}">${esc(e.peso)}</td>` +
+              `<td class="text-right text-dz-cinza">${e.tempo_envase == null ? '' : `${esc(seg.format(e.tempo_envase))} s`}</td>` +
+              `<td class="pl-3 ${e.fora_tolerancia ? 'text-amber-300' : 'text-dz-cinza'}">${e.fora_tolerancia ? esc(TOL[e.fora_tolerancia]) : 'ok'}</td>` +
+              `<td class="max-w-[140px] truncate">${esc(e.operador || '')}</td>` +
+              `<td class="pr-3 text-right font-mono text-xs text-white/30">${esc(e.id.slice(0, 8))}</td></tr>`,
+          )
+          .join('') +
+        '</tbody></table>'
+      : `<div class="p-6 text-center text-dz-cinza">${filtro === 'op' && !(painel && painel.op) ? 'Nenhuma OP em andamento' : 'Nenhum envase'}</div>`;
+  }
+
+  async function abrirConsultaOps() {
+    consulta = 'ops';
+    cabecalhoConsulta('assignment', 'OPs da estação');
+    $('consulta-filtros').innerHTML = '';
+    const j = await lerJson('/api/consulta/ops');
+    if (!j || consulta !== 'ops') return;
+    $('consulta-total').textContent = `${j.opcoes.length} OPs liberadas`;
+    $('consulta-tabela').innerHTML = tabelaOps(j.opcoes, false);
+  }
+
+  $('consulta').addEventListener('click', (ev) => {
+    if (ev.target.closest('[data-fechar]')) {
+      consulta = null;
+      return mostrar('consulta', false);
+    }
+    const f = ev.target.closest('[data-filtro]');
+    if (f) abrirConsultaEnvases(f.dataset.filtro);
   });
 
   // ---------- teclado (um ou mais campos) ----------
