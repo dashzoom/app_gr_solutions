@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Preparação do IOT2050 para a unidade, uma vez (deploy/instalar-unidade.sh --preparar):
-# fuso, pacotes do Debian (Postgres, Mosquitto, nftables), Node 24 pelo nvm (como na IHM) e
+# fuso, pacotes do Debian (Postgres, Mosquitto, nftables, chrony), Node 24 pelo nvm (como na IHM) e
 # o banco envase com a senha gerada aqui, guardada só em /etc/envase/db.env (modo 600).
 # Precisa de internet (eno2). Pode rodar de novo: o que já existe fica.
 set -euo pipefail
@@ -10,7 +10,7 @@ export DEBIAN_FRONTEND=noninteractive
 timedatectl set-timezone America/Sao_Paulo
 
 apt-get update -q
-apt-get install -y -q postgresql mosquitto mosquitto-clients nftables curl ca-certificates openssl
+apt-get install -y -q postgresql mosquitto mosquitto-clients nftables chrony curl ca-certificates openssl
 
 export NVM_DIR=/root/.nvm
 if [ ! -s "$NVM_DIR/nvm.sh" ]; then

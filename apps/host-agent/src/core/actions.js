@@ -26,6 +26,8 @@ function createActions({
   adapter, config, coletor, trocaHostname, aoTrocarHostname, lerInterfaces,
   // testes: tempo para o túnel da VPN subir e o intervalo entre as conferências
   vpnEsperaMs = 45000, vpnIntervaloMs = 3000,
+  // testes: onde ficam os arquivos do NAT e quem roda nft/sysctl
+  natArquivos, executar,
 }) {
   const interfaces = lerInterfaces || (() => host.getInterfaces().then(resumirInterfaces));
   const guardService = (name, fn) => {
@@ -61,6 +63,17 @@ function createActions({
     return false;
   };
   const semVpn = () => Promise.reject(new Error('esta plataforma não tem VPN configurável'));
+  const semNat = () => Promise.reject(new Error('esta plataforma não compartilha a internet'));
+  const natInfo = async () => {
+    const e = await host.natEstado(natArquivos, executar);
+    return {
+      ...e,
+      // ligado no arquivo, mas sem valer agora (ex.: firewall recarregado sem o include)
+      ativo: e.ligado && e.forward && e.tabela,
+      wan: resolveIface(adapter.nat.wan),
+      lan: resolveIface(adapter.nat.lan),
+    };
+  };
 
   // Só profiles wifi — nunca deixa essa lista (nem os botões conectar/
   // excluir que ela alimenta) alcançar o profile do eth0/vpn/tun por engano.
@@ -86,7 +99,17 @@ function createActions({
       redes: redes.map((r) => ({ logico: r.logico, rotulo: r.rotulo, iface: resolveIface(r.logico) })),
       wifi: temWifi,
       vpn: !!adapter.vpn,
+      nat: !!adapter.nat,
     }),
+    natInfo: () => (adapter.nat ? natInfo() : semNat()),
+    // ligado: booleano de verdade (não "false" em texto vindo do formulário)
+    natDefinir: async (ligado) => {
+      if (!adapter.nat) return semNat();
+      if (typeof ligado !== 'boolean') throw new Error('ligado deve ser true ou false');
+      if (ligado) await host.natLigar(resolveIface(adapter.nat.wan), natArquivos, executar);
+      else await host.natDesligar(natArquivos, executar);
+      return natInfo();
+    },
     vpnInfo: async () => {
       if (!adapter.vpn) return semVpn();
       return { ...host.vpnCredenciaisInfo(adapter.vpn.credenciais), tunel: adapter.vpn.tunel, no_ar: await tunelNoAr() };

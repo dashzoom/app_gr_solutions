@@ -22,6 +22,7 @@ test('IOT2050: duas placas cabeadas, sem Wi-Fi, com VPN', async () => {
     ],
     wifi: false,
     vpn: true,
+    nat: true,
   });
   await assert.rejects(a.wifiScan(), /não tem Wi-Fi/);
   await assert.rejects(a.wifiConnect('rede', 'x'), /não tem Wi-Fi/);
@@ -39,9 +40,11 @@ test('IHM: cabo e Wi-Fi, sem VPN configurável', async () => {
     ],
     wifi: true,
     vpn: false,
+    nat: false,
   });
   assert.throws(() => a.networkGet('eth2'), /interface não permitida: eth2/);
   await assert.rejects(a.vpnInfo(), /não tem VPN/);
+  await assert.rejects(a.natDefinir(true), /não compartilha a internet/);
 });
 
 // Plataforma falsa: o arquivo num diretório temporário e o túnel que sobe ou
@@ -98,4 +101,60 @@ test('VPN: recusa usuário ou senha inválidos sem tocar no arquivo', async () =
   await assert.rejects(v.a.vpnCredenciais('a', 'x'.repeat(129)), /senha inválida/);
   assert.strictEqual(v.ler(), 'antigo\nsenha-antiga\n');
   assert.strictEqual(v.reinicios(), 0);
+});
+
+// NAT: os arquivos num diretório temporário; nft e sysctl falsos guardam o
+// estado (tabela e ip_forward) como o kernel faria.
+function montarNat({ nftCheckFalha = false } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nat-'));
+  const arquivos = {
+    nft: path.join(dir, 'nftables.d', 'envase-nat.nft'),
+    sysctl: path.join(dir, '90-envase-nat.conf'),
+    forward: path.join(dir, 'ip_forward'),
+  };
+  fs.writeFileSync(arquivos.forward, '0\n');
+  const estado = { tabela: false, comandos: [] };
+  const executar = async (cmd, args) => {
+    estado.comandos.push([cmd, ...args].join(' '));
+    if (cmd === 'sysctl') fs.writeFileSync(arquivos.forward, args[1].endsWith('=1') ? '1\n' : '0\n');
+    else if (args[0] === '-c') { if (nftCheckFalha) throw new Error('nft: erro de sintaxe'); }
+    else if (args[0] === '-f') estado.tabela = true;
+    else if (args[0] === 'delete') estado.tabela = false;
+    else if (args[0] === 'list' && !estado.tabela) throw new Error('No such file or directory');
+    return '';
+  };
+  const a = createActions({ adapter: iot2050, config: CONFIG, natArquivos: arquivos, executar });
+  return { a, arquivos, estado };
+}
+
+test('NAT: liga (masquerade pela eno2 e ip_forward, que valem no boot) e desliga', async () => {
+  const { a, arquivos, estado } = montarNat();
+  assert.deepStrictEqual(await a.natInfo(), {
+    ligado: false, forward: false, tabela: false, ativo: false, wan: 'eno2', lan: 'eno1',
+  });
+  const ligado = await a.natDefinir(true);
+  assert.strictEqual(ligado.ativo, true);
+  const regras = fs.readFileSync(arquivos.nft, 'utf8');
+  assert.match(regras, /oifname "eno2" masquerade/);
+  assert.match(regras, /^delete table ip envase_nat$/m);
+  assert.strictEqual(fs.readFileSync(arquivos.sysctl, 'utf8'), 'net.ipv4.ip_forward = 1\n');
+  assert.ok(estado.comandos.indexOf(`nft -c -f ${arquivos.nft}.novo`) < estado.comandos.indexOf(`nft -f ${arquivos.nft}`));
+
+  const desligado = await a.natDefinir(false);
+  assert.deepStrictEqual(
+    { ligado: desligado.ligado, forward: desligado.forward, tabela: desligado.tabela },
+    { ligado: false, forward: false, tabela: false },
+  );
+  assert.ok(!fs.existsSync(arquivos.nft) && !fs.existsSync(arquivos.sysctl));
+});
+
+test('NAT: regra que o nft recusa não é gravada; só aceita booleano', async () => {
+  const { a, arquivos, estado } = montarNat({ nftCheckFalha: true });
+  await assert.rejects(a.natDefinir(true), /erro de sintaxe/);
+  assert.ok(!fs.existsSync(arquivos.nft) && !fs.existsSync(`${arquivos.nft}.novo`));
+  assert.ok(!fs.existsSync(arquivos.sysctl));
+  assert.ok(!estado.comandos.some((c) => c.startsWith('sysctl')));
+  await assert.rejects(a.natDefinir('false'), /true ou false/);
+  const outra = createActions({ adapter: iot2050, config: { ...CONFIG, eth2_iface: 'eno2;reboot' }, natArquivos: arquivos, executar: async () => '' });
+  await assert.rejects(outra.natDefinir(true), /interface inválida/);
 });

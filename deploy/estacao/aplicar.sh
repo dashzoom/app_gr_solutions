@@ -93,6 +93,19 @@ else
   fi
 fi
 
+# Hora pela unidade (chrony do IOT2050): a IHM não tem rota própria para a internet.
+if [ "$MODO" != "--bancada" ] && [ -n "${UNIDADE_HOST:-}" ]; then
+  install -d /etc/systemd/timesyncd.conf.d
+  printf '[Time]\nNTP=%s\n' "$UNIDADE_HOST" > /etc/systemd/timesyncd.conf.d/envase.conf.novo
+  if cmp -s /etc/systemd/timesyncd.conf.d/envase.conf.novo /etc/systemd/timesyncd.conf.d/envase.conf; then
+    rm -f /etc/systemd/timesyncd.conf.d/envase.conf.novo
+  else
+    mv /etc/systemd/timesyncd.conf.d/envase.conf.novo /etc/systemd/timesyncd.conf.d/envase.conf
+    systemctl restart systemd-timesyncd
+    echo "hora pelo IOT2050 ($UNIDADE_HOST)"
+  fi
+fi
+
 # shellcheck disable=SC2086
 systemctl stop $SERVICOS 2>/dev/null || true
 trocar_versao $BASE

@@ -482,6 +482,37 @@
     });
   }
 
+  // ---- Internet para a rede local (IOT2050): NAT da WAN para a LAN ----
+  let natLigado = false;
+  async function loadNat() {
+    const estado = document.getElementById('nat-estado');
+    const botao = document.getElementById('nat-botao');
+    const r = await api('GET', '/api/nat');
+    if (!r.ok) { estado.textContent = r.message || 'erro'; return; }
+    const d = r.data;
+    natLigado = d.ligado;
+    estado.textContent = d.ativo
+      ? `Ligada: a rede local (${d.lan}) sai para a internet por ${d.wan}.`
+      : d.ligado ? `Ligada, mas sem valer agora (encaminhamento ${d.forward ? 'ok' : 'desligado'}, NAT ${d.tabela ? 'ok' : 'ausente'}): desligue e ligue de novo.`
+        : `Desligada: a rede local (${d.lan}) não sai para a internet.`;
+    botao.textContent = d.ligado ? 'Desligar' : 'Ligar';
+    botao.disabled = false;
+  }
+
+  const natBotao = document.getElementById('nat-botao');
+  if (natBotao) {
+    natBotao.addEventListener('click', function () {
+      const ligar = !natLigado;
+      if (!confirm(ligar ? 'Compartilhar a internet com a rede local agora?' : 'Parar de compartilhar a internet com a rede local?')) return;
+      const result = document.getElementById('nat-result');
+      natBotao.disabled = true;
+      result.textContent = '';
+      api('POST', '/api/nat', { ligado: ligar }).then(function (r) {
+        result.textContent = r.ok ? (r.data.ligado ? 'Ligada.' : 'Desligada.') : `Erro: ${r.message}`;
+      }, function () { result.textContent = 'Erro: sem resposta do agente.'; }).then(loadNat);
+    });
+  }
+
   if (document.getElementById('card-status')) {
     if (hostnameForm) loadHostname();
     if (document.getElementById('card-hardware')) {
@@ -494,5 +525,6 @@
     $all('.netcfg[data-iface]').forEach(function (box) { loadNetConfig(box.getAttribute('data-iface')); });
     if (document.getElementById('card-wifi')) loadSavedConnections();
     if (document.getElementById('card-vpn')) loadVpn();
+    if (natBotao) loadNat();
   }
 })();

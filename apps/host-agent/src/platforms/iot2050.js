@@ -35,4 +35,8 @@ const vpn = {
   tunel: 'tun0',
 };
 
-module.exports = { name: 'iot2050', ...criarServicos(SERVICOS), hardware, redes, wifi: false, vpn };
+// Internet para a rede local: a placa (lógica) por onde sai o NAT. Desligada
+// por padrão; quem administra liga para as IHMs atualizarem e desliga depois.
+const nat = { wan: 'eth2', lan: 'eth' };
+
+module.exports = { name: 'iot2050', ...criarServicos(SERVICOS), hardware, redes, wifi: false, vpn, nat };

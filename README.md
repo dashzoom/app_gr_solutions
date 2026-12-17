@@ -163,10 +163,11 @@ o conn-clp só sobe com o CLP simulado, até o teste com o CLP real.
 **Preparação (`--preparar`, `deploy/estacao/preparar.sh`):** tira o OEE Box da imagem da IXHUB, acerta o
 fuso, instala o Postgres com o cluster em `/userdata/postgresql` (a raiz tem só 2 GB), deixa o Mosquitto
 local só em 127.0.0.1, cria o banco `envase` (senha só no `/etc/envase/db.env`) e a chave SSH da IHM.
-Confira antes o relógio da IHM (`date`; sem rota para a internet o NTP não acerta e o apt recusa os
-índices). Sem internet na IHM, o apt usa a do PC por um túnel SOCKS:
-`ssh -R 1080 root@<ihm> "APT_PROXY=socks5h://127.0.0.1:1080 bash -s" < deploy/estacao/preparar.sh`
-(o npm da instalação precisa de proxy HTTP: `npm config set https-proxy` na IHM, com `ssh -R`).
+A IHM sai para a internet pelo IOT2050: ligue "Internet para a rede local" no agente de host da
+unidade antes do `--preparar` e da instalação (o `npm ci`), e desligue depois. Numa IHM nova, confira
+o relógio (`date`): até a primeira instalação ela não acerta a hora, e o apt recusa os índices com a
+data errada. Sem o IOT2050, o apt pode usar a internet do PC por um túnel SOCKS:
+`ssh -R 1080 root@<ihm> "APT_PROXY=socks5h://127.0.0.1:1080 bash -s" < deploy/estacao/preparar.sh`.
 Depois, no IOT2050, a chave da IHM entra no `/root/.ssh/authorized_keys` presa ao cadastro da própria
 estação, e a IHM recebe a chave do IOT2050 conferida no `known_hosts`:
 
@@ -200,7 +201,13 @@ VIA=root@192.168.11.254 deploy/instalar-estacao.sh root@192.168.11.253 --clp-sim
 
 Feito na bancada em 16/12/2026: o IOT2050 de teste é a unidade `u1` e a IHM roda com `--clp-simulado`.
 O firewall do IOT2050 (`deploy/unidade/nftables/nftables.conf`) abre a LAN e a VPN e fecha a WAN
-(a `eno2` tem IPv6 público): lá só entram o SSH pelo IPv4, o DHCP e o ICMP.
+(a `eno2` tem IPv6 público): lá só entram o SSH pelo IPv4, o DHCP e o ICMP. Ele inclui
+`/etc/nftables.d/*.nft`, onde o agente de host grava o NAT da chave "Internet para a rede local"
+(desligada por padrão; com ela, o `ip_forward` também fica em `/etc/sysctl.d/90-envase-nat.conf`).
+
+**Hora:** o IOT2050 acerta pelo NTP.br e serve a hora para a rede local (chrony,
+`deploy/unidade/chrony/chrony.conf`; sem internet, serve o próprio relógio). O `aplicar.sh` da estação
+aponta o `systemd-timesyncd` da IHM para o `UNIDADE_HOST` (`/etc/systemd/timesyncd.conf.d/envase.conf`).
 
 A bancada (`deploy/bancada/`) é provisória: some quando a IHM ligar no CLP real. As cargas da bancada
 saem de `node deploy/bancada/gerar-semente.ts` (operadores com PIN 1001 e 1004, senha 1234).

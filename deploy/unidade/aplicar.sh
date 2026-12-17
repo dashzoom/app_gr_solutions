@@ -35,14 +35,25 @@ if ! cmp -s deploy/unidade/mosquitto/envase-unidade.conf $CONF; then
   echo "broker da unidade: 127.0.0.1:1883 (serviços) e :1884 (estações)"
 fi
 
-# Firewall (deploy/unidade/nftables/nftables.conf): LAN e VPN abertas, WAN fechada.
+# Firewall (deploy/unidade/nftables/nftables.conf): LAN e VPN abertas, WAN fechada. Inclui o
+# NAT do agente de host (/etc/nftables.d), conferido antes de trocar.
+install -d -m 755 /etc/nftables.d
 if ! cmp -s deploy/unidade/nftables/nftables.conf /etc/nftables.conf; then
+  nft -c -f deploy/unidade/nftables/nftables.conf
   [ -f /etc/nftables.conf.original ] || cp /etc/nftables.conf /etc/nftables.conf.original 2>/dev/null || true
   install -m 755 deploy/unidade/nftables/nftables.conf /etc/nftables.conf
   nft -f /etc/nftables.conf
   echo "firewall aplicado (/etc/nftables.conf)"
 fi
 systemctl enable --quiet nftables
+
+# Hora: NTP.br para a unidade e servidor de hora da rede local (deploy/unidade/chrony).
+if command -v chronyd > /dev/null && ! cmp -s deploy/unidade/chrony/chrony.conf /etc/chrony/chrony.conf; then
+  [ -f /etc/chrony/chrony.conf.original ] || cp /etc/chrony/chrony.conf /etc/chrony/chrony.conf.original
+  install -m 644 deploy/unidade/chrony/chrony.conf /etc/chrony/chrony.conf
+  systemctl restart chrony
+  echo "chrony: hora do NTP.br, servida para a rede local"
+fi
 
 SERVICOS="envase-core envase-sync envase-gestao envase-host-agent"
 cp deploy/unidade/systemd/*.service /etc/systemd/system/

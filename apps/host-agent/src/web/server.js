@@ -186,6 +186,26 @@ function start(actions) {
     }
   });
 
+  // Internet para a rede local (NAT da WAN), só onde a plataforma tem.
+  app.get('/api/nat', async (_req, res) => {
+    try {
+      res.json({ ok: true, data: await actions.natInfo() });
+    } catch (err) {
+      res.status(400).json({ ok: false, message: err.message });
+    }
+  });
+
+  app.post('/api/nat', async (req, res) => {
+    try {
+      const r = await actions.natDefinir(req.body.ligado);
+      log.info('web', `internet para a rede local ${r.ligado ? 'ligada' : 'desligada'} por ${req.user.username}`);
+      res.json({ ok: true, data: r });
+    } catch (err) {
+      log.warn('web', `internet para a rede local: ${err.message}`);
+      res.status(400).json({ ok: false, message: err.message });
+    }
+  });
+
   // :iface é um nome LÓGICO ('wifi'|'eth'|'eth2'), nunca o device real — ver
   // NET_IFACES em core/actions.js.
   app.get('/api/network/:iface', async (req, res) => {
