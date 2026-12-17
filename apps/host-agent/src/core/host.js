@@ -245,8 +245,56 @@ async function setIpStatic(iface, { address, gateway, dns } = {}) {
   return resultado;
 }
 
+// ---- VPN por usuário e senha (IOT2050: openvpn com auth-user-pass) ---------
+// O arquivo tem duas linhas, usuário e senha, e é só do root (600). Nunca é
+// lido para a tela nem para o log: a tela só sabe se existe e quando mudou.
+
+function vpnCredenciaisInfo(arquivo) {
+  try {
+    const st = fs.statSync(arquivo);
+    return { configurada: st.size > 0, alterada_em: st.mtime.toISOString() };
+  } catch {
+    return { configurada: false, alterada_em: null };
+  }
+}
+
+const CAMPO_VPN = /^[^\r\n\0]{1,128}$/;
+
+// Grava usuário e senha (temporário 600 + rename, atômico) e guarda o
+// anterior em <arquivo>.anterior para a volta. Devolve se havia anterior.
+function vpnGravarCredenciais(arquivo, usuario, senha) {
+  if (!CAMPO_VPN.test(String(usuario || '')) || /^\s|\s$/.test(usuario)) {
+    throw new Error('usuário inválido (1 a 128 caracteres, sem quebra de linha nem espaço nas pontas)');
+  }
+  if (!CAMPO_VPN.test(String(senha || ''))) {
+    throw new Error('senha inválida (1 a 128 caracteres, sem quebra de linha)');
+  }
+  const anterior = `${arquivo}.anterior`;
+  let haviaAnterior = false;
+  if (fs.existsSync(arquivo)) {
+    fs.copyFileSync(arquivo, anterior);
+    fs.chmodSync(anterior, 0o600);
+    haviaAnterior = true;
+  }
+  const tmp = `${arquivo}.novo`;
+  fs.writeFileSync(tmp, `${usuario}\n${senha}\n`, { mode: 0o600 });
+  fs.renameSync(tmp, arquivo);
+  return { haviaAnterior };
+}
+
+function vpnRestaurarCredenciais(arquivo) {
+  const anterior = `${arquivo}.anterior`;
+  if (!fs.existsSync(anterior)) return false;
+  fs.copyFileSync(anterior, arquivo);
+  fs.chmodSync(arquivo, 0o600);
+  return true;
+}
+
 module.exports = {
   run,
+  vpnCredenciaisInfo,
+  vpnGravarCredenciais,
+  vpnRestaurarCredenciais,
   wifiScan,
   wifiConnections,
   wifiConnect,

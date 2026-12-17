@@ -46,6 +46,7 @@ function start(actions) {
       device_id: config.device_id,
       host_platform: config.host_platform,
       username: req.user.username,
+      ...actions.plataforma(),
     }));
   });
 
@@ -164,7 +165,28 @@ function start(actions) {
   });
 
 
-  // :iface é um nome LÓGICO ('wifi'|'eth'), nunca o device real — ver
+  // VPN (só onde a plataforma tem): estado e troca de usuário e senha. Nunca
+  // devolve nem registra as credenciais.
+  app.get('/api/vpn', async (_req, res) => {
+    try {
+      res.json({ ok: true, data: await actions.vpnInfo() });
+    } catch (err) {
+      res.status(400).json({ ok: false, message: err.message });
+    }
+  });
+
+  app.post('/api/vpn/credenciais', async (req, res) => {
+    try {
+      const r = await actions.vpnCredenciais(req.body.usuario, req.body.senha);
+      log.info('web', `credenciais da VPN trocadas por ${req.user.username}: ${r.message}`);
+      res.json({ ok: true, data: r });
+    } catch (err) {
+      log.warn('web', `troca das credenciais da VPN: ${err.message}`);
+      res.status(400).json({ ok: false, message: err.message });
+    }
+  });
+
+  // :iface é um nome LÓGICO ('wifi'|'eth'|'eth2'), nunca o device real — ver
   // NET_IFACES em core/actions.js.
   app.get('/api/network/:iface', async (req, res) => {
     try {

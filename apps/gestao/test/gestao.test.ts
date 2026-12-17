@@ -682,6 +682,7 @@ describe.skipIf(!disponivel)('gerenciamento da unidade', () => {
     expect((await n.pedir('/usuarios')).status).toBe(403);
     expect((await n.pedir('/estacoes')).status).toBe(403);
     expect((await n.pedir('/monitor')).status).toBe(403);
+    expect((await n.pedir('/agente')).status).toBe(403);
     expect((await n.pedir('/monitor/espelho/acido', {})).status).toBe(403);
   });
 
@@ -890,6 +891,13 @@ describe.skipIf(!disponivel)('gerenciamento da unidade', () => {
     expect(tela.status).toBe(200);
     expect(tela.html).toContain('Monitor MQTT');
     expect(tela.html).toContain('/js/monitor.js');
+    // Menu Outros: o agente da unidade abre em outra aba, no endereço da gestão.
+    expect(tela.html).toMatch(/href="\/agente"[^>]*target="_blank"/);
+    const agente = await n.pedir('/agente');
+    expect(agente.status).toBe(302);
+    expect(agente.local).toBe('https://127.0.0.1:8443/');
+    const quiosque = await entrarAdmin();
+    expect((await quiosque.pedir('/monitor?quiosque=1')).html).not.toContain('href="/agente"');
 
     const con = JSON.parse((await n.pedir('/monitor/conectores')).html) as {
       estacoes: { codigo: string; servicos: { nome: string; ultima: number | null }[] }[];

@@ -30,4 +30,10 @@ const hardware = {
   units: [...SERVICOS.map((s) => s.unit), 'envase-host-agent.service'],
 };
 
-module.exports = { name: 'ixhub', ...criarServicos(SERVICOS), hardware };
+// Rede: o cabo e o Wi-Fi (os devices vêm do host-agent.env). Sem VPN própria.
+const redes = [
+  { logico: 'eth', chave: 'eth_iface', padrao: 'eth0', rotulo: 'Cabo' },
+  { logico: 'wifi', chave: 'wifi_iface', padrao: 'wlan0', rotulo: 'Wi-Fi' },
+];
+
+module.exports = { name: 'ixhub', ...criarServicos(SERVICOS), hardware, redes, wifi: true, vpn: null };

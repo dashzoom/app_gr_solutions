@@ -9,7 +9,15 @@ e adaptado ao envase como o doc de arquitetura prevê:
   instaladas (`GET /api/services`, MQTT `services`). VPN só no IOT2050 (`openvpn-automazoom`).
 - **Hardware no tópico da estação**: `u/<unidade>/e/<estacao>/agente/hardware` (sem estação, no
   IOT2050: `u/<unidade>/agente/hardware`), com `UNIDADE`/`ESTACAO` do `/etc/envase/estacao.env`.
-- **Fora**: o envio do `.ovpn` (a VPN da unidade tem estrutura própria) e o atalho `app/restart`.
+- **Rede, Wi-Fi e VPN por plataforma** (`redes`, `wifi`, `vpn` no adapter): a IHM tem o cabo e o
+  Wi-Fi; o IOT2050 tem duas placas cabeadas, `eno1` (rede local: máquinas e IHMs) e `eno2`
+  (internet; outro nome em `AGENT_ETH2_IFACE`), sem Wi-Fi (a tela não mostra e a API recusa).
+- **VPN do IOT2050 por usuário e senha** (`GET /api/vpn`, `POST /api/vpn/credenciais`, só na web):
+  regrava o `auth.cfg` do `auth-user-pass` (600, atômico, o anterior em `auth.cfg.anterior`;
+  outro caminho em `AGENT_VPN_AUTH`), reinicia a `openvpn-automazoom` e confere o `tun0` por até
+  45 s. Se a VPN estava no ar e não volta com as novas, restaura as anteriores sozinho. A tela e o
+  log nunca mostram as credenciais; o `.ovpn` e o certificado ficam como estão.
+- **Fora**: o envio do `.ovpn` (só usuário e senha) e o atalho `app/restart`.
 - **Configuração** em `AGENT_ENV_PATH` (`/etc/envase/host-agent.env`, modo 600) e certificado em
   `/etc/envase/host-agent/`, fora do app: sobrevivem às atualizações. Versão lida de `<app>/VERSAO`
   (gravado pelo `deploy/instalar-estacao.sh`).
@@ -58,7 +66,7 @@ por `HOST_PLATFORM` (o `instalar.sh` de cada hardware grava no `.env`).
 | `GET /api/services` | sim | serviços da plataforma instalados (`[{name, rotulo}]`) |
 | `GET /api/service/status?name=` | sim | um dos `name` da plataforma |
 | `POST /api/service/restart` | sim | `{name}` (allowlist) |
-| `GET /api/network/:iface` | sim | IP atual (DHCP/fixo) — `:iface` = `wifi\|eth` |
+| `GET /api/network/:iface` | sim | IP atual (DHCP/fixo) — `:iface` = `eth\|wifi` (IHM), `eth\|eth2` (IOT2050) |
 | `POST /api/network/:iface/dhcp` | sim | volta pra DHCP |
 | `POST /api/network/:iface/static` | sim | `{address, gateway, dns}` — IP fixo |
 | `GET /api/hostname` | sim | hostname atual do equipamento e o `padrao` (`dashzoom-<MAC do cabo>`, ou null) |
@@ -83,8 +91,9 @@ Há também um link direto pra cá na tela do OEEBox (menu Administração →
 "Agente de Host") e um link de volta daqui pro OEEBox — montados pelo
 hostname atual, então funcionam em qualquer rede/IP.
 
-**IP fixo/DHCP**: `:iface` na API é um nome **lógico** (`wifi`/`eth`), nunca o
-device real — resolvido via `AGENT_WIFI_IFACE`/`AGENT_ETH_IFACE` no `.env` e,
+**IP fixo/DHCP**: `:iface` na API é um nome **lógico** (`eth`/`wifi` na IHM, `eth`/`eth2` no
+IOT2050, a lista `redes` da plataforma), nunca o device real — resolvido via
+`AGENT_ETH_IFACE`/`AGENT_WIFI_IFACE`/`AGENT_ETH2_IFACE` no `.env` (ou o padrão da plataforma) e,
 por baixo, pro profile nmcli associado a esse device (cabo e wifi são só
 "connections" de tipo diferente pro NetworkManager, mesma API pros dois).
 ⚠️ Aplicar um IP fixo errado na interface que você está usando pra acessar

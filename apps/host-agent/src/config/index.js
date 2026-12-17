@@ -81,6 +81,8 @@ const config = {
   agent_port: num(process.env.AGENT_PORT, 4006),
   wifi_iface: process.env.AGENT_WIFI_IFACE || 'wlan0',
   eth_iface: process.env.AGENT_ETH_IFACE || 'eth0',
+  // Segunda placa cabeada (IOT2050: eno2, a da internet); vazio = o padrão da plataforma.
+  eth2_iface: str(process.env.AGENT_ETH2_IFACE),
 
   // HTTPS (cert self-signed — ver certs/). Padrão habilitado, porta 8443 —
   // mesmo padrão HTTPS do oee_box_dashzoom (:443) e do node_red_dashzoom (:1880).

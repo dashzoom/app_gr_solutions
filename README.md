@@ -404,7 +404,8 @@ npm run css -w @envase/gestao      # mudou classe numa view? commite o public/cs
 
 Configuração: `UNIDADE`, `DATABASE_URL`, `MQTT_URL` (`mqtt://127.0.0.1:1883`), `PORTA` (8090),
 `HOST`, `GESTAO_SEGREDO` (32+ caracteres), `GESTAO_SESSAO_MIN` (60), `OPERACAO_URL`
-(`http://127.0.0.1:8080/`, o "Voltar à operação" do quiosque).
+(`http://127.0.0.1:8080/`, o "Voltar à operação" do quiosque). `AGENTE_URL` (vazio: o menu
+"Agente da unidade" abre `https://<endereço da gestão>:8443/`; não aparece no quiosque da IHM).
 
 ## Sync-agent (apps/sync)
 

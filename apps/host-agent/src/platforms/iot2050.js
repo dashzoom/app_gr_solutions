@@ -19,4 +19,20 @@ const hardware = {
   units: [...SERVICOS.map((s) => s.unit), 'envase-host-agent.service'],
 };
 
-module.exports = { name: 'iot2050', ...criarServicos(SERVICOS), hardware };
+// Rede: duas placas cabeadas, sem Wi-Fi. eno1 = rede local (máquinas, IHMs,
+// CLP); eno2 = internet (DHCP do cliente). chave = a variável do config que
+// troca o device (host-agent.env), padrao = o nome no IOT2050.
+const redes = [
+  { logico: 'eth', chave: 'eth_iface', padrao: 'eno1', rotulo: 'Rede local (máquinas e IHMs)' },
+  { logico: 'eth2', chave: 'eth2_iface', padrao: 'eno2', rotulo: 'Internet' },
+];
+
+// VPN: openvpn-automazoom com auth-user-pass; a tela troca usuário e senha
+// (o .ovpn e o certificado ficam como estão). Confere o túnel em `tun`.
+const vpn = {
+  servico: 'vpn',
+  credenciais: process.env.AGENT_VPN_AUTH || '/root/vpn_automazoom/auth.cfg',
+  tunel: 'tun0',
+};
+
+module.exports = { name: 'iot2050', ...criarServicos(SERVICOS), hardware, redes, wifi: false, vpn };

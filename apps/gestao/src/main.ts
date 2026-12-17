@@ -80,6 +80,7 @@ async function main(): Promise<void> {
     },
     log,
     operacaoUrl: cfg.OPERACAO_URL,
+    agenteUrl: cfg.AGENTE_URL,
     versao,
   });
   const servidor = app.listen(cfg.PORTA, cfg.HOST, () =>

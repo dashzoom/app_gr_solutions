@@ -59,7 +59,7 @@
         <p class="menu-grupo">{{grupo}}</p>
         <ul class="space-y-1">
           {{#each itens}}
-          <li><a class="menu-link" href="{{caminho}}" {{#if ativo}}aria-current="page"{{/if}}><span class="icone">{{icone}}</span>{{rotulo}}</a></li>
+          <li><a class="menu-link" href="{{caminho}}" {{#if ativo}}aria-current="page"{{/if}}{{#if externo}} target="_blank" rel="noopener"{{/if}}><span class="icone">{{icone}}</span>{{rotulo}}{{#if externo}}<span class="icone ml-auto text-base apagado">open_in_new</span>{{/if}}</a></li>
           {{/each}}
         </ul>
       </div>

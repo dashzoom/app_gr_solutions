@@ -15,6 +15,8 @@ const esquema = z.object({
   GESTAO_SESSAO_MIN: z.coerce.number().int().min(5).default(60),
   /** Tela de operação aberta pelo "Voltar à operação" quando o gerenciamento está no quiosque. */
   OPERACAO_URL: z.string().default('http://127.0.0.1:8080/'),
+  /** Agente de host da unidade (menu Outros); vazio: https://<endereço da gestão>:8443/. */
+  AGENTE_URL: z.string().default(''),
 });
 
 export type Config = z.infer<typeof esquema>;

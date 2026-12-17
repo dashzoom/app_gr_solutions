@@ -449,6 +449,39 @@
     });
   }
 
+  // ---- VPN (IOT2050): estado e troca de usuário e senha ----
+  async function loadVpn() {
+    const estado = document.getElementById('vpn-estado');
+    const r = await api('GET', '/api/vpn');
+    if (!r.ok) { estado.textContent = r.message || 'erro'; return; }
+    const d = r.data;
+    estado.textContent = (d.no_ar ? `Conectada (${d.tunel})` : `Desconectada (${d.tunel} sem IP)`)
+      + (d.configurada ? ` · credenciais alteradas em ${new Date(d.alterada_em).toLocaleString('pt-BR')}` : ' · sem credenciais salvas');
+  }
+
+  const vpnForm = document.getElementById('vpn-form');
+  if (vpnForm) {
+    vpnForm.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      if (!confirm('Trocar o usuário e a senha da VPN e reconectar agora?')) return;
+      const result = document.getElementById('vpn-result');
+      const botao = vpnForm.querySelector('button');
+      result.textContent = 'Reconectando a VPN (até 45 s)…';
+      botao.disabled = true;
+      api('POST', '/api/vpn/credenciais', { usuario: vpnForm.usuario.value, senha: vpnForm.senha.value }).then(function (r) {
+        result.textContent = r.ok ? r.data.message : `Erro: ${r.message}`;
+        if (r.ok) vpnForm.reset();
+      }, function () {
+        result.textContent = 'Sem resposta do agente (se o acesso é pela VPN, recarregue em alguns segundos).';
+      }).then(function () {
+        botao.disabled = false;
+        vpnForm.senha.value = '';
+        loadVpn();
+        loadInterfaces();
+      });
+    });
+  }
+
   if (document.getElementById('card-status')) {
     if (hostnameForm) loadHostname();
     if (document.getElementById('card-hardware')) {
@@ -458,8 +491,8 @@
     loadStatus();
     loadInterfaces();
     loadServiceStatuses();
-    loadNetConfig('eth');
-    loadNetConfig('wifi');
-    loadSavedConnections();
+    $all('.netcfg[data-iface]').forEach(function (box) { loadNetConfig(box.getAttribute('data-iface')); });
+    if (document.getElementById('card-wifi')) loadSavedConnections();
+    if (document.getElementById('card-vpn')) loadVpn();
   }
 })();

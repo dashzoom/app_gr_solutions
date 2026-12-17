@@ -53,7 +53,14 @@ export function codigoCracha(): string {
 }
 
 // Menu lateral em grupos, como na plataforma OEE Box. Item sem permissão: todo usuário da gestão.
-type ItemMenu = { caminho: string; rotulo: string; icone: string; permissao?: string };
+type ItemMenu = {
+  caminho: string;
+  rotulo: string;
+  icone: string;
+  permissao?: string;
+  /** Abre em outra aba e some no quiosque da IHM (outro equipamento, outro certificado). */
+  externo?: boolean;
+};
 const MENU: { grupo: string; itens: ItemMenu[] }[] = [
   {
     grupo: 'Gerenciamento',
@@ -126,6 +133,13 @@ const MENU: { grupo: string; itens: ItemMenu[] }[] = [
         icone: 'monitor_heart',
         permissao: 'monitor.ver',
       },
+      {
+        caminho: '/agente',
+        rotulo: 'Agente da unidade',
+        icone: 'settings_ethernet',
+        permissao: 'monitor.ver',
+        externo: true,
+      },
     ],
   },
 ];
@@ -150,6 +164,8 @@ export type OpcoesServidor = {
   trafego?: Pick<OpcoesMonitor, 'trafego' | 'pedirEspelho'>;
   log: Registro;
   operacaoUrl: string;
+  /** Agente de host da unidade; vazio: https://<endereço da gestão>:8443/. */
+  agenteUrl?: string;
   versao: string;
 };
 
@@ -371,6 +387,7 @@ export function criarServidor(o: OpcoesServidor): express.Express {
               grupo: g.grupo,
               itens: g.itens
                 .filter((i) => !i.permissao || s.permissoes.has(i.permissao))
+                .filter((i) => !(i.externo && (res.locals as Locais).quiosque))
                 .map((i) => ({ ...i, ativo: i.caminho === itemAtivo(res.req.path) })),
             })).filter((g) => g.itens.length)
           : [],
@@ -480,6 +497,11 @@ export function criarServidor(o: OpcoesServidor): express.Express {
       sessoes.cabecalho(sessoes.criar(sessao(res).id, false), req.secure),
     );
     voltar(res, '/', 'Senha alterada.');
+  });
+
+  // Agente de host do IOT2050 (rede, VPN, serviços): outro serviço, com login próprio.
+  app.get('/agente', exigir('monitor.ver'), (req, res) => {
+    res.redirect(302, o.agenteUrl || `https://${req.hostname}:8443/`);
   });
 
   // ---------- painel ----------

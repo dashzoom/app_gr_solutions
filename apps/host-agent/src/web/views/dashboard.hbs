@@ -37,10 +37,11 @@
 
   <div class="card" id="card-network-config">
     <h2>IP fixo / DHCP</h2>
-    <div class="netcfg" data-iface="eth">
-      <h3>Cabo (eth0)</h3>
+    {{#each redes}}
+    <div class="netcfg" data-iface="{{logico}}">
+      <h3>{{rotulo}} ({{iface}})</h3>
       <p class="net-current">…</p>
-      <form class="netcfg-form" data-iface="eth">
+      <form class="netcfg-form" data-iface="{{logico}}">
         <label>Modo
           <select name="method">
             <option value="auto">DHCP (automático)</option>
@@ -55,27 +56,11 @@
         <button type="submit">Aplicar</button>
       </form>
     </div>
-    <div class="netcfg" data-iface="wifi">
-      <h3>Wi-Fi (wlan0)</h3>
-      <p class="net-current">…</p>
-      <form class="netcfg-form" data-iface="wifi">
-        <label>Modo
-          <select name="method">
-            <option value="auto">DHCP (automático)</option>
-            <option value="manual">IP fixo</option>
-          </select>
-        </label>
-        <div class="static-fields" hidden>
-          <label>Endereço (IP/prefixo)<input type="text" name="address" placeholder="192.168.1.50/24"></label>
-          <label>Gateway<input type="text" name="gateway" placeholder="192.168.1.1"></label>
-          <label>DNS (separado por espaço)<input type="text" name="dns" placeholder="8.8.8.8 1.1.1.1"></label>
-        </div>
-        <button type="submit">Aplicar</button>
-      </form>
-    </div>
+    {{/each}}
     <p class="warn">Aplicar um IP fixo errado pode derrubar o acesso a esta tela pela rede — confirme os dados antes de aplicar.</p>
   </div>
 
+  {{#if wifi}}
   <div class="card" id="card-wifi">
     <h2>Wi-Fi</h2>
     <button type="button" data-action="wifi-scan">Buscar redes</button>
@@ -90,6 +75,21 @@
     <h3>Redes salvas</h3>
     <ul id="wifi-saved-list"></ul>
   </div>
+  {{/if}}
+
+  {{#if vpn}}
+  <div class="card" id="card-vpn">
+    <h2>VPN</h2>
+    <p id="vpn-estado" class="net-current">…</p>
+    <form id="vpn-form" autocomplete="off">
+      <label>Usuário<input type="text" name="usuario" maxlength="128" required autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      <label>Senha<input type="password" name="senha" maxlength="128" required autocomplete="new-password"></label>
+      <button type="submit">Salvar e reconectar</button>
+    </form>
+    <p class="hint">O usuário e a senha atuais não aparecem aqui. Ao salvar, a VPN reinicia e o agente confere o túnel por até 45 s; se ela estava conectada e não voltar com os novos, volta sozinha ao usuário anterior. Quem estiver acessando por VPN perde a conexão por alguns segundos.</p>
+    <p id="vpn-result" class="result"></p>
+  </div>
+  {{/if}}
 
   <div class="card" id="card-services">
     <h2>Serviços</h2>

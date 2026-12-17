@@ -4,7 +4,10 @@
 // carregar (o aplicar.sh do envase grava no host-agent.env). Contrato de cada
 // adapter (ver src/platforms/ixhub.js e systemd.js):
 //   { name, nomes: [...], async serviceStatus(name), async serviceRestart(name),
-//     async listarServicos(), hardware: { serial(ler), units: [...], temperaturas?(zonas) } }
+//     async listarServicos(), hardware: { serial(ler), units: [...], temperaturas?(zonas) },
+//     redes: [{ logico, chave, padrao, rotulo }], wifi: boolean,
+//     vpn: null | { servico, credenciais (arquivo usuário/senha), tunel } }
+// redes = as placas que a tela e a API deixam configurar (IP fixo/DHCP).
 // nomes = os serviços que esta plataforma aceita (lista por plataforma);
 // hardware = o que é da placa na coleta do hardware (core/hardware.js).
 const KNOWN = {
