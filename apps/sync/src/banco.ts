@@ -39,6 +39,37 @@ const paraItem = (l: LinhaOutbox): ItemSync => ({
   payload: l.payload,
 });
 
+/**
+ * O outbox guarda a linha como era quando mudou. Uma migration pode converter os dados de cada
+ * nó fora do outbox (modo semente, sem mudar a versão: tipos novos, colunas novas), e o item
+ * antigo deixa de caber no banco de quem o recebe (uma estação nova, ou uma que ficou desligada
+ * durante a atualização). Na descida (cadastros) vai a linha como está agora, com a versão de agora: o primeiro item
+ * de um registro já leva o estado atual e os seguintes chegam sem versão mais nova (ignorados).
+ */
+async function comLinhaAtual(
+  db: Pick<pg.Pool, 'query'>,
+  linhas: LinhaOutbox[],
+): Promise<LinhaOutbox[]> {
+  const porEntidade = new Map<string, Set<string>>();
+  for (const l of linhas) {
+    let ids = porEntidade.get(l.entidade);
+    if (!ids) porEntidade.set(l.entidade, (ids = new Set()));
+    ids.add(l.registro_id);
+  }
+  const atuais = new Map<string, Record<string, unknown>>();
+  for (const [entidade, ids] of porEntidade) {
+    const r = await db.query<{ id: string; linha: Record<string, unknown> }>(
+      `select id, to_jsonb(t) as linha from ${ident(entidade)} t where id = any($1::uuid[])`,
+      [[...ids]],
+    );
+    for (const l of r.rows) atuais.set(`${entidade}/${l.id}`, l.linha);
+  }
+  return linhas.map((l) => {
+    const atual = atuais.get(`${l.entidade}/${l.registro_id}`);
+    return atual ? { ...l, versao: String(atual.versao), payload: atual } : l;
+  });
+}
+
 /** Itens a subir ao pai ainda sem confirmação, na ordem. */
 export async function pendentesSubida(
   db: Pick<pg.Pool, 'query'>,
@@ -104,7 +135,7 @@ export async function itensDescida(
   );
   const ultimoSeq = await ultimoSeqDescida(db);
   const ateSeq = r.rows.length < limite ? ultimoSeq : Number(r.rows.at(-1)!.seq);
-  let itens = r.rows.map(paraItem);
+  let itens = (await comLinhaAtual(db, r.rows)).map(paraItem);
   if (destino === 'desconhecido') itens = itens.filter((i) => !SO_ONDE_VALE.has(i.entidade));
   else if (destino) itens = await soOndeVale(db, itens, destino);
   return { itens, ultimoSeq, ateSeq: Math.max(ateSeq, desdeSeq) };
@@ -244,6 +275,23 @@ export interface ResultadoAplicacao {
   ignorados: number;
 }
 
+/** Upsert do item, só se a versão recebida for mais nova; true se gravou. */
+async function upsert(c: pg.PoolClient, it: ItemSync): Promise<boolean> {
+  const t = ident(it.entidade);
+  // Só as colunas que vieram: um item gravado antes de uma migration que acrescentou coluna
+  // não a tem; no insert ela fica com o default e no update com o valor local.
+  const cols = (await colunas(c, it.entidade)).filter((col) => Object.hasOwn(it.payload, col));
+  const lista = cols.map(ident).join(', ');
+  const muda = cols.filter((col) => col !== 'id');
+  const set = `(${muda.map(ident).join(', ')}) = row(${muda.map((col) => `excluded.${ident(col)}`).join(', ')})`;
+  const u = await c.query(
+    `insert into ${t} (${lista}) select ${lista} from jsonb_populate_record(null::${t}, $1::jsonb)
+     on conflict (id) do update set ${set} where ${t}.versao < excluded.versao`,
+    [it.payload],
+  );
+  return Boolean(u.rowCount);
+}
+
 /**
  * Aplica itens de remetente numa transação: pula os já aplicados (seq <= cursor),
  * faz upsert só se a versão recebida for mais nova, e avança o cursor.
@@ -274,6 +322,7 @@ export async function aplicar(
     const permitidas = new Set(regras.rows.map((l) => l.entidade));
     let aplicados = 0;
     let ignorados = 0;
+    let pendentes: ItemSync[] = [];
     for (const it of itens) {
       if (it.seq <= inicio) {
         ignorados++;
@@ -282,17 +331,30 @@ export async function aplicar(
       if (!permitidas.has(it.entidade)) {
         throw new Error(`entidade sem regra de replicação: ${it.entidade}`);
       }
-      const t = ident(it.entidade);
-      const cols = (await colunas(c, it.entidade)).filter((col) => col !== 'id');
-      const set = `(${cols.map(ident).join(', ')}) = row(${cols.map((col) => `excluded.${ident(col)}`).join(', ')})`;
-      const u = await c.query(
-        `insert into ${t} select * from jsonb_populate_record(null::${t}, $1::jsonb)
-         on conflict (id) do update set ${set} where ${t}.versao < excluded.versao`,
-        [it.payload],
-      );
-      if (u.rowCount) aplicados++;
-      else ignorados++;
+      pendentes.push(it);
       atual = Math.max(atual, it.seq);
+    }
+    // A linha atual de um registro pode apontar para outro que só vem depois no lote: o item
+    // que esbarra na chave estrangeira volta para o fim, enquanto houver progresso. Se o outro
+    // só vier numa página seguinte, o lote falha inteiro (e é pedido de novo).
+    while (pendentes.length) {
+      const adiados: ItemSync[] = [];
+      let erro: unknown;
+      for (const it of pendentes) {
+        await c.query('savepoint item');
+        try {
+          if (await upsert(c, it)) aplicados++;
+          else ignorados++;
+          await c.query('release savepoint item');
+        } catch (e) {
+          if ((e as { code?: string }).code !== '23503') throw e;
+          await c.query('rollback to savepoint item');
+          adiados.push(it);
+          erro = e;
+        }
+      }
+      if (adiados.length === pendentes.length) throw erro;
+      pendentes = adiados;
     }
     await c.query(
       'update sync_cursor set ultimo_seq = $2, atualizado_em = now() where origem_no_id = $1',

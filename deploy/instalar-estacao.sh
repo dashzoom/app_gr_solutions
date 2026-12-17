@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Instala (ou atualiza) a aplicação numa IHM de estação pelo SSH.
-# Uso: [VIA=root@<iot2050>] deploy/instalar-estacao.sh root@<ihm> [--clp-simulado | --bancada]
+# Uso: [VIA=root@<iot2050>] deploy/instalar-estacao.sh root@<ihm> [--preparar | --clp-simulado | --bancada]
+#   --preparar      só a preparação, uma vez: tira o OEE Box, Postgres, Mosquitto, banco e chave SSH
+#                   (deploy/estacao/preparar.sh; APT_PROXY se a IHM não tiver rota para a internet)
 #   (nenhum)        unidade no IOT2050 (UNIDADE_HOST do /etc/envase/estacao.env)
 #   --clp-simulado  unidade no IOT2050 e o CLP simulado na IHM, para testar sem o CLP
 #   --bancada       também a unidade provisória na própria IHM (banco envase_unidade, com a
@@ -16,6 +18,11 @@ VIA=${VIA:-}
 remoto() { # comando (lê a entrada padrão daqui)
   if [ -n "$VIA" ]; then ssh "$VIA" "ssh $DESTINO $(printf '%q' "$1")"; else ssh "$DESTINO" "$1"; fi
 }
+
+if [ "$MODO" = "--preparar" ]; then
+  remoto "APT_PROXY=${APT_PROXY:-} bash -s" < deploy/estacao/preparar.sh
+  exit
+fi
 
 echo "enviando para $DESTINO${VIA:+ (via $VIA)}..."
 deploy/comum/pacote.sh |

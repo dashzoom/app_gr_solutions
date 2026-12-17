@@ -147,6 +147,7 @@ gerenciamento é gerado uma vez em `/etc/envase/gestao.env` (600).
 
 ```bash
 npm run build
+deploy/instalar-estacao.sh root@<ihm> --preparar       # uma vez: tira o OEE Box, Postgres, Mosquitto, banco, chave SSH
 deploy/instalar-estacao.sh root@<ihm>                  # unidade no IOT2050
 deploy/instalar-estacao.sh root@<ihm> --clp-simulado   # unidade no IOT2050 e CLP simulado na IHM
 deploy/instalar-estacao.sh root@<ihm> --bancada        # unidade local com carga de teste e CLP simulado
@@ -158,6 +159,20 @@ Envia só o que roda (os `files` de cada workspace, `deploy/comum/pacote.sh`) pa
 `/usr/local/bin/envase-quiosque.sh`). Configuração em `/etc/envase/estacao.env` (modelo em
 `deploy/estacao/estacao.env.exemplo`) e o `DATABASE_URL` em `/etc/envase/db.env` (600). Sem `--bancada`,
 o conn-clp só sobe com o CLP simulado, até o teste com o CLP real.
+
+**Preparação (`--preparar`, `deploy/estacao/preparar.sh`):** tira o OEE Box da imagem da IXHUB, acerta o
+fuso, instala o Postgres com o cluster em `/userdata/postgresql` (a raiz tem só 2 GB), deixa o Mosquitto
+local só em 127.0.0.1, cria o banco `envase` (senha só no `/etc/envase/db.env`) e a chave SSH da IHM.
+Confira antes o relógio da IHM (`date`; sem rota para a internet o NTP não acerta e o apt recusa os
+índices). Sem internet na IHM, o apt usa a do PC por um túnel SOCKS:
+`ssh -R 1080 root@<ihm> "APT_PROXY=socks5h://127.0.0.1:1080 bash -s" < deploy/estacao/preparar.sh`
+(o npm da instalação precisa de proxy HTTP: `npm config set https-proxy` na IHM, com `ssh -R`).
+Depois, no IOT2050, a chave da IHM entra no `/root/.ssh/authorized_keys` presa ao cadastro da própria
+estação, e a IHM recebe a chave do IOT2050 conferida no `known_hosts`:
+
+```
+restrict,command="set -f; set -- $SSH_ORIGINAL_COMMAND; [ \"$1\" = envase-estacao-mqtt ] && [ \"$2\" = <estacao> ] && exec /usr/local/sbin/envase-estacao-mqtt \"$2\" \"$3\"" ssh-ed25519 … envase-<hostname>
+```
 
 **Bridge com a unidade:** com `UNIDADE_HOST` no `estacao.env`, o `aplicar.sh` gera a senha da estação
 (fica só na IHM, em `/etc/envase/bridge.env`), escreve `/etc/mosquitto/conf.d/envase-bridge.conf` (de

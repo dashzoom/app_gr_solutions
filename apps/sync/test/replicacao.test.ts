@@ -278,6 +278,62 @@ describe.skipIf(!disponivel)('replicação estação ⇄ unidade', () => {
     expect(broker.entregues.filter((t) => t.startsWith('sync/up/'))).toHaveLength(2);
   });
 
+  it('item gravado antes de uma coluna nova: insere com o default e o update mantém o local', async () => {
+    const { itens } = await itensDescida(unidade, 0, 1000, null);
+    const base = itens.find((i) => i.entidade === 'produto')!;
+    const id = '0190a000-0000-7000-8000-0000000000f1';
+    // Como no outbox de antes da 0008: sem a coluna origem.
+    const antigo: Record<string, unknown> = { ...base.payload, id, codigo: 'P-ANTIGO', versao: 1 };
+    delete antigo.origem;
+    let seq = await cursor(estacao, NO_UNIDADE);
+    const item = (payload: Record<string, unknown>, versao: number) => ({
+      ...base,
+      seq: ++seq,
+      registro_id: id,
+      versao,
+      payload,
+    });
+    await aplicar(estacao, NO_UNIDADE, 'pai', [item(antigo, 1)]);
+    expect(await um(estacao, `select origem from produto where id = $1`, [id])).toEqual({
+      origem: 'manual',
+    });
+    await estacao.query(`update produto set origem = 'erp' where id = $1`, [id]);
+    const r = await aplicar(estacao, NO_UNIDADE, 'pai', [
+      item({ ...antigo, descricao: 'Antigo v3', versao: 3 }, 3),
+    ]);
+    expect(r.aplicados).toBe(1);
+    expect(
+      await um(estacao, `select origem, descricao, versao from produto where id = $1`, [id]),
+    ).toEqual({ origem: 'erp', descricao: 'Antigo v3', versao: '3' });
+  });
+
+  it('estação nova recebe a linha como está agora: conversão de migration e lote fora de ordem', async () => {
+    // Como uma migration: converte fora do outbox, sem mudar a versão.
+    const c = await unidade.connect();
+    await c.query('begin');
+    await c.query(`set local envase.sync_origem = 'semente'`);
+    await c.query(`update produto set descricao = 'Convertido' where codigo = 'P-ACIDO'`);
+    await c.query('commit');
+    c.release();
+    const nova = await banco('0190a000-0000-7000-8000-0000000000e2', 'estacao');
+    try {
+      const { itens } = await itensDescida(unidade, 0, 1000, null);
+      // Invertido: as OPs e estruturas chegam antes dos produtos, as válvulas antes da estação.
+      const r = await aplicar(nova, NO_UNIDADE, 'pai', [...itens].reverse());
+      expect(r.aplicados).toBeGreaterThan(0);
+      expect(
+        (await um(nova, `select descricao from produto where codigo = 'P-ACIDO'`)).descricao,
+      ).toBe('Convertido');
+      for (const t of ['produto', 'ordem_producao', 'valvula', 'estacao']) {
+        expect(await conta(nova, `select count(*) as n from ${t}`)).toBe(
+          await conta(unidade, `select count(*) as n from ${t}`),
+        );
+      }
+    } finally {
+      await nova.end();
+    }
+  });
+
   it('recusa entidade fora da replicação e não avança o cursor', async () => {
     const antes = await cursor(unidade, NO_ESTACAO);
     await expect(
