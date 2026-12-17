@@ -27,7 +27,7 @@
   var pendentes = [];
   var pausado = false;
   var abertos = {};
-  var filtro = { tipo: '', estacao: '*', texto: '' };
+  var filtro = { tipo: '', estacao: '*', topico: '', texto: '' };
   var espelhos = {}; // codigo → { ate, timer }
   var estacoes = JSON.parse(document.getElementById('estacoes-iniciais').textContent);
 
@@ -78,15 +78,38 @@
 
   // ---------- mensagens ----------
 
+  // Filtro MQTT: + casa um nível, # casa o resto (como na assinatura do broker).
+  function casaTopico(f, topico) {
+    var a = f.split('/');
+    var b = topico.split('/');
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] === '#') return true;
+      if (i >= b.length || (a[i] !== '+' && a[i] !== b[i])) return false;
+    }
+    return a.length === b.length;
+  }
+
+  function passaTopico(topico) {
+    var f = filtro.topico;
+    if (!f) return true;
+    if (f.indexOf('+') >= 0 || f.indexOf('#') >= 0) return casaTopico(f, topico);
+    return topico.toLowerCase().indexOf(f.toLowerCase()) >= 0;
+  }
+
   function passa(m) {
     if (filtro.tipo && m.tipo !== filtro.tipo) return false;
     if (filtro.estacao !== '*' && m.estacao !== filtro.estacao) return false;
-    if (filtro.texto) {
-      var t = filtro.texto.toLowerCase();
-      if (m.topico.toLowerCase().indexOf(t) < 0 && texto(m).toLowerCase().indexOf(t) < 0)
-        return false;
-    }
+    if (!passaTopico(m.topico)) return false;
+    if (filtro.texto && texto(m).toLowerCase().indexOf(filtro.texto.toLowerCase()) < 0)
+      return false;
     return true;
+  }
+
+  function filtrarTopico(v) {
+    var campo = document.getElementById('filtro-topico');
+    campo.value = v;
+    filtro.topico = v;
+    desenhar();
   }
 
   function linha(m) {
@@ -113,11 +136,29 @@
     topo.appendChild(el('span', 'min-w-0 flex-1 truncate forte', m.topico));
     topo.appendChild(el('span', 'hidden min-w-0 max-w-[40%] truncate suave md:inline', texto(m)));
     topo.appendChild(el('span', 'shrink-0 apagado', tamanho(m.tamanho)));
-    var corpo = el(
-      'pre',
-      'caixa mx-2 mb-2 max-h-80 overflow-auto whitespace-pre-wrap break-all p-3' +
-        (abertos[m.id] ? '' : ' hidden'),
-      typeof m.dados === 'string' ? m.dados : JSON.stringify(m.dados, null, 2),
+    var corpo = el('div', 'mx-2 mb-2' + (abertos[m.id] ? '' : ' hidden'));
+    var acoes = el('div', 'mb-1 flex flex-wrap gap-3 font-sans');
+    [
+      ['filter_alt', 'Só este tópico', m.topico],
+      ['account_tree', 'Mesmo serviço', m.topico.replace(/\/[^/]+$/, '/#')],
+    ].forEach(function (a) {
+      var b = el('button', 'link inline-flex items-center gap-1 text-xs');
+      b.type = 'button';
+      b.title = a[2];
+      b.appendChild(icone(a[0], 'text-sm'));
+      b.appendChild(document.createTextNode(a[1]));
+      b.addEventListener('click', function () {
+        filtrarTopico(a[2]);
+      });
+      acoes.appendChild(b);
+    });
+    corpo.appendChild(acoes);
+    corpo.appendChild(
+      el(
+        'pre',
+        'caixa max-h-80 overflow-auto whitespace-pre-wrap break-all p-3',
+        typeof m.dados === 'string' ? m.dados : JSON.stringify(m.dados, null, 2),
+      ),
     );
     topo.addEventListener('click', function () {
       abertos[m.id] = !abertos[m.id];
@@ -209,6 +250,14 @@
     desenhar();
   });
   var espera;
+  var esperaTopico;
+  document.getElementById('filtro-topico').addEventListener('input', function (e) {
+    clearTimeout(esperaTopico);
+    esperaTopico = setTimeout(function () {
+      filtro.topico = e.target.value.trim();
+      desenhar();
+    }, 200);
+  });
   document.getElementById('filtro-texto').addEventListener('input', function (e) {
     clearTimeout(espera);
     espera = setTimeout(function () {

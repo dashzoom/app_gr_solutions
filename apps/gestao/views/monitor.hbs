@@ -22,13 +22,20 @@
     <button type="button" class="pilula-ativa" data-tipo="">Todos <span data-n=""></span></button>
     {{#each tipos}}<button type="button" class="pilula" data-tipo="{{valor}}">{{rotulo}} <span data-n="{{valor}}"></span></button>{{/each}}
   </div>
-  <div class="mb-3 grid gap-2 sm:grid-cols-[14rem_minmax(0,1fr)]">
+  <div class="mb-3 grid gap-2 md:grid-cols-[14rem_minmax(0,1fr)_minmax(0,1fr)]">
     <select class="campo" id="filtro-estacao">
       <option value="*">Todas as origens</option>
       <option value="">Só a unidade</option>
       {{#each estacoes}}<option value="{{codigo}}">Estação {{codigo}}</option>{{/each}}
     </select>
-    <input class="campo" id="filtro-texto" type="search" placeholder="Filtrar pelo tópico ou conteúdo">
+    <label class="relative block">
+      <span class="icone pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-base apagado">tag</span>
+      <input class="campo pl-9 font-mono" id="filtro-topico" type="search" placeholder="Tópico: clp/estado, u/u1/e/acido/# ou u/+/e/+/clp/#" title="Parte do tópico, ou um filtro MQTT com + (um nível) e # (o resto)">
+    </label>
+    <label class="relative block">
+      <span class="icone pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-base apagado">search</span>
+      <input class="campo pl-9" id="filtro-texto" type="search" placeholder="Conteúdo da mensagem">
+    </label>
   </div>
   <div id="pausado" class="aviso-info mb-3 hidden"><span class="icone">pause_circle</span><span>Pausado: <b id="pendentes">0</b> mensagem(ns) nova(s) esperando.</span></div>
   <div id="mensagens" class="flex flex-col divide-y divide-gray-100 font-mono text-xs dark:divide-white/10"></div>
