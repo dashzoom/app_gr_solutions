@@ -1,73 +1,35 @@
 #!/usr/bin/env bash
 # Roda na IHM (chamado por deploy/instalar-estacao.sh) a partir de /userdata/envase/app.novo:
-# dependências, troca de versão, migrations, units systemd e quiosque.
+# dependências, migrations, bridge com a unidade, units systemd, troca de versão e quiosque.
+# Modo (1º argumento):
+#   (nenhum)        unidade no IOT2050 (bridge com UNIDADE_HOST); conn-clp desligado até o
+#                   teste com o CLP real
+#   --clp-simulado  unidade no IOT2050 e o CLP simulado na própria IHM
+#   --bancada       unidade provisória na própria IHM (banco envase_unidade) e CLP simulado
 set -euo pipefail
 BASE=/userdata/envase
-NOVO=$BASE/app.novo
-BANCADA=${1:-}
-export NVM_DIR=/root/.nvm
-# shellcheck disable=SC1091
-. "$NVM_DIR/nvm.sh" >/dev/null
-NODE_DIR=$(dirname "$(dirname "$(command -v node)")")
-ln -sfn "$NODE_DIR" $BASE/node
-echo "node $(node -v) em $NODE_DIR"
-
-cd $NOVO
+MODO=${1:-}
+case "$MODO" in "" | --clp-simulado | --bancada) ;; *) echo "modo desconhecido: $MODO" >&2; exit 1 ;; esac
+cd $BASE/app.novo
+# shellcheck source=../comum/funcoes.sh
+. deploy/comum/funcoes.sh
+usar_node $BASE
 npm ci --omit=dev --no-audit --no-fund --loglevel=error
 
 mkdir -p /etc/envase
 [ -f /etc/envase/estacao.env ] || cp deploy/estacao/estacao.env.exemplo /etc/envase/estacao.env
 [ -f /etc/envase/db.env ] || { echo "falta /etc/envase/db.env (DATABASE_URL)" >&2; exit 1; }
+# shellcheck disable=SC1091
+. /etc/envase/estacao.env
 
-# Migrations: o NODE_ID já gravado no banco vale; num banco novo, gera um.
-migrar() { # env-do-banco tipo
-  ( set -a; . "$1"; set +a
-    local id
-    id=$(psql "$DATABASE_URL" -Atqc 'select no_id from no_local' 2>/dev/null || true)
-    [ -n "$id" ] || id=$(cat /proc/sys/kernel/random/uuid)
-    NODE_ID=$id NODE_TIPO=$2 node packages/migrations/dist/cli.js )
-}
 echo "migrations da estação:"
 migrar /etc/envase/db.env estacao
 
-# Agente de host: configuração e certificado em /etc/envase, fora do app (sobrevivem às
-# atualizações e à troca de senha pela tela dele). Certificado próprio de cada IHM.
-AGENTE=/etc/envase/host-agent
-install -d -m 700 $AGENTE
-if [ ! -f $AGENTE/cert.pem ]; then
-  openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=$(hostname)" \
-    -addext "subjectAltName=DNS:localhost,DNS:$(hostname),IP:127.0.0.1" \
-    -keyout $AGENTE/key.pem -out $AGENTE/cert.pem 2>/dev/null
-  chmod 600 $AGENTE/key.pem
-fi
-# Impressão da chave pública (não é segredo): o quiosque confia só neste certificado.
-# Fora do /etc/envase (700, só root), para o usuário do quiosque ler.
-install -d -m 755 /usr/local/share/envase
-openssl x509 -in $AGENTE/cert.pem -pubkey -noout | openssl pkey -pubin -outform der |
-  openssl dgst -sha256 -binary | base64 > /usr/local/share/envase/host-agent.spki
-chmod 644 /usr/local/share/envase/host-agent.spki
-rm -f /etc/envase/host-agent.spki
-if [ ! -f /etc/envase/host-agent.env ]; then
-  ( umask 077
-    {
-      echo "DEVICE_ID=$(hostname)"
-      echo "HOST_PLATFORM=ixhub"
-      echo "HTTPS_ENABLED=true"
-      echo "HTTPS_PORT=8443"
-      echo "TLS_CERT_PATH=$AGENTE/cert.pem"
-      echo "TLS_KEY_PATH=$AGENTE/key.pem"
-      echo "AGENT_WIFI_IFACE=wlan0"
-      echo "AGENT_ETH_IFACE=eth0"
-      echo "MQTT_LOCAL_URL=mqtt://127.0.0.1:1883"
-      echo "AGENT_USER=admin"
-      echo "AGENT_PASSWORD_HASH=$(node apps/host-agent/scripts/hash-password.js admin)"
-      echo "AGENT_SECRET=$(openssl rand -hex 32)"
-    } > /etc/envase/host-agent.env )
-  echo "agente de host: senha inicial admin/admin (troque na tela do agente)"
-fi
+agente_host ixhub wlan0 eth0
 
 SERVICOS="envase-core envase-sync envase-web envase-conn-envase envase-conn-leitor envase-host-agent"
-if [ "$BANCADA" = "--bancada" ]; then
+BANCADA_UNIDADE="envase-bancada-core-unidade envase-bancada-sync-unidade"
+if [ "$MODO" = "--bancada" ]; then
   [ -f /etc/envase/unidade.env ] || cp deploy/bancada/unidade.env /etc/envase/unidade.env
   if [ ! -f /etc/envase/unidade-db.env ]; then
     ( set -a; . /etc/envase/db.env; set +a
@@ -83,19 +45,54 @@ if [ "$BANCADA" = "--bancada" ]; then
       echo "carga de teste aplicada"
     fi
     psql "$DATABASE_URL" -q -v ON_ERROR_STOP=1 -f deploy/bancada/semente-incremental.sql )
-  cp deploy/bancada/*.service /etc/systemd/system/
-  SERVICOS="envase-bancada-core-unidade envase-bancada-sync-unidade envase-bancada-clp-simulador $SERVICOS envase-conn-clp"
+  SERVICOS="$BANCADA_UNIDADE $SERVICOS"
+else
+  # A unidade provisória sai de cena; o banco envase_unidade fica (ver "Da bancada para o
+  # IOT2050" no README).
+  # shellcheck disable=SC2086
+  systemctl disable --now $BANCADA_UNIDADE 2>/dev/null || true
+fi
+if [ -n "$MODO" ]; then
+  SERVICOS="envase-bancada-clp-simulador $SERVICOS envase-conn-clp"
   grep -q '^CLP_HOST=127.0.0.1' /etc/envase/estacao.env ||
     sed -i 's/^CLP_HOST=.*/CLP_HOST=127.0.0.1\nCLP_PORTA=10102/' /etc/envase/estacao.env
+else
+  systemctl disable --now envase-bancada-clp-simulador 2>/dev/null || true
 fi
-cp deploy/estacao/systemd/*.service /etc/systemd/system/
+cp deploy/bancada/*.service deploy/estacao/systemd/*.service /etc/systemd/system/
 
-# Troca de versão: a atual vira app.anterior.
+# Bridge do broker local com o da unidade. A senha da estação é gerada aqui e não sai da
+# IHM: a unidade recebe só o hash (envase-estacao-mqtt, pelo ssh da IHM no IOT2050).
+PONTE=/etc/mosquitto/conf.d/envase-bridge.conf
+if [ "$MODO" = "--bancada" ] || [ -z "${UNIDADE_HOST:-}" ]; then
+  if [ -f $PONTE ]; then rm -f $PONTE; systemctl restart mosquitto; echo "bridge com a unidade removida"; fi
+  [ "$MODO" = "--bancada" ] || echo "AVISO: sem UNIDADE_HOST no /etc/envase/estacao.env, a estação fica sem unidade" >&2
+else
+  [ -f /etc/envase/bridge.env ] ||
+    ( umask 077; echo "SENHA_BRIDGE=$(openssl rand -hex 24)" > /etc/envase/bridge.env )
+  NO_ID=$(no_id /etc/envase/db.env)
+  ( set -a; . /etc/envase/bridge.env; set +a
+    deploy/estacao/mosquitto/gerar-bridge.sh "$UNIDADE_HOST" "$UNIDADE" "$ESTACAO" "$NO_ID" > $PONTE.novo
+    node deploy/comum/hash-mosquitto.js "estacao-$ESTACAO" > /etc/envase/bridge.hash )
+  chown root:mosquitto $PONTE.novo
+  chmod 640 $PONTE.novo
+  if ssh -o BatchMode=yes -o ConnectTimeout=10 "root@$UNIDADE_HOST" \
+    envase-estacao-mqtt "$ESTACAO" "$NO_ID" < /etc/envase/bridge.hash; then
+    rm -f /etc/envase/bridge.hash
+  else
+    echo "AVISO: não cadastrou a estação no broker da unidade ($UNIDADE_HOST). No IOT2050:" >&2
+    echo "  envase-estacao-mqtt $ESTACAO $NO_ID < (o /etc/envase/bridge.hash desta IHM)" >&2
+  fi
+  if cmp -s $PONTE.novo $PONTE; then rm -f $PONTE.novo; else
+    mv $PONTE.novo $PONTE
+    systemctl restart mosquitto
+    echo "bridge com a unidade em $UNIDADE_HOST:1884"
+  fi
+fi
+
 # shellcheck disable=SC2086
 systemctl stop $SERVICOS 2>/dev/null || true
-rm -rf $BASE/app.anterior
-[ -d $BASE/app ] && mv $BASE/app $BASE/app.anterior
-mv $NOVO $BASE/app
+trocar_versao $BASE
 systemctl daemon-reload
 # shellcheck disable=SC2086
 systemctl enable --now $SERVICOS

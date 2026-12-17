@@ -122,21 +122,66 @@ aberto; desplugado, `sem_resposta`, e tenta abrir de novo a cada 2 s.
   `/dev/input/by-id` (o Keyence HR-X é `usb-KEYENCE_HR-X_Series_…-if02-event-kbd`).
 - `LEITOR_MODO=serial`: USB CDC (`/dev/ttyACM0`, `LEITOR_BAUD` 9600), uma leitura por linha.
 
-## Instalar numa IHM
+## Instalar
+
+### Unidade (IOT2050)
 
 ```bash
 npm run build
-deploy/instalar-estacao.sh root@<ihm>            # estação
-deploy/instalar-estacao.sh root@<ihm> --bancada  # + unidade local com carga de teste e CLP simulado
+deploy/instalar-unidade.sh root@<iot2050> --preparar   # uma vez: fuso, pacotes, Node 24, banco
+deploy/instalar-unidade.sh root@<iot2050>              # aplicação (e a cada atualização)
+VIA=root@<ihm> deploy/instalar-unidade.sh root@192.168.11.254   # quando só a IHM alcança o IOT2050
 ```
 
-Envia só o que roda (os `files` de cada workspace) para `/userdata/envase/app` (a versão anterior fica
-em `app.anterior`), roda `npm ci --omit=dev`, as migrations, instala as units `envase-*` e o quiosque
-(autostart do usuário `dashzoom`, `/usr/local/bin/envase-quiosque.sh`). Configuração em
-`/etc/envase/estacao.env` (modelo em `deploy/estacao/estacao.env.exemplo`) e o `DATABASE_URL` em
-`/etc/envase/db.env` (600). A bancada (`deploy/bancada/`) é provisória: some quando o IOT2050 tiver a
-unidade e a IHM ligar no CLP real. As cargas da bancada saem de `node deploy/bancada/gerar-semente.ts`
-(operadores com PIN 1001 e 1004, senha 1234).
+Vai para `/opt/envase/app` (a anterior em `app.anterior`) com as units `envase-core`, `envase-sync` e
+`envase-host-agent` (plataforma `iot2050`). Configuração em `/etc/envase/unidade.env` (modelo em
+`deploy/unidade/unidade.env.exemplo`); o `--preparar` cria o banco com senha aleatória, guardada só em
+`/etc/envase/db.env` (600). O broker da unidade (`deploy/unidade/mosquitto/envase-unidade.conf`) tem
+duas portas: `127.0.0.1:1883` para os serviços dela, sem senha, e `:1884` para as estações, com usuário
+`estacao-<estacao>` e ACL só com os tópicos da bridge. O cadastro é o `envase-estacao-mqtt` (de
+`deploy/unidade/estacao-mqtt.sh`), chamado pelo instalador da estação.
+
+### Estação (IHM)
+
+```bash
+npm run build
+deploy/instalar-estacao.sh root@<ihm>                  # unidade no IOT2050
+deploy/instalar-estacao.sh root@<ihm> --clp-simulado   # unidade no IOT2050 e CLP simulado na IHM
+deploy/instalar-estacao.sh root@<ihm> --bancada        # unidade local com carga de teste e CLP simulado
+```
+
+Envia só o que roda (os `files` de cada workspace, `deploy/comum/pacote.sh`) para `/userdata/envase/app`
+(a versão anterior fica em `app.anterior`), roda `npm ci --omit=dev`, as migrations, instala as units
+`envase-*`, o agente de host e o quiosque (autostart do usuário `dashzoom`,
+`/usr/local/bin/envase-quiosque.sh`). Configuração em `/etc/envase/estacao.env` (modelo em
+`deploy/estacao/estacao.env.exemplo`) e o `DATABASE_URL` em `/etc/envase/db.env` (600). Sem `--bancada`,
+o conn-clp só sobe com o CLP simulado, até o teste com o CLP real.
+
+**Bridge com a unidade:** com `UNIDADE_HOST` no `estacao.env`, o `aplicar.sh` gera a senha da estação
+(fica só na IHM, em `/etc/envase/bridge.env`), escreve `/etc/mosquitto/conf.d/envase-bridge.conf` (de
+`deploy/estacao/mosquitto/envase-bridge.conf.modelo`, MQTT 5, para levar as respostas da reserva e do
+sync) e cadastra a estação no broker da unidade mandando só o hash, pelo ssh da IHM no IOT2050. Sobem
+`sync/up/<no>`, `sync/pull/<u>`, `u/<u>/op/reserva`, o hardware e os status da estação; descem
+`sync/ack/<no>`, `sync/down/<u>`, `sync/resp/<no>` e `u/<u>/e/<e>/core/resposta`.
+
+**Da bancada para o IOT2050:** o banco da unidade provisória (`envase_unidade`, na IHM) vai inteiro para
+o IOT2050, com o mesmo `no_id`: a estação continua de onde estava, sem refazer a carga. Uma vez, com o
+IOT2050 preparado e a unidade instalada:
+
+```bash
+# no IOT2050: para os serviços e esvazia o banco novo
+systemctl stop envase-core envase-sync
+su postgres -c "psql -qc 'drop database envase with (force)' -c 'create database envase owner envase'"
+# na IHM: copia o banco da bancada (a senha do IOT2050 fica no db.env dele)
+su postgres -c 'pg_dump -Fc envase_unidade' | ssh root@192.168.11.254 \
+  'su postgres -c "pg_restore -d envase --no-owner --role=envase"'
+# daqui: estação sem a unidade local, com a bridge (e o CLP ainda simulado)
+deploy/instalar-unidade.sh ...   # reaplica migrations e sobe os serviços
+deploy/instalar-estacao.sh root@<ihm> --clp-simulado
+```
+
+A bancada (`deploy/bancada/`) é provisória: some quando a IHM ligar no CLP real. As cargas da bancada
+saem de `node deploy/bancada/gerar-semente.ts` (operadores com PIN 1001 e 1004, senha 1234).
 
 ## Core (apps/core)
 
@@ -227,7 +272,13 @@ e as consultas da tela e, depois de subir, o banco da unidade (precisa de `npm r
 
 ```bash
 dev/e2e/estacao.sh
+dev/e2e/estacao.sh --ponte   # unidade e estação em brokers separados, ligados pela bridge do deploy
 ```
+
+O `--ponte` usa as configs reais do deploy: o broker da unidade, o cadastro da estação
+(`estacao-mqtt.sh`, com o hash de `deploy/comum/hash-mosquitto.js`) e a bridge gerada. Sobe dois
+Mosquitto em container na rede do host (portas 1883 e 1884 da unidade, 1885 da estação): pare antes
+o Mosquitto do `db:up`, que usa a 1884.
 
 ## Tela da estação (apps/web)
 

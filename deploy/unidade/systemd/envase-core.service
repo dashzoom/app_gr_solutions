@@ -1,0 +1,17 @@
+[Unit]
+Description=Envase: core da unidade (reservas de OP)
+After=network-online.target mosquitto.service postgresql.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/envase/unidade.env
+EnvironmentFile=/etc/envase/db.env
+ExecStart=/opt/envase/node/bin/node /opt/envase/app/apps/core/dist/main.js
+Restart=always
+RestartSec=3
+# Saída no journal: journalctl -u envase-core -f
+
+[Install]
+WantedBy=multi-user.target

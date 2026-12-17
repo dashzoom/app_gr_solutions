@@ -27,6 +27,11 @@ export default tseslint.config(
     },
   },
   {
+    // Scripts do deploy, rodados com node puro no equipamento.
+    files: ['deploy/**/*.js'],
+    languageOptions: { globals: { process: 'readonly', console: 'readonly' } },
+  },
+  {
     files: ['**/*.cjs'],
     languageOptions: {
       sourceType: 'commonjs',

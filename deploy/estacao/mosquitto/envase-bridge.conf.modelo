@@ -1,0 +1,27 @@
+# /etc/mosquitto/conf.d/envase-bridge.conf: bridge do broker da estação com o da unidade.
+# Gerado pelo deploy/estacao/aplicar.sh a partir de deploy/estacao/mosquitto/
+# envase-bridge.conf.modelo (modo 640, root:mosquitto: tem a senha da estação).
+# MQTT 5 para levar o response topic e a correlation data (reserva de OP e descida do sync).
+connection envase-unidade
+address @UNIDADE_HOST@:1884
+bridge_protocol_version mqttv50
+remote_clientid estacao-@UNIDADE@-@ESTACAO@
+remote_username estacao-@ESTACAO@
+remote_password @SENHA@
+local_clientid bridge-envase-unidade
+cleansession false
+start_type automatic
+restart_timeout 5 30
+notifications false
+
+# Sobe: lotes do outbox, pedidos à unidade, hardware e status dos serviços da estação.
+topic sync/up/@NO_ID@ out 1
+topic sync/pull/@UNIDADE@ out 1
+topic u/@UNIDADE@/op/reserva out 1
+topic u/@UNIDADE@/e/@ESTACAO@/agente/hardware out 1
+topic u/@UNIDADE@/e/@ESTACAO@/+/status out 1
+# Desce: confirmações e cadastros do sync e as respostas da unidade.
+topic sync/ack/@NO_ID@ in 1
+topic sync/down/@UNIDADE@ in 1
+topic sync/resp/@NO_ID@ in 1
+topic u/@UNIDADE@/e/@ESTACAO@/core/resposta in 1

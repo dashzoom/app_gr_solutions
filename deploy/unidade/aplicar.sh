@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Roda no IOT2050 (chamado por deploy/instalar-unidade.sh) a partir de /opt/envase/app.novo:
+# dependências, migrations, broker da unidade, agente de host, units e troca de versão.
+# Antes, uma vez: deploy/instalar-unidade.sh <destino> --preparar.
+set -euo pipefail
+BASE=/opt/envase
+cd $BASE/app.novo
+# shellcheck source=../comum/funcoes.sh
+. deploy/comum/funcoes.sh
+usar_node $BASE
+npm ci --omit=dev --no-audit --no-fund --loglevel=error
+
+[ -f /etc/envase/db.env ] || { echo "falta /etc/envase/db.env: rode antes o --preparar" >&2; exit 1; }
+[ -f /etc/envase/unidade.env ] || cp deploy/unidade/unidade.env.exemplo /etc/envase/unidade.env
+
+echo "migrations da unidade:"
+migrar /etc/envase/db.env unidade
+
+agente_host iot2050 wlan0 eno1
+
+# Broker: porta local para os serviços e 1884 para as estações (usuário e ACL por estação).
+for f in envase.passwd envase.acl; do
+  [ -f /etc/mosquitto/$f ] || install -m 640 -o mosquitto -g mosquitto /dev/null /etc/mosquitto/$f
+done
+install -m 755 deploy/unidade/estacao-mqtt.sh /usr/local/sbin/envase-estacao-mqtt
+CONF=/etc/mosquitto/conf.d/envase-unidade.conf
+if ! cmp -s deploy/unidade/mosquitto/envase-unidade.conf $CONF; then
+  install -m 644 deploy/unidade/mosquitto/envase-unidade.conf $CONF
+  systemctl restart mosquitto
+  echo "broker da unidade: 127.0.0.1:1883 (serviços) e :1884 (estações)"
+fi
+
+SERVICOS="envase-core envase-sync envase-host-agent"
+cp deploy/unidade/systemd/*.service /etc/systemd/system/
+# shellcheck disable=SC2086
+systemctl stop $SERVICOS 2>/dev/null || true
+trocar_versao $BASE
+systemctl daemon-reload
+# shellcheck disable=SC2086
+systemctl enable --now $SERVICOS
+sleep 3
+# shellcheck disable=SC2086
+systemctl --no-pager --lines=0 status $SERVICOS mosquitto | grep -E '^●|Active:'
