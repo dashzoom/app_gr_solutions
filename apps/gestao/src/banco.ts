@@ -98,7 +98,10 @@ export type FiltroProducao = {
   operadorId: string | null;
   op: string | null; // código da OP (exato)
   status: 'concluido' | 'cancelado' | 'falha' | 'todos';
+  turno: string | null; // nome do turno da grade; '-' = fora de turno
 };
+/** Turno do envase pela grade de horários (versão vigente no dia); '-' fora de turno. */
+const TURNO_SQL = "coalesce(envase_turno(e.unidade_id, p.inicio), '-')";
 export const AGRUPAMENTOS = {
   dia: {
     rotulo: 'Dia',
@@ -114,6 +117,11 @@ export const AGRUPAMENTOS = {
   },
   operador: { rotulo: 'Operador', chave: 'u.id::text', nome: 'u.nome' },
   op: { rotulo: 'OP', chave: 'p.op_codigo', nome: 'p.op_codigo' },
+  turno: {
+    rotulo: 'Turno',
+    chave: TURNO_SQL,
+    nome: "coalesce(envase_turno(e.unidade_id, p.inicio), 'Fora de turno')",
+  },
 } as const;
 export type Agrupamento = keyof typeof AGRUPAMENTOS;
 export type TotaisProducao = {
@@ -142,6 +150,7 @@ export type LinhaEnvase = {
   tempo_envase: number | null;
   fora_tolerancia: 'alto' | 'baixo' | null;
   status: string;
+  turno: string;
 };
 export const ENVASES_POR_PAGINA = 100;
 
@@ -669,11 +678,12 @@ export class GestaoPg {
          and ($4::uuid is null or p.produto_id = $4)
          and ($5::uuid is null or p.operador_id = $5)
          and ($6::text is null or p.op_codigo = $6)
-         and ($7::text = 'todos' or p.status = $7)`;
+         and ($7::text = 'todos' or p.status = $7)
+         and ($9::text is null or ${TURNO_SQL} = $9)`;
 
   private async paramsProducao(f: FiltroProducao): Promise<unknown[]> {
     const u = await this.unidade();
-    return [f.de, f.ate, f.estacaoId, f.produtoId, f.operadorId, f.op, f.status, u.id];
+    return [f.de, f.ate, f.estacaoId, f.produtoId, f.operadorId, f.op, f.status, u.id, f.turno];
   }
 
   async totaisProducao(f: FiltroProducao): Promise<TotaisProducao> {
@@ -728,10 +738,11 @@ export class GestaoPg {
               pr.codigo as produto_codigo, em.codigo as embalagem_codigo,
               v.id_global || ' · ' || v.nome as valvula, u.nome as operador,
               p.peso_alvo::float, p.peso_envasado::float, p.tempo_envase::float,
-              p.fora_tolerancia, p.status
+              p.fora_tolerancia, p.status,
+              coalesce(envase_turno(e.unidade_id, p.inicio), '') as turno
        ${GestaoPg.DE_PRODUCAO}
        order by p.inicio desc, p.id desc
-       limit $9 offset $10`,
+       limit $10 offset $11`,
       [...params, limite, pagina === null ? 0 : (pagina - 1) * ENVASES_POR_PAGINA],
     );
     if (pagina === null) return { linhas: r.rows, mais: false };

@@ -1,0 +1,38 @@
+<div class="cartao">
+  <div class="mb-3 flex flex-wrap items-start justify-between gap-2">
+    <div>
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="text-base font-bold">Desde {{vigencia_br}}{{#if ate_br}} até {{ate_br}}{{/if}}</span>
+        {{#if (eq situacao 'ativa')}}<span class="selo-ok">valendo</span>{{/if}}
+        {{#if (eq situacao 'futura')}}<span class="selo-aviso">começa em {{em_dias}} dia(s)</span>{{/if}}
+        {{#if (eq situacao 'encerrada')}}<span class="selo-neutro">encerrada</span>{{/if}}
+      </div>
+      {{#if descricao}}<div class="text-sm suave">{{descricao}}</div>{{/if}}
+    </div>
+    <div class="flex flex-wrap gap-2">
+      {{#if editavel}}
+        <a href="/horarios/{{id}}" class="botao"><span class="icone">edit</span>Editar</a>
+        <form method="post" action="/horarios/{{id}}/excluir" onsubmit="return confirm('Excluir esta versão da grade?')"><button class="botao-perigo"><span class="icone">delete</span>Excluir</button></form>
+      {{else}}
+        <a href="/horarios/nova?de={{id}}" class="botao"><span class="icone">content_copy</span>Nova versão a partir desta</a>
+      {{/if}}
+    </div>
+  </div>
+  <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+    {{> quadro}}
+    <div class="overflow-x-auto">
+      <table class="tabela">
+        <thead><tr><th>Turno</th><th>Horário</th><th>Dias</th></tr></thead>
+        <tbody>
+          {{#each linhas}}
+          <tr>
+            <td class="whitespace-nowrap font-semibold"><span class="mr-2 inline-block h-3 w-3 rounded-sm align-middle" style="background: {{cor_hex}}"></span>{{nome}}</td>
+            <td class="whitespace-nowrap tabular-nums">{{inicio}}–{{fim}} <span class="text-xs suave">({{duracao}}{{#if noturno}}, termina no dia seguinte{{/if}})</span></td>
+            <td class="whitespace-nowrap">{{dias_rotulo}}</td>
+          </tr>
+          {{/each}}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>

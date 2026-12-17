@@ -4,7 +4,7 @@
     <tbody>
       {{#each linhas}}
       <tr class="{{#unless (eq status 'concluido')}}opacity-60{{/unless}}">
-        <td class="whitespace-nowrap suave">{{data inicio}}</td>
+        <td class="whitespace-nowrap suave">{{data inicio}}{{#if turno}}<div class="text-xs">{{turno}}</div>{{/if}}</td>
         <td>{{estacao}}</td>
         <td class="font-mono whitespace-nowrap"><a href="/relatorios/op/{{op_codigo}}" class="link">{{op_codigo}}</a>{{#if op_manual}} <span class="selo-neutro">manual</span>{{/if}}</td>
         <td class="whitespace-nowrap"><div title="{{produto}}">{{produto_codigo}}</div><div class="text-xs suave" title="{{embalagem}}">{{embalagem_codigo}}</div></td>

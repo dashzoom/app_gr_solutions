@@ -64,6 +64,7 @@ describe.skipIf(!disponivel)('schema no nó unidade', () => {
       '0006_auditoria_ver.sql',
       '0007_no_estacao.sql',
       '0008_produtos.sql',
+      '0009_grade_horario.sql',
     ]);
   });
 
@@ -83,9 +84,9 @@ describe.skipIf(!disponivel)('schema no nó unidade', () => {
     expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab]/);
   });
 
-  it('a semente traz 5 papéis e 15 permissões, fora do outbox', async () => {
+  it('a semente traz 5 papéis e 16 permissões, fora do outbox', async () => {
     expect((await um<{ n: string }>('select count(*) n from papel')).n).toBe('5');
-    expect((await um<{ n: string }>('select count(*) n from permissao')).n).toBe('15');
+    expect((await um<{ n: string }>('select count(*) n from permissao')).n).toBe('16');
     const { n } = await um<{ n: string }>(
       `select count(*) n from sync_outbox where entidade in ('papel', 'permissao', 'papel_permissao')`,
     );
@@ -162,6 +163,50 @@ describe.skipIf(!disponivel)('schema no nó unidade', () => {
       [p.id],
     );
     expect(o).toMatchObject({ sobe: true, desce: false, recebido_de: 'filho' });
+  });
+
+  it('envase_turno: turno do dia, da noite que passa da meia-noite e a versão vigente', async () => {
+    const { u } = await um<{ u: string }>(
+      `insert into unidade (codigo, nome) values ('ut', 'Turnos') returning id as u`,
+    );
+    const versao = async (vigencia: string, turnos: [string, string, string, number[]][]) => {
+      const { g } = await um<{ g: string }>(
+        `insert into grade_horario (unidade_id, vigencia_inicio) values ($1, $2) returning id as g`,
+        [u, vigencia],
+      );
+      for (const [i, [nome, ini, fim, dias]] of turnos.entries())
+        await db.c.query(
+          `insert into grade_turno (grade_horario_id, ordem, nome, hora_inicio, hora_fim, dias)
+           values ($1, $2, $3, $4, $5, $6)`,
+          [g, i, nome, ini, fim, dias],
+        );
+    };
+    // 2026-12-14 é segunda-feira.
+    await versao('2026-12-01', [
+      ['A', '06:00', '14:00', [1, 2, 3, 4, 5]],
+      ['B', '14:00', '22:00', [1, 2, 3, 4, 5]],
+      ['C', '22:00', '06:00', [1, 2, 3, 4, 5]],
+    ]);
+    await versao('2026-12-21', [['Geral', '07:00', '17:00', [1, 2, 3, 4, 5]]]);
+    const turno = async (ts: string) =>
+      (
+        await um<{ t: string | null }>(
+          `select envase_turno($1, $2::timestamp at time zone 'America/Sao_Paulo') as t`,
+          [u, ts],
+        )
+      ).t;
+    await db.c.query(`set timezone to 'America/Sao_Paulo'`);
+    expect(await turno('2026-12-14 06:00')).toBe('A');
+    expect(await turno('2026-12-14 13:59')).toBe('A');
+    expect(await turno('2026-12-14 14:00')).toBe('B');
+    expect(await turno('2026-12-14 23:30')).toBe('C');
+    expect(await turno('2026-12-15 05:59')).toBe('C'); // começou na segunda
+    expect(await turno('2026-12-19 03:00')).toBe('C'); // sábado de madrugada: o C de sexta
+    expect(await turno('2026-12-19 10:00')).toBeNull(); // sábado
+    expect(await turno('2026-12-14 05:00')).toBeNull(); // domingo não tem o C
+    expect(await turno('2026-12-21 08:00')).toBe('Geral'); // versão nova
+    expect(await turno('2026-12-22 05:00')).toBeNull(); // a nova não tem turno da noite
+    await db.c.query(`set timezone to default`);
   });
 
   it('uma OP tem no máximo uma reserva aberta', async () => {

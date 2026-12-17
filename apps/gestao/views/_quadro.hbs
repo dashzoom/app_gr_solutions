@@ -1,0 +1,19 @@
+<div class="flex gap-1 text-[10px]">
+  <div class="w-9 shrink-0">
+    <div class="mb-1 h-4"></div>
+    <div class="relative h-48 suave">
+      <span class="absolute right-1 top-0">00h</span><span class="absolute right-1 top-1/4 -translate-y-1/2">06h</span><span class="absolute right-1 top-1/2 -translate-y-1/2">12h</span><span class="absolute right-1 top-3/4 -translate-y-1/2">18h</span><span class="absolute bottom-0 right-1">24h</span>
+    </div>
+  </div>
+  {{#each quadro}}
+  <div class="min-w-0 flex-1">
+    <div class="mb-1 h-4 text-center font-semibold suave">{{dia}}</div>
+    <div class="relative h-48 overflow-hidden rounded-md bg-gray-100 dark:bg-white/5">
+      <div class="absolute inset-x-0 top-1/4 border-t border-dashed border-gray-300 dark:border-white/10"></div>
+      <div class="absolute inset-x-0 top-1/2 border-t border-dashed border-gray-300 dark:border-white/10"></div>
+      <div class="absolute inset-x-0 top-3/4 border-t border-dashed border-gray-300 dark:border-white/10"></div>
+      {{#each blocos}}<div class="absolute inset-x-0.5 overflow-hidden rounded-sm px-1 font-semibold leading-tight text-white" style="top: {{topo}}%; height: {{altura}}%; background: {{cor}}" title="{{titulo}}">{{nome}}</div>{{/each}}
+    </div>
+  </div>
+  {{/each}}
+</div>

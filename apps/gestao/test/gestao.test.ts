@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { semear } from '../../core/test/semente.js';
 import { diferencas } from '../src/auditoria.js';
 import { GestaoPg } from '../src/banco.js';
+import { HorariosPg } from '../src/horarios.js';
 import { ProdutosPg } from '../src/produtos.js';
 import { garantirAdmin } from '../src/inicial.js';
 import { Monitor, resumirHardware } from '../src/monitor.js';
@@ -154,6 +155,7 @@ describe.skipIf(!disponivel)('gerenciamento da unidade', () => {
     dados = new GestaoPg(db, 'u1');
     const app = criarServidor({
       produtos: new ProdutosPg(db, dados),
+      horarios: new HorariosPg(db, dados),
       dados,
       sessoes: new Sessoes('s'.repeat(32), 3_600_000),
       monitor: new Monitor('u1'),
@@ -415,6 +417,85 @@ describe.skipIf(!disponivel)('gerenciamento da unidade', () => {
       antes: { codigo: `…${bia.codigo.slice(-4)}` },
       depois: { codigo: `…${depois.codigo.slice(-4)}` },
     });
+  });
+
+  it('grade de horários: primeira no passado, versões novas a partir de hoje, sobreposição e turno nos relatórios', async () => {
+    const n = await entrarAdmin();
+    const turnos = (l: [string, string, string, number[]][]) =>
+      JSON.stringify(
+        l.map(([nome, inicio, fim, dias]) => ({ nome, inicio, fim, dias, cor: null })),
+      );
+    const todos = [0, 1, 2, 3, 4, 5, 6];
+    const primeira = await n.pedir('/horarios', {
+      vigencia: '2026-01-01',
+      descricao: 'Dia e noite',
+      turnos: turnos([
+        ['Dia', '06:00', '18:00', todos],
+        ['Noite', '18:00', '06:00', todos],
+      ]),
+    });
+    expect(primeira.local).toMatch(/^\/horarios\?ok=/);
+    const [g] = await linhas(`select id from grade_horario where vigencia_inicio = '2026-01-01'`);
+    // já vale desde antes de hoje: editar leva a uma versão nova a partir dela
+    const editar = await n.pedir(`/horarios/${g.id}`);
+    expect(editar.local).toBe(`/horarios/nova?de=${g.id}`);
+    const passada = await n.pedir('/horarios', {
+      vigencia: '2026-02-01',
+      turnos: turnos([['Geral', '07:00', '17:00', [1, 2, 3, 4, 5]]]),
+    });
+    expect(passada.html).toContain('começa hoje ou depois');
+    const sobreposta = await n.pedir('/horarios', {
+      vigencia: '2099-01-01',
+      turnos: turnos([
+        ['1º', '06:00', '14:00', [3]],
+        ['Manutenção', '13:00', '15:00', [3]],
+      ]),
+    });
+    expect(sobreposta.status).toBe(400);
+    expect(sobreposta.html).toContain('se sobrepõem na quarta entre 13:00 e 14:00');
+    await n.pedir('/horarios', {
+      vigencia: '2099-01-01',
+      turnos: turnos([['Geral', '07:00', '17:00', [1, 2, 3, 4, 5]]]),
+    });
+    const [futura] = await linhas(
+      `select id from grade_horario where vigencia_inicio = '2099-01-01'`,
+    );
+    const tela = await n.pedir('/horarios');
+    expect(tela.html).toContain('valendo');
+    expect(tela.html).toMatch(/começa em \d+ dia/);
+    await n.pedir(`/horarios/${futura.id}`, {
+      vigencia: '2099-01-02',
+      turnos: turnos([['Geral', '08:00', '18:00', [1, 2, 3, 4, 5]]]),
+    });
+    const t = await linhas(
+      `select to_char(hora_inicio, 'HH24:MI') as ini from grade_turno
+        where grade_horario_id = $1 and excluido_em is null`,
+      [futura.id],
+    );
+    expect(t).toEqual([{ ini: '08:00' }]);
+    await n.pedir(`/horarios/${futura.id}/excluir`, {});
+    const [ex] = await linhas(
+      `select excluido_em is not null as x from grade_horario where id = $1`,
+      [futura.id],
+    );
+    expect(ex.x).toBe(true);
+    const naoExclui = await n.pedir(`/horarios/${g.id}/excluir`, {});
+    expect(naoExclui.html).toContain('Só se exclui versão futura');
+
+    // a grade cobre o dia inteiro: todo envase cai em Dia ou Noite
+    const rel = await n.pedir('/relatorios?por=turno&de=2000-01-01&ate=2099-12-31');
+    expect(rel.status).toBe(200);
+    expect(rel.html).not.toContain('Fora de turno');
+    expect(rel.html).toMatch(/>(Dia|Noite)</);
+    const painel = await n.pedir('/');
+    expect(painel.html).toMatch(/Turno (Dia|Noite)/);
+    const aud = await linhas(`select acao from auditoria where entidade = 'grade_horario'`);
+    expect(aud.map((a) => a.acao).sort()).toEqual([
+      'horario.criar',
+      'horario.criar',
+      'horario.editar',
+      'horario.excluir',
+    ]);
   });
 
   it('parâmetros: valor da unidade, próprio da estação e volta ao padrão', async () => {

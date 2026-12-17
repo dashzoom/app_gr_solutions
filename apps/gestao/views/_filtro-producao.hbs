@@ -22,8 +22,10 @@
       <option value="todos" {{#if (eq f.status 'todos')}}selected{{/if}}>Todos</option>
     </select></label>
   {{#if por}}<input type="hidden" name="por" value="{{por}}">{{/if}}
+  {{#if f.turno}}<input type="hidden" name="turno" value="{{f.turno}}">{{/if}}
   <div class="flex items-end gap-2">
     <button class="botao-primario"><span class="icone">filter_alt</span>Filtrar</button>
     <a href="{{acao}}" class="botao px-3">Hoje</a>
   </div>
 </form>
+{{#if f.turno}}<div class="-mt-2 mb-4"><span class="pilula-ativa inline-flex items-center gap-1"><span class="icone text-base">schedule</span>Turno: {{#if (eq f.turno '-')}}fora de turno{{else}}{{f.turno}}{{/if}}</span> <a href="{{acao}}?{{sem_turno}}" class="link ml-2 text-sm">tirar o filtro de turno</a></div>{{/if}}

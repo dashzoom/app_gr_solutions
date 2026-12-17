@@ -1,4 +1,4 @@
-{{#> cabecalho icone="dashboard" sobre=(concat "Unidade " unidade.codigo) titulo=unidade.nome descricao="Situação das estações, dos serviços e do hardware de cada IHM."}}<a href="/" class="botao"><span class="icone">refresh</span>Atualizar</a>{{/cabecalho}}
+{{#> cabecalho icone="dashboard" sobre=(concat "Unidade " unidade.codigo) titulo=unidade.nome descricao="Situação das estações, dos serviços e do hardware de cada IHM."}}<span class="selo-neutro self-center px-3 py-1.5 text-sm"><span class="icone text-base">schedule</span>{{#if turno}}Turno {{turno}}{{else}}Fora de turno{{/if}}</span><a href="/" class="botao"><span class="icone">refresh</span>Atualizar</a>{{/cabecalho}}
 {{#unless estacoes.length}}
   <div class="cartao ">Nenhuma estação cadastrada. <a href="/estacoes/nova" class="link underline">Cadastrar a primeira</a>.</div>
 {{/unless}}

@@ -33,8 +33,10 @@ import {
   texto,
   uuidOuNulo,
 } from './formularios.js';
+import type { HorariosPg } from './horarios.js';
 import type { ProdutosPg } from './produtos.js';
 import { PASTA_PUBLIC, render } from './render.js';
+import { rotasHorarios } from './rotas-horarios.js';
 import { rotasProdutos } from './rotas-produtos.js';
 import { COOKIE, Sessoes, lerCookie } from './sessao.js';
 
@@ -83,6 +85,12 @@ const MENU: { grupo: string; itens: ItemMenu[] }[] = [
         icone: 'tune',
         permissao: 'config.estacao.editar',
       },
+      {
+        caminho: '/horarios',
+        rotulo: 'Grade de horários',
+        icone: 'schedule',
+        permissao: 'config.horario.editar',
+      },
     ],
   },
   {
@@ -112,6 +120,7 @@ const PERMISSOES_GESTAO = new Set<string>([...AREAS.map((a) => a.permissao), 'pr
 export type OpcoesServidor = {
   dados: GestaoPg;
   produtos: ProdutosPg;
+  horarios: HorariosPg;
   sessoes: Sessoes;
   monitor: Monitor;
   log: Registro;
@@ -192,6 +201,7 @@ function lerFiltroProducao(q: Record<string, unknown>): FiltroProducao {
     operadorId: uuid(q.operador),
     op: filtro(q.op),
     status,
+    turno: filtro(q.turno),
   };
 }
 
@@ -206,6 +216,7 @@ function queryFiltro(f: FiltroProducao, extra: Record<string, string> = {}): str
     operador: f.operadorId,
     op: f.op,
     status: f.status === 'concluido' ? null : f.status,
+    turno: f.turno,
     ...extra,
   }))
     if (v) p.set(k, v);
@@ -310,7 +321,7 @@ function lerValor(
 }
 
 export function criarServidor(o: OpcoesServidor): express.Express {
-  const { dados, produtos, sessoes, monitor, log } = o;
+  const { dados, produtos, horarios, sessoes, monitor, log } = o;
   const app = express();
   app.disable('x-powered-by');
   app.use(express.static(PASTA_PUBLIC, { maxAge: '1h' }));
@@ -460,9 +471,14 @@ export function criarServidor(o: OpcoesServidor): express.Express {
   // ---------- painel ----------
 
   app.get('/', async (_req, res) => {
-    const [unidade, estacoes] = await Promise.all([dados.unidade(), dados.resumoEstacoes()]);
+    const [unidade, estacoes, turno] = await Promise.all([
+      dados.unidade(),
+      dados.resumoEstacoes(),
+      horarios.turnoAtual(),
+    ]);
     pagina(res, 'painel', {
       unidade,
+      turno,
       estacoes: estacoes.map((e) => {
         const s = monitor.estacao(e.codigo);
         const servicos = Object.entries(s.servicos).map(([nome, v]) => ({
@@ -1027,16 +1043,19 @@ export function criarServidor(o: OpcoesServidor): express.Express {
             : `/relatorios/envases?${queryFiltro(
                 por === 'dia'
                   ? { ...f, de: g.chave, ate: g.chave }
-                  : {
-                      ...f,
-                      estacaoId: por === 'estacao' ? g.chave : f.estacaoId,
-                      produtoId: por === 'produto' ? g.chave : f.produtoId,
-                      operadorId: por === 'operador' ? g.chave : f.operadorId,
-                    },
+                  : por === 'turno'
+                    ? { ...f, turno: g.chave }
+                    : {
+                        ...f,
+                        estacaoId: por === 'estacao' ? g.chave : f.estacaoId,
+                        produtoId: por === 'produto' ? g.chave : f.produtoId,
+                        operadorId: por === 'operador' ? g.chave : f.operadorId,
+                      },
               )}`,
       })),
       q: queryFiltro(f, { por }),
       q_envases: queryFiltro(f),
+      sem_turno: queryFiltro({ ...f, turno: null }, { por }),
     });
   });
 
@@ -1082,6 +1101,7 @@ export function criarServidor(o: OpcoesServidor): express.Express {
     pagina(res, 'relatorio-envases', {
       f,
       ...opcoes,
+      sem_turno: queryFiltro({ ...f, turno: null }),
       linhas: linhas.map((l) => ({
         ...l,
         desvio: l.peso_envasado === null ? null : l.peso_envasado - l.peso_alvo,
@@ -1102,6 +1122,7 @@ export function criarServidor(o: OpcoesServidor): express.Express {
       csv(
         [
           'Início',
+          'Turno',
           'Estação',
           'OP',
           'OP manual',
@@ -1119,6 +1140,7 @@ export function criarServidor(o: OpcoesServidor): express.Express {
         ],
         linhas.map((l) => [
           l.inicio,
+          l.turno,
           l.estacao,
           l.op_codigo,
           l.op_manual ? 'sim' : 'não',
@@ -1157,6 +1179,7 @@ export function criarServidor(o: OpcoesServidor): express.Express {
       operadorId: null,
       op: codigo,
       status: 'todos',
+      turno: null,
     };
     const { linhas, mais } = await dados.envasesProducao(f, 1);
     // Planejado (estrutura da OP) e consumido (consumos dos envases), por item.
@@ -1370,7 +1393,9 @@ export function criarServidor(o: OpcoesServidor): express.Express {
     }
   });
 
-  rotasProdutos(app, dados, produtos, { pagina, exigir, auditar, voltar });
+  const ferramentas = { pagina, exigir, auditar, voltar };
+  rotasProdutos(app, dados, produtos, ferramentas);
+  rotasHorarios(app, horarios, ferramentas);
 
   // ---------- erros ----------
 

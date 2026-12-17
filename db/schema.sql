@@ -1,7 +1,7 @@
 -- Estrutura do banco do envase (estação, unidade e global usam o mesmo schema).
 -- GERADO por "npm run db:schema" a partir das migrations: não edite à mão.
 -- Para mudar o banco, crie uma migration em packages/migrations/sql e gere de novo.
--- Migrations: 0001_fundacao.sql, 0002_modelo.sql, 0003_papeis_padrao.sql, 0004_parametros_consumo.sql, 0005_embalagem_estacao.sql, 0006_auditoria_ver.sql, 0007_no_estacao.sql, 0008_produtos.sql
+-- Migrations: 0001_fundacao.sql, 0002_modelo.sql, 0003_papeis_padrao.sql, 0004_parametros_consumo.sql, 0005_embalagem_estacao.sql, 0006_auditoria_ver.sql, 0007_no_estacao.sql, 0008_produtos.sql, 0009_grade_horario.sql
 
 --
 -- PostgreSQL database dump
@@ -137,6 +137,43 @@ CREATE FUNCTION public.envase_sync_origem() RETURNS text
     LANGUAGE sql STABLE
     AS $$
   select coalesce(nullif(current_setting('envase.sync_origem', true), ''), 'local')
+$$;
+
+--
+-- Name: envase_turno(uuid, timestamp with time zone); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.envase_turno(p_unidade uuid, p_ts timestamp with time zone) RETURNS text
+    LANGUAGE sql STABLE
+    AS $$
+  with local as (
+    select p_ts::timestamp as t
+  ), candidatos as (
+    -- o turno que começou hoje
+    select t.nome, t.ordem, 0 as recuo
+      from local l
+      join grade_horario g on g.id = (
+        select id from grade_horario
+         where unidade_id = p_unidade and excluido_em is null and vigencia_inicio <= l.t::date
+         order by vigencia_inicio desc limit 1)
+      join grade_turno t on t.grade_horario_id = g.id and t.excluido_em is null
+     where extract(dow from l.t)::smallint = any (t.dias)
+       and l.t::time >= t.hora_inicio
+       and (t.hora_fim <= t.hora_inicio or l.t::time < t.hora_fim)
+    union all
+    -- o turno que começou ontem e passa da meia-noite
+    select t.nome, t.ordem, 1
+      from local l
+      join grade_horario g on g.id = (
+        select id from grade_horario
+         where unidade_id = p_unidade and excluido_em is null and vigencia_inicio <= (l.t - interval '1 day')::date
+         order by vigencia_inicio desc limit 1)
+      join grade_turno t on t.grade_horario_id = g.id and t.excluido_em is null
+     where extract(dow from l.t - interval '1 day')::smallint = any (t.dias)
+       and t.hora_fim <= t.hora_inicio
+       and l.t::time < t.hora_fim
+  )
+  select nome from candidatos order by recuo, ordem limit 1
 $$;
 
 --
@@ -379,6 +416,45 @@ CREATE TABLE public.evento (
     tipo text NOT NULL,
     dados jsonb DEFAULT '{}'::jsonb NOT NULL,
     ts timestamp with time zone DEFAULT now() NOT NULL
+);
+
+--
+-- Name: grade_horario; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.grade_horario (
+    id uuid DEFAULT public.uuid_generate_v7() NOT NULL,
+    origem_no_id uuid DEFAULT public.envase_no_id() NOT NULL,
+    versao bigint DEFAULT 1 NOT NULL,
+    criado_em timestamp with time zone DEFAULT now() NOT NULL,
+    atualizado_em timestamp with time zone DEFAULT now() NOT NULL,
+    excluido_em timestamp with time zone,
+    unidade_id uuid NOT NULL,
+    vigencia_inicio date NOT NULL,
+    descricao text
+);
+
+--
+-- Name: grade_turno; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.grade_turno (
+    id uuid DEFAULT public.uuid_generate_v7() NOT NULL,
+    origem_no_id uuid DEFAULT public.envase_no_id() NOT NULL,
+    versao bigint DEFAULT 1 NOT NULL,
+    criado_em timestamp with time zone DEFAULT now() NOT NULL,
+    atualizado_em timestamp with time zone DEFAULT now() NOT NULL,
+    excluido_em timestamp with time zone,
+    grade_horario_id uuid NOT NULL,
+    ordem smallint DEFAULT 0 NOT NULL,
+    nome text NOT NULL,
+    hora_inicio time without time zone NOT NULL,
+    hora_fim time without time zone NOT NULL,
+    dias smallint[] NOT NULL,
+    cor smallint,
+    CONSTRAINT grade_turno_check CHECK ((hora_inicio <> hora_fim)),
+    CONSTRAINT grade_turno_cor_check CHECK (((cor >= 0) AND (cor <= 5))),
+    CONSTRAINT grade_turno_dias_check CHECK ((dias <@ ARRAY[(0)::smallint, (1)::smallint, (2)::smallint, (3)::smallint, (4)::smallint, (5)::smallint, (6)::smallint]))
 );
 
 --
@@ -929,6 +1005,20 @@ ALTER TABLE ONLY public.evento
     ADD CONSTRAINT evento_pkey PRIMARY KEY (id);
 
 --
+-- Name: grade_horario grade_horario_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.grade_horario
+    ADD CONSTRAINT grade_horario_pkey PRIMARY KEY (id);
+
+--
+-- Name: grade_turno grade_turno_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.grade_turno
+    ADD CONSTRAINT grade_turno_pkey PRIMARY KEY (id);
+
+--
 -- Name: impressora impressora_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1144,6 +1234,18 @@ CREATE UNIQUE INDEX estrutura_op_produto ON public.estrutura_ordem_producao USIN
 CREATE INDEX evento_estacao_ts ON public.evento USING btree (estacao_id, ts);
 
 --
+-- Name: grade_horario_vigencia; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX grade_horario_vigencia ON public.grade_horario USING btree (unidade_id, vigencia_inicio) WHERE (excluido_em IS NULL);
+
+--
+-- Name: grade_turno_grade; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX grade_turno_grade ON public.grade_turno USING btree (grade_horario_id);
+
+--
 -- Name: ordem_producao_codigo; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1316,6 +1418,18 @@ CREATE TRIGGER antes_gravar BEFORE INSERT OR UPDATE ON public.etiqueta FOR EACH 
 --
 
 CREATE TRIGGER antes_gravar BEFORE INSERT OR UPDATE ON public.evento FOR EACH ROW EXECUTE FUNCTION public.envase_antes_gravar();
+
+--
+-- Name: grade_horario antes_gravar; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER antes_gravar BEFORE INSERT OR UPDATE ON public.grade_horario FOR EACH ROW EXECUTE FUNCTION public.envase_antes_gravar();
+
+--
+-- Name: grade_turno antes_gravar; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER antes_gravar BEFORE INSERT OR UPDATE ON public.grade_turno FOR EACH ROW EXECUTE FUNCTION public.envase_antes_gravar();
 
 --
 -- Name: impressora antes_gravar; Type: TRIGGER; Schema: public; Owner: -
@@ -1492,6 +1606,18 @@ CREATE TRIGGER bloquear_delete BEFORE DELETE ON public.etiqueta FOR EACH ROW EXE
 CREATE TRIGGER bloquear_delete BEFORE DELETE ON public.evento FOR EACH ROW EXECUTE FUNCTION public.envase_bloquear_delete();
 
 --
+-- Name: grade_horario bloquear_delete; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER bloquear_delete BEFORE DELETE ON public.grade_horario FOR EACH ROW EXECUTE FUNCTION public.envase_bloquear_delete();
+
+--
+-- Name: grade_turno bloquear_delete; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER bloquear_delete BEFORE DELETE ON public.grade_turno FOR EACH ROW EXECUTE FUNCTION public.envase_bloquear_delete();
+
+--
 -- Name: impressora bloquear_delete; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -1664,6 +1790,18 @@ CREATE TRIGGER depois_gravar AFTER INSERT OR UPDATE ON public.etiqueta FOR EACH 
 --
 
 CREATE TRIGGER depois_gravar AFTER INSERT OR UPDATE ON public.evento FOR EACH ROW EXECUTE FUNCTION public.envase_depois_gravar();
+
+--
+-- Name: grade_horario depois_gravar; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER depois_gravar AFTER INSERT OR UPDATE ON public.grade_horario FOR EACH ROW EXECUTE FUNCTION public.envase_depois_gravar();
+
+--
+-- Name: grade_turno depois_gravar; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER depois_gravar AFTER INSERT OR UPDATE ON public.grade_turno FOR EACH ROW EXECUTE FUNCTION public.envase_depois_gravar();
 
 --
 -- Name: impressora depois_gravar; Type: TRIGGER; Schema: public; Owner: -
@@ -1906,6 +2044,20 @@ ALTER TABLE ONLY public.etiqueta
 
 ALTER TABLE ONLY public.evento
     ADD CONSTRAINT evento_estacao_id_fkey FOREIGN KEY (estacao_id) REFERENCES public.estacao(id);
+
+--
+-- Name: grade_horario grade_horario_unidade_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.grade_horario
+    ADD CONSTRAINT grade_horario_unidade_id_fkey FOREIGN KEY (unidade_id) REFERENCES public.unidade(id);
+
+--
+-- Name: grade_turno grade_turno_grade_horario_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.grade_turno
+    ADD CONSTRAINT grade_turno_grade_horario_id_fkey FOREIGN KEY (grade_horario_id) REFERENCES public.grade_horario(id);
 
 --
 -- Name: impressora impressora_estacao_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -

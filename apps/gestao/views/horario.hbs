@@ -1,0 +1,37 @@
+<div class="mx-auto max-w-5xl">
+  <a href="/horarios" class="voltar"><span class="icone">arrow_back</span>Grade de horários</a>
+  <h1 class="titulo">{{#if id}}Editar a versão da grade{{else}}Nova versão da grade{{/if}}</h1>
+  {{#if origem}}<p class="mt-1 text-sm suave">{{origem}}: a versão atual continua valendo até a véspera da vigência desta.</p>{{/if}}
+  {{#if erro}}<div class="aviso-erro mb-4 mt-3"><span class="icone">error</span>{{erro}}</div>{{/if}}
+
+  <form method="post" action="/horarios{{#if id}}/{{id}}{{/if}}" id="form-grade" class="mt-4 flex flex-col gap-4">
+    <div class="cartao grid gap-4 sm:grid-cols-[12rem_minmax(0,1fr)]">
+      <label><span class="rotulo">Vigência (a partir de)</span><input class="campo" type="date" name="vigencia" value="{{valores.vigencia}}" required></label>
+      <label><span class="rotulo">Descrição</span><input class="campo" name="descricao" value="{{valores.descricao}}" maxlength="200" placeholder="Ex.: horário de verão, turno extra aos sábados"></label>
+    </div>
+
+    <div class="grid gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+      <div class="cartao">
+        <div class="mb-3 flex items-center justify-between gap-2">
+          <div class="subtitulo">Turnos</div>
+          <button type="button" class="botao" data-acao="novo"><span class="icone">add</span>Novo turno</button>
+        </div>
+        <div id="turnos" class="flex flex-col gap-3"></div>
+        <p class="ajuda mt-3">Fim antes do início: o turno termina no dia seguinte. Dois turnos não podem valer ao mesmo tempo; encostar pode (14:00 e 14:00).</p>
+      </div>
+      <div class="cartao">
+        <div class="subtitulo mb-3">Prévia da semana</div>
+        <div id="previa"></div>
+      </div>
+    </div>
+
+    <input type="hidden" name="turnos" id="turnos-campo">
+    <div class="flex gap-2">
+      <button class="botao-primario"><span class="icone">save</span>Salvar</button>
+      <a href="/horarios" class="botao">Cancelar</a>
+    </div>
+  </form>
+</div>
+<script type="application/json" id="turnos-iniciais">{{{turnos_json}}}</script>
+<script type="application/json" id="paleta">{{{paleta_json}}}</script>
+<script src="/js/grade.js?v={{versao_assets}}"></script>

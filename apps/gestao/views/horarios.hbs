@@ -1,0 +1,25 @@
+{{#> cabecalho icone="schedule" titulo="Grade de horários" descricao="Horário de funcionamento e turnos da unidade. Mudar a grade cria uma versão nova; as anteriores ficam no histórico."}}<a href="/horarios/nova" class="botao-primario"><span class="icone">add</span>Nova versão da grade</a>{{/cabecalho}}
+
+{{#if vazia}}
+<div class="cartao text-center">
+  <span class="icone text-4xl acento">schedule</span>
+  <p class="mt-2 font-semibold">Nenhuma grade cadastrada.</p>
+  <p class="text-sm suave">Sem grade, os envases ficam sem turno nos relatórios.</p>
+  <a href="/horarios/nova" class="botao-primario mt-4"><span class="icone">add</span>Cadastrar a grade</a>
+</div>
+{{else}}
+<div class="mb-4 aviso-info"><span class="icone">schedule</span><span>{{#if turno_atual}}Agora é o turno <b>{{turno_atual}}</b>.{{else}}Agora está fora de turno.{{/if}}</span></div>
+<div class="flex flex-col gap-4">
+  {{#if ativa}}{{#with ativa}}{{> versao-grade}}{{/with}}{{else}}<div class="cartao suave">Nenhuma versão valendo hoje (a primeira começa no futuro).</div>{{/if}}
+  {{#if futuras.length}}
+    <h2 class="text-lg font-bold">Próximas</h2>
+    {{#each futuras}}{{> versao-grade}}{{/each}}
+  {{/if}}
+  {{#if historico.length}}
+  <details class="cartao">
+    <summary class="font-bold">Histórico ({{historico.length}})</summary>
+    <div class="mt-4 flex flex-col gap-4">{{#each historico}}{{> versao-grade}}{{/each}}</div>
+  </details>
+  {{/if}}
+</div>
+{{/if}}
