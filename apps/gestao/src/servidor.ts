@@ -25,31 +25,61 @@ import { COOKIE, Sessoes, lerCookie } from './sessao.js';
 
 const COOKIE_QUIOSQUE = 'envase_quiosque';
 
-const AREAS = [
+// Menu lateral em grupos, como na plataforma OEE Box. Item sem permissão: todo usuário da gestão.
+type ItemMenu = { caminho: string; rotulo: string; icone: string; permissao?: string };
+const MENU: { grupo: string; itens: ItemMenu[] }[] = [
   {
-    caminho: '/relatorios',
-    rotulo: 'Relatórios',
-    icone: 'analytics',
-    permissao: 'relatorio.ver',
+    grupo: 'Gerenciamento',
+    itens: [
+      { caminho: '/', rotulo: 'Painel', icone: 'dashboard' },
+      {
+        caminho: '/relatorios',
+        rotulo: 'Relatórios',
+        icone: 'analytics',
+        permissao: 'relatorio.ver',
+      },
+    ],
   },
   {
-    caminho: '/estacoes',
-    rotulo: 'Estações',
-    icone: 'precision_manufacturing',
-    permissao: 'config.estacao.editar',
+    grupo: 'Configurações',
+    itens: [
+      {
+        caminho: '/estacoes',
+        rotulo: 'Estações e válvulas',
+        icone: 'precision_manufacturing',
+        permissao: 'config.estacao.editar',
+      },
+      { caminho: '/clps', rotulo: 'CLP', icone: 'memory', permissao: 'config.clp.editar' },
+      {
+        caminho: '/parametros',
+        rotulo: 'Parâmetros',
+        icone: 'tune',
+        permissao: 'config.estacao.editar',
+      },
+    ],
   },
-  { caminho: '/valvulas', rotulo: 'Válvulas', icone: 'valve', permissao: 'config.valvula.editar' },
-  { caminho: '/clps', rotulo: 'CLP', icone: 'memory', permissao: 'config.clp.editar' },
   {
-    caminho: '/parametros',
-    rotulo: 'Parâmetros',
-    icone: 'tune',
-    permissao: 'config.estacao.editar',
+    grupo: 'Acesso',
+    itens: [
+      { caminho: '/usuarios', rotulo: 'Usuários', icone: 'group', permissao: 'usuario.gerenciar' },
+      { caminho: '/papeis', rotulo: 'Papéis', icone: 'badge', permissao: 'usuario.gerenciar' },
+    ],
   },
-  { caminho: '/usuarios', rotulo: 'Usuários', icone: 'group', permissao: 'usuario.gerenciar' },
-  { caminho: '/papeis', rotulo: 'Papéis', icone: 'badge', permissao: 'usuario.gerenciar' },
-  { caminho: '/auditoria', rotulo: 'Auditoria', icone: 'history', permissao: 'auditoria.ver' },
-] as const;
+  {
+    grupo: 'Outros',
+    itens: [
+      { caminho: '/auditoria', rotulo: 'Auditoria', icone: 'history', permissao: 'auditoria.ver' },
+    ],
+  },
+];
+const AREAS = MENU.flatMap((g) => g.itens).filter(
+  (i): i is ItemMenu & { permissao: string } => i.permissao !== undefined,
+);
+/** O item do menu de um caminho: o de prefixo mais longo (/ só vale para o painel). */
+const itemAtivo = (caminho: string) =>
+  MENU.flatMap((g) => g.itens)
+    .filter((i) => (i.caminho === '/' ? caminho === '/' : caminho.startsWith(i.caminho)))
+    .sort((x, y) => y.caminho.length - x.caminho.length)[0]?.caminho;
 const PERMISSOES_GESTAO = new Set<string>([...AREAS.map((a) => a.permissao), 'producao.ver']);
 
 export type OpcoesServidor = {
@@ -319,15 +349,16 @@ export function criarServidor(o: OpcoesServidor): express.Express {
       render(nome, {
         ...ctx,
         quiosque: l.quiosque,
-        painel_ativo: res.req.path === '/',
         operacao_url: o.operacaoUrl,
         versao: o.versao,
         usuario: s ? { nome: s.nome } : null,
         menu: s
-          ? AREAS.filter((a) => s.permissoes.has(a.permissao)).map((a) => ({
-              ...a,
-              ativo: res.req.path.startsWith(a.caminho),
-            }))
+          ? MENU.map((g) => ({
+              grupo: g.grupo,
+              itens: g.itens
+                .filter((i) => !i.permissao || s.permissoes.has(i.permissao))
+                .map((i) => ({ ...i, ativo: i.caminho === itemAtivo(res.req.path) })),
+            })).filter((g) => g.itens.length)
           : [],
         ok: typeof res.req.query.ok === 'string' ? res.req.query.ok : null,
       }),

@@ -1,7 +1,4 @@
-<div class="mb-4">
-  <h1 class="titulo">Auditoria</h1>
-  <p class="mt-1 text-sm text-dz-cinza/70">Logins, alterações de configuração e ações de supervisor, no gerenciamento e nas estações.</p>
-</div>
+{{#> cabecalho icone="history" titulo="Auditoria" descricao="Logins, alterações de configuração e ações de supervisor, no gerenciamento e nas estações."}}{{/cabecalho}}
 <form method="get" action="/auditoria" class="cartao mb-4 grid gap-3 sm:grid-cols-3 xl:grid-cols-6">
   <label><span class="rotulo">De</span><input class="campo" type="date" name="de" value="{{f.de}}"></label>
   <label><span class="rotulo">Até</span><input class="campo" type="date" name="ate" value="{{f.ate}}"></label>
@@ -27,23 +24,23 @@
     <tbody>
       {{#each linhas}}
       <tr class="align-top">
-        <td class="whitespace-nowrap text-dz-cinza/70">{{data ts}}</td>
-        <td class="font-semibold">{{#if usuario}}{{usuario}}{{else}}<span class="text-dz-cinza/40">—</span>{{/if}}</td>
-        <td>{{#if (eq onde 'unidade')}}<span class="selo-neutro">unidade</span>{{else if onde}}<span class="selo-neutro">{{onde}}</span>{{else}}<span class="text-dz-cinza/40">—</span>{{/if}}</td>
+        <td class="whitespace-nowrap suave">{{data ts}}</td>
+        <td class="font-semibold">{{#if usuario}}{{usuario}}{{else}}<span class="apagado">—</span>{{/if}}</td>
+        <td>{{#if (eq onde 'unidade')}}<span class="selo-neutro">unidade</span>{{else if onde}}<span class="selo-neutro">{{onde}}</span>{{else}}<span class="apagado">—</span>{{/if}}</td>
         <td>
-          <div class="{{#if (eq acao 'login.falhou')}}text-amber-300{{/if}}">{{rotulo}}{{#if registro}} <span class="text-dz-cinza/70">· {{registro}}</span>{{/if}}</div>
+          <div class="{{#if (eq acao 'login.falhou')}}texto-aviso{{/if}}">{{rotulo}}{{#if registro}} <span class="suave">· {{registro}}</span>{{/if}}</div>
           {{#if mudancas.length}}
           <details class="mt-1 text-sm">
-            <summary class="cursor-pointer text-dz-ciano">{{mudancas.length}} campo(s)</summary>
+            <summary class="link">{{mudancas.length}} campo(s)</summary>
             <ul class="mt-1 space-y-0.5">
-              {{#each mudancas}}<li><span class="text-dz-cinza/60">{{campo}}:</span> {{#if antes}}<span class="line-through decoration-white/30 text-dz-cinza/60">{{antes}}</span> → {{/if}}{{depois}}</li>{{/each}}
+              {{#each mudancas}}<li><span class="suave">{{campo}}:</span> {{#if antes}}<span class="line-through decoration-gray-400 suave">{{antes}}</span> → {{/if}}{{depois}}</li>{{/each}}
             </ul>
           </details>
           {{/if}}
         </td>
       </tr>
       {{else}}
-      <tr><td colspan="4" class="py-6 text-center text-dz-cinza/60">Nada no período com esses filtros.</td></tr>
+      <tr><td colspan="4" class="py-6 text-center suave">Nada no período com esses filtros.</td></tr>
       {{/each}}
     </tbody>
   </table>

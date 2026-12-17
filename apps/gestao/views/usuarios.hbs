@@ -1,7 +1,4 @@
-<div class="mb-5 flex flex-wrap items-center justify-between gap-2">
-  <h1 class="titulo">Usuários</h1>
-  <a href="/usuarios/novo" class="botao-primario"><span class="icone">person_add</span>Novo usuário</a>
-</div>
+{{#> cabecalho icone="group" titulo="Usuários" descricao="Quem entra nas estações e no gerenciamento, com o crachá e os papéis de cada um."}}<a href="/usuarios/novo" class="botao-primario"><span class="icone">person_add</span>Novo usuário</a>{{/cabecalho}}
 <div class="cartao overflow-x-auto p-0">
   <table class="tabela">
     <thead><tr><th>Nome</th><th>Crachá</th><th>Login (PIN)</th><th>Senha</th><th>Papéis</th><th>Situação</th><th></th></tr></thead>
@@ -10,7 +7,7 @@
       <tr class="{{#unless ativo}}opacity-60{{/unless}}">
         <td class="font-semibold">{{nome}}</td>
         <td class="font-mono">{{codigo}}</td>
-        <td class="font-mono">{{#if login}}{{login}}{{else}}<span class="text-dz-cinza/40">—</span>{{/if}}</td>
+        <td class="font-mono">{{#if login}}{{login}}{{else}}<span class="apagado">—</span>{{/if}}</td>
         <td>{{#if tem_senha}}<span class="selo-ok">definida</span>{{else}}<span class="selo-neutro">sem senha</span>{{/if}}</td>
         <td>{{#if papeis}}{{papeis}}{{else}}<span class="selo-aviso">nenhum</span>{{/if}}</td>
         <td>{{#if ativo}}<span class="selo-ok">Ativo</span>{{else}}<span class="selo-neutro">Inativo</span>{{/if}}</td>

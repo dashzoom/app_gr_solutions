@@ -1,5 +1,5 @@
 <div class="mx-auto max-w-3xl">
-  <a href="/usuarios" class="mb-3 inline-flex items-center gap-1 text-sm text-dz-cinza/70 hover:text-white"><span class="icone text-base">arrow_back</span>Usuários</a>
+  <a href="/usuarios" class="voltar"><span class="icone">arrow_back</span>Usuários</a>
   <h1 class="titulo mb-4">{{#if id}}{{valores.nome}}{{else}}Novo usuário{{/if}}</h1>
   {{#if erro}}<div class="aviso-erro mb-4">{{erro}}</div>{{/if}}
   <form method="post" action="/usuarios{{#if id}}/{{id}}{{/if}}" class="cartao grid gap-4 sm:grid-cols-2">
@@ -7,7 +7,7 @@
     <label><span class="rotulo">Crachá (código lido no leitor)</span><input class="campo font-mono" name="codigo" value="{{valores.codigo}}" required maxlength="64" autocapitalize="off" spellcheck="false"></label>
     <label><span class="rotulo">Login (PIN)</span><input class="campo font-mono" name="login" value="{{valores.login}}" maxlength="64" autocapitalize="off" spellcheck="false">
       <span class="ajuda block">O operador entra na IHM com PIN e senha; o gerenciamento usa o mesmo login.</span></label>
-    <label class="flex items-center gap-3 self-start pt-7"><input type="checkbox" name="ativo" class="h-5 w-5 accent-[#00CEFB]" {{#if valores.ativo}}checked{{/if}} {{#if eu}}disabled{{/if}}><span class="font-semibold">Usuário ativo</span>
+    <label class="flex items-center gap-3 self-start pt-7"><input type="checkbox" name="ativo" {{#if valores.ativo}}checked{{/if}} {{#if eu}}disabled{{/if}}><span class="font-semibold">Usuário ativo</span>
       {{#if eu}}<input type="hidden" name="ativo" value="on">{{/if}}</label>
     <div class="flex gap-2 sm:col-span-2">
       <button class="botao-primario"><span class="icone">save</span>Salvar</button>
@@ -36,11 +36,11 @@
           <td class="text-right">{{#unless ../eu}}<form method="post" action="/usuarios/{{../id}}/atribuicoes/{{id}}/remover"><button class="botao-perigo h-9"><span class="icone">delete</span>Remover</button></form>{{/unless}}</td>
         </tr>
         {{else}}
-        <tr><td colspan="3" class="py-4 text-center text-dz-cinza/60">Sem papéis: o usuário não entra em lugar nenhum.</td></tr>
+        <tr><td colspan="3" class="py-4 text-center suave">Sem papéis: o usuário não entra em lugar nenhum.</td></tr>
         {{/each}}
       </tbody>
     </table>
-    <form method="post" action="/usuarios/{{id}}/atribuicoes" class="flex flex-wrap items-end gap-3 border-t border-white/10 p-4">
+    <form method="post" action="/usuarios/{{id}}/atribuicoes" class="flex flex-wrap items-end gap-3 border-t border-gray-200 dark:border-white/10 p-4">
       <label class="min-w-[12rem] flex-1"><span class="rotulo">Papel</span>
         <select class="campo" name="papel_id" required>
           {{#each papeis}}<option value="{{id}}">{{nome}}</option>{{/each}}

@@ -1,5 +1,5 @@
 <div class="mx-auto max-w-2xl">
-  <a href="/clps" class="mb-3 inline-flex items-center gap-1 text-sm text-dz-cinza/70 hover:text-white"><span class="icone text-base">arrow_back</span>CLP</a>
+  <a href="/clps" class="voltar"><span class="icone">arrow_back</span>CLP</a>
   <h1 class="titulo mb-4">{{#if id}}{{valores.nome}}{{else}}Novo CLP{{/if}}</h1>
   {{#if erro}}<div class="aviso-erro mb-4">{{erro}}</div>{{/if}}
   <form method="post" action="/clps{{#if id}}/{{id}}{{/if}}" class="cartao grid gap-4 sm:grid-cols-2">
@@ -8,7 +8,7 @@
     <label><span class="rotulo">Endereço IP</span><input class="campo font-mono" name="endereco" value="{{valores.endereco}}" required maxlength="64" placeholder="192.168.11.10"></label>
     <label><span class="rotulo">DB de interface</span><input class="campo" type="number" name="db_interface" min="1" value="{{valores.db_interface}}" required></label>
     <label><span class="rotulo">Posições (estações) na DB</span><input class="campo" type="number" name="posicoes" min="1" max="16" value="{{valores.posicoes}}" required></label>
-    <label class="flex items-center gap-3 self-end pb-2.5"><input type="checkbox" name="ativo" class="h-5 w-5 accent-[#00CEFB]" {{#if valores.ativo}}checked{{/if}}><span class="font-semibold">CLP ativo</span></label>
+    <label class="flex items-center gap-3 self-end pb-2.5"><input type="checkbox" name="ativo" {{#if valores.ativo}}checked{{/if}}><span class="font-semibold">CLP ativo</span></label>
     <p class="ajuda sm:col-span-2">Por enquanto cada IHM lê o endereço do CLP do próprio estacao.env (CLP_HOST); este cadastro documenta a instalação e liga estações e válvulas ao CLP.</p>
     <div class="flex gap-2 sm:col-span-2">
       <button class="botao-primario"><span class="icone">save</span>Salvar</button>

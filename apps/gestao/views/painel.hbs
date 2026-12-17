@@ -1,12 +1,6 @@
-<div class="mb-5 flex flex-wrap items-end justify-between gap-2">
-  <div>
-    <div class="subtitulo">Unidade {{unidade.codigo}}</div>
-    <h1 class="titulo">{{unidade.nome}}</h1>
-  </div>
-  <a href="/" class="botao h-9"><span class="icone">refresh</span>Atualizar</a>
-</div>
+{{#> cabecalho icone="dashboard" sobre=(concat "Unidade " unidade.codigo) titulo=unidade.nome descricao="Situação das estações, dos serviços e do hardware de cada IHM."}}<a href="/" class="botao"><span class="icone">refresh</span>Atualizar</a>{{/cabecalho}}
 {{#unless estacoes.length}}
-  <div class="cartao text-dz-cinza">Nenhuma estação cadastrada. <a href="/estacoes/nova" class="text-dz-ciano underline">Cadastrar a primeira</a>.</div>
+  <div class="cartao ">Nenhuma estação cadastrada. <a href="/estacoes/nova" class="link underline">Cadastrar a primeira</a>.</div>
 {{/unless}}
 <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
   {{#each estacoes}}
@@ -21,13 +15,13 @@
       {{else}}<span class="selo-aviso"><span class="icone text-sm">warning</span>Serviço fora</span>{{/if}}
     </div>
     <div class="grid grid-cols-2 gap-3">
-      <div class="rounded-xl bg-dz-grafite p-3">
-        <div class="text-xs text-dz-cinza/60">Envases hoje</div>
+      <div class="caixa p-3">
+        <div class="text-xs suave">Envases hoje</div>
         <div class="text-2xl font-extrabold">{{envases_hoje}}</div>
       </div>
-      <div class="rounded-xl bg-dz-grafite p-3">
-        <div class="text-xs text-dz-cinza/60">Envasado hoje</div>
-        <div class="text-2xl font-extrabold">{{kg kg_hoje}} <span class="text-sm font-semibold text-dz-cinza/60">kg</span></div>
+      <div class="caixa p-3">
+        <div class="text-xs suave">Envasado hoje</div>
+        <div class="text-2xl font-extrabold">{{kg kg_hoje}} <span class="text-sm font-semibold suave">kg</span></div>
       </div>
     </div>
     {{#if servicos.length}}
@@ -36,14 +30,14 @@
     </div>
     {{/if}}
     {{#if hardware}}
-    <div class="grid grid-cols-4 gap-2 text-center text-xs text-dz-cinza/70">
-      <div><div class="text-base font-bold text-white">{{#if hardware.temperatura_c}}{{hardware.temperatura_c}}°{{else}}—{{/if}}</div>temp.</div>
-      <div><div class="text-base font-bold text-white">{{#if hardware.cpu_pct}}{{hardware.cpu_pct}}%{{else}}—{{/if}}</div>CPU</div>
-      <div><div class="text-base font-bold text-white">{{#if hardware.ram_pct}}{{hardware.ram_pct}}%{{else}}—{{/if}}</div>memória</div>
-      <div><div class="text-base font-bold text-white">{{#if hardware.disco_pct}}{{hardware.disco_pct}}%{{else}}—{{/if}}</div>disco</div>
+    <div class="grid grid-cols-4 gap-2 text-center text-xs suave">
+      <div><div class="text-base font-bold forte">{{#if hardware.temperatura_c}}{{hardware.temperatura_c}}°{{else}}—{{/if}}</div>temp.</div>
+      <div><div class="text-base font-bold forte">{{#if hardware.cpu_pct}}{{hardware.cpu_pct}}%{{else}}—{{/if}}</div>CPU</div>
+      <div><div class="text-base font-bold forte">{{#if hardware.ram_pct}}{{hardware.ram_pct}}%{{else}}—{{/if}}</div>memória</div>
+      <div><div class="text-base font-bold forte">{{#if hardware.disco_pct}}{{hardware.disco_pct}}%{{else}}—{{/if}}</div>disco</div>
     </div>
     {{/if}}
-    <div class="mt-auto flex items-center justify-between text-xs text-dz-cinza/50">
+    <div class="mt-auto flex items-center justify-between text-xs apagado">
       <span>{{#if ultimo}}último envase {{data ultimo}}{{else}}sem envases{{/if}}</span>
       {{#unless ativa}}<span class="selo-neutro">inativa</span>{{/unless}}
     </div>

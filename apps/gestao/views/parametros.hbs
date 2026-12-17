@@ -1,5 +1,4 @@
-<h1 class="titulo">Parâmetros</h1>
-<p class="mb-5 mt-1 text-sm text-dz-cinza/70">Valem para a unidade inteira; uma estação pode ter um valor próprio. Sem valor definido, vale o padrão.</p>
+{{#> cabecalho icone="tune" titulo="Parâmetros" descricao="Valem para a unidade inteira; uma estação pode ter um valor próprio. Sem valor definido, vale o padrão."}}{{/cabecalho}}
 <div class="flex flex-col gap-5">
   {{#each grupos}}
   <section>
@@ -10,9 +9,9 @@
         <tbody>
           {{#each itens}}
           <tr>
-            <td><div class="font-semibold">{{rotulo}}</div>{{#if explicacao}}<div class="text-xs text-dz-cinza/60">{{explicacao}}</div>{{/if}}</td>
+            <td><div class="font-semibold">{{rotulo}}</div>{{#if explicacao}}<div class="text-xs suave">{{explicacao}}</div>{{/if}}</td>
             <td>{{unidade}}{{#if padrao}} <span class="selo-neutro">padrão</span>{{/if}}</td>
-            <td>{{#each estacoes}}<span class="selo-aviso mr-1">{{codigo}}: {{valor}}</span>{{else}}<span class="text-dz-cinza/40">—</span>{{/each}}</td>
+            <td>{{#each estacoes}}<span class="selo-aviso mr-1">{{codigo}}: {{valor}}</span>{{else}}<span class="apagado">—</span>{{/each}}</td>
             <td class="text-right"><a href="/parametros/{{chave}}" class="botao h-9"><span class="icone">edit</span>Editar</a></td>
           </tr>
           {{/each}}

@@ -2,37 +2,32 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Poppins (OFL) e Material Symbols (Apache 2.0) servidos daqui: a IHM fica sem internet. */
-@font-face {
-  font-family: 'Poppins';
-  font-weight: 400;
-  font-display: swap;
-  src: url(/fonts/poppins-latin-400-normal.woff2) format('woff2');
-}
-@font-face {
-  font-family: 'Poppins';
-  font-weight: 500 600;
-  font-display: swap;
-  src: url(/fonts/poppins-latin-600-normal.woff2) format('woff2');
-}
-@font-face {
-  font-family: 'Poppins';
-  font-weight: 700;
-  font-display: swap;
-  src: url(/fonts/poppins-latin-700-normal.woff2) format('woff2');
-}
-@font-face {
-  font-family: 'Poppins';
-  font-weight: 800 900;
-  font-display: swap;
-  src: url(/fonts/poppins-latin-800-normal.woff2) format('woff2');
-}
+/* Mesmo visual da plataforma OEE Box (plataforma_oee_box/views/partials/head.ejs): fonte do
+   sistema, tema claro com alternância para o escuro (classe dark no <html>), topo grafite e
+   menu lateral em grupos. Material Symbols servido daqui: a IHM fica sem internet. */
 @font-face {
   font-family: 'Material Symbols Outlined';
   font-weight: 400;
   /* block: sem a fonte, o ícone fica invisível em vez de mostrar o nome dele */
   font-display: block;
   src: url(/fonts/material-symbols-outlined.woff2) format('woff2');
+}
+
+[hidden] {
+  display: none !important;
+}
+
+@layer base {
+  body {
+    @apply bg-gray-50 leading-relaxed text-gray-900 antialiased dark:bg-dz-grafite dark:text-gray-100;
+  }
+  input[type='checkbox'],
+  input[type='radio'] {
+    @apply h-4 w-4 accent-blue-600;
+  }
+  summary {
+    @apply cursor-pointer;
+  }
 }
 
 @layer components {
@@ -49,67 +44,213 @@
     font-feature-settings: 'liga';
     -webkit-font-smoothing: antialiased;
   }
+  :where(.icone) {
+    width: 1em;
+    overflow: hidden;
+  }
 
-  /* Blocos do gerenciamento (cantos arredondados, identidade DashZoom). */
+  /* Card de página */
   .cartao {
-    @apply rounded-2xl bg-dz-slate p-5 shadow-lg shadow-black/20;
+    @apply rounded-xl border border-gray-100 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-dz-slate;
+  }
+  /* Caixa dentro do card (métricas, blocos) */
+  .caixa {
+    @apply rounded-lg bg-gray-50 dark:bg-white/5;
   }
   .titulo {
-    @apply text-2xl font-bold;
+    @apply text-xl font-bold text-gray-900 dark:text-gray-100;
   }
   .subtitulo {
-    @apply text-sm font-semibold uppercase tracking-wide text-dz-cinza/70;
+    @apply text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400;
+  }
+  .suave {
+    @apply text-gray-500 dark:text-gray-400;
+  }
+  .apagado {
+    @apply text-gray-400 dark:text-gray-500;
+  }
+  .forte {
+    @apply text-gray-900 dark:text-white;
+  }
+  .acento {
+    @apply text-blue-600 dark:text-dz-ciano;
+  }
+  .link {
+    @apply text-blue-600 hover:text-blue-700 hover:underline dark:text-[#40DAFC] dark:hover:text-[#80E6FD];
+  }
+  .voltar {
+    @apply mb-4 inline-flex items-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-bold text-gray-700 hover:bg-gray-100 dark:border-white/15 dark:bg-transparent dark:text-gray-100 dark:hover:bg-white/10;
+  }
+  .voltar .icone {
+    @apply text-base;
+  }
+
+  /* Ícone do título das telas (cabecalho_lista.ejs da plataforma) */
+  .icone-titulo {
+    @apply flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-dz-ciano/10 dark:text-dz-ciano;
+  }
+
+  /* Botões */
+  .botao,
+  .botao-primario,
+  .botao-perigo {
+    @apply inline-flex min-h-[2.5rem] items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-bold no-underline transition-all active:scale-95 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .botao .icone,
+  .botao-primario .icone,
+  .botao-perigo .icone {
+    @apply text-lg;
   }
   .botao {
-    @apply inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-white/15 px-4 font-semibold text-white hover:bg-white/10 active:bg-white/20;
+    @apply border border-gray-300 bg-white text-gray-700 hover:bg-gray-100 dark:border-white/15 dark:bg-transparent dark:text-gray-100 dark:hover:bg-white/10;
   }
   .botao-primario {
-    @apply inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-dz-ciano px-5 font-bold text-dz-grafite hover:opacity-90 active:opacity-80;
+    @apply bg-blue-600 text-white shadow-md hover:bg-blue-700;
   }
   .botao-perigo {
-    @apply inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-red-400/40 px-4 font-semibold text-red-300 hover:bg-red-500/10;
+    @apply bg-transparent text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-500/10;
   }
+  .botao-icone {
+    @apply inline-flex items-center justify-center rounded-full p-2 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-100;
+  }
+  /* Ícones do topo: sempre sobre o grafite, nos dois temas */
+  .botao-topo {
+    @apply inline-flex items-center justify-center rounded-full p-2 text-gray-400 transition-colors hover:bg-black/20 hover:text-white;
+  }
+
+  /* Formulários */
   .rotulo {
-    @apply mb-1 block text-sm font-semibold text-dz-cinza/80;
+    @apply mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300;
   }
   .campo {
-    @apply h-11 w-full rounded-xl border border-white/10 bg-dz-grafite px-3 text-white placeholder-white/30 outline-none focus:border-dz-ciano focus:ring-2 focus:ring-dz-ciano/30;
+    @apply min-h-[2.5rem] w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none transition-shadow placeholder:text-gray-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/30 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-400 dark:border-white/15 dark:bg-dz-grafite dark:text-gray-100 dark:placeholder:text-gray-500 dark:disabled:bg-white/5 dark:disabled:text-gray-500;
   }
   .ajuda {
-    @apply mt-1 text-xs text-dz-cinza/60;
+    @apply mt-1 text-xs text-gray-500 dark:text-gray-400;
   }
+
+  /* Tabelas */
   .tabela {
-    @apply w-full border-separate border-spacing-0 text-left text-sm;
+    @apply w-full border-collapse text-left text-sm;
+  }
+  .tabela thead {
+    @apply bg-gray-50 dark:bg-white/[0.03];
   }
   .tabela th {
-    @apply border-b border-white/10 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-dz-cinza/60;
+    @apply border-b border-gray-200 px-4 py-2.5 text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:border-white/10 dark:text-gray-400;
   }
   .tabela td {
-    @apply border-b border-white/5 px-3 py-2.5 align-middle;
+    @apply border-t border-gray-200 px-4 py-2.5 align-middle dark:border-white/10;
   }
-  .tabela tr:last-child td {
-    @apply border-b-0;
+  .tabela tbody tr {
+    @apply transition-colors hover:bg-gray-50 dark:hover:bg-white/[0.04];
   }
+  .tabela thead + tbody tr:first-child td {
+    @apply border-t-0;
+  }
+  .linha-hover {
+    @apply hover:bg-gray-50 dark:hover:bg-white/5;
+  }
+
+  /* Selos de status (badges da plataforma) */
   .selo {
-    @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold;
+    @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold;
   }
   .selo-ok {
-    @apply selo bg-emerald-500/15 text-emerald-300;
+    @apply selo bg-green-100 text-green-900 dark:bg-green-900/50 dark:text-green-100;
   }
   .selo-aviso {
-    @apply selo bg-amber-500/15 text-amber-300;
+    @apply selo bg-yellow-100 text-yellow-900 dark:bg-yellow-900/50 dark:text-yellow-100;
   }
   .selo-erro {
-    @apply selo bg-red-500/15 text-red-300;
+    @apply selo bg-red-100 text-red-900 dark:bg-red-900/50 dark:text-red-100;
   }
   .selo-neutro {
-    @apply selo bg-white/10 text-dz-cinza;
+    @apply selo bg-gray-200 text-gray-900 dark:bg-gray-700 dark:text-gray-100;
+  }
+  .texto-aviso {
+    @apply text-yellow-700 dark:text-yellow-300;
+  }
+
+  /* Alertas */
+  .aviso-erro,
+  .aviso-ok,
+  .aviso-info {
+    @apply flex items-center gap-2 rounded-lg border px-4 py-3 text-sm;
   }
   .aviso-erro {
-    @apply rounded-xl border border-red-400/30 bg-red-500/10 px-4 py-3 text-red-200;
+    @apply border-red-200 bg-red-50 text-red-800 dark:border-red-900/50 dark:bg-red-900/20 dark:text-red-300;
   }
   .aviso-ok {
-    @apply rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-3 text-emerald-200;
+    @apply border-green-200 bg-green-50 text-green-800 dark:border-green-900/50 dark:bg-green-900/20 dark:text-green-300;
+  }
+  .aviso-info {
+    @apply border-yellow-200 bg-yellow-50 text-yellow-800 dark:border-yellow-900/50 dark:bg-yellow-900/20 dark:text-yellow-200;
+  }
+
+  /* Filtros em pílula (agrupamentos, tipos) */
+  .pilula {
+    @apply rounded-full bg-gray-100 px-3 py-1 text-sm font-semibold text-gray-700 hover:bg-gray-200 dark:bg-white/5 dark:text-gray-300 dark:hover:bg-white/10;
+  }
+  .pilula-ativa {
+    @apply rounded-full bg-blue-600 px-3 py-1 text-sm font-semibold text-white;
+  }
+  .barra {
+    @apply mt-2 h-2 overflow-hidden rounded-full bg-gray-200 dark:bg-white/10;
+  }
+  .barra > div {
+    @apply h-full rounded-full bg-blue-600 dark:bg-dz-ciano;
+  }
+
+  /* Menu lateral */
+  .menu-grupo {
+    @apply mb-2 px-3 text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400;
+  }
+  .menu-link {
+    @apply flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-gray-700 no-underline transition-colors hover:bg-blue-50 hover:text-blue-700 dark:text-gray-300 dark:hover:bg-[#40DAFC]/10 dark:hover:text-[#40DAFC];
+  }
+  .menu-link[aria-current='page'] {
+    @apply bg-blue-50 text-blue-700 dark:bg-[#40DAFC]/10 dark:text-[#40DAFC];
+  }
+  .menu-link .icone {
+    @apply text-[20px];
+  }
+
+  /* Modal (<dialog>) */
+  dialog.modal {
+    @apply max-h-[85vh] w-[500px] max-w-[90vw] overflow-y-auto rounded-xl border border-gray-200 bg-white p-0 text-gray-900 shadow-lg dark:border-white/15 dark:bg-dz-slate dark:text-gray-100;
+  }
+  dialog.modal::backdrop {
+    @apply bg-black/50;
+  }
+  dialog.modal > header {
+    @apply flex items-center justify-between border-b border-gray-200 px-4 py-3 dark:border-white/10;
+  }
+  dialog.modal > footer {
+    @apply flex justify-end gap-2 border-t border-gray-200 px-4 py-3 dark:border-white/10;
+  }
+}
+
+/* Menu lateral no celular/tablet (< lg): gaveta por cima do conteúdo, como na plataforma. */
+@media (max-width: 1023.98px) {
+  #menu-lateral {
+    position: fixed;
+    top: 3.5rem;
+    bottom: 0;
+    left: 0;
+    z-index: 40;
+    max-width: 85vw;
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition:
+      transform 0.2s ease,
+      visibility 0s linear 0.2s;
+  }
+  #menu-lateral.aberto {
+    transform: none;
+    visibility: visible;
+    transition: transform 0.2s ease;
+    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.25);
   }
 }
 

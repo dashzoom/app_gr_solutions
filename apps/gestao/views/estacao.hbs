@@ -1,5 +1,5 @@
 <div class="mx-auto max-w-2xl">
-  <a href="/estacoes" class="mb-3 inline-flex items-center gap-1 text-sm text-dz-cinza/70 hover:text-white"><span class="icone text-base">arrow_back</span>Estações</a>
+  <a href="/estacoes" class="voltar"><span class="icone">arrow_back</span>Estações</a>
   <h1 class="titulo mb-4">{{#if id}}Estação {{valores.codigo}}{{else}}Nova estação{{/if}}</h1>
   {{#if erro}}<div class="aviso-erro mb-4">{{erro}}</div>{{/if}}
   <form method="post" action="/estacoes{{#if id}}/{{id}}{{/if}}" class="cartao grid gap-4 sm:grid-cols-2">
@@ -12,7 +12,7 @@
         <option value="completa" {{#if (eq valores.tipo 'completa')}}selected{{/if}}>Completa (DA-300 e CLP)</option>
         <option value="pequena" {{#if (eq valores.tipo 'pequena')}}selected{{/if}}>Pequena</option>
       </select></label>
-    <label class="flex items-center gap-3 self-end pb-2.5"><input type="checkbox" name="ativa" class="h-5 w-5 accent-[#00CEFB]" {{#if valores.ativa}}checked{{/if}}><span class="font-semibold">Estação ativa</span></label>
+    <label class="flex items-center gap-3 self-end pb-2.5"><input type="checkbox" name="ativa" {{#if valores.ativa}}checked{{/if}}><span class="font-semibold">Estação ativa</span></label>
     <label><span class="rotulo">CLP</span>
       <select class="campo" name="clp_id">
         <option value="">Sem CLP</option>

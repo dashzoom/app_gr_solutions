@@ -1,6 +1,6 @@
 // Tailwind pré-compilado (npm run css -w @envase/gestao): gera public/css/gestao.css a partir
 // das classes usadas nas views e nos scripts. Mudou classe? Rode e commite o CSS junto.
-// Cores da identidade visual DashZoom.
+// Cores e fonte iguais às da plataforma OEE Box (fonte do sistema).
 module.exports = {
   darkMode: 'class',
   content: ['./views/**/*.hbs', './public/js/**/*.js'],
@@ -9,14 +9,12 @@ module.exports = {
       colors: {
         dz: {
           ciano: '#00CEFB',
-          grafite: '#2B313A',
-          slate: '#424851',
+          // Os tons da plataforma OEE Box (dashzoom.graphite e dashzoom.slate)
+          grafite: '#1F2937',
+          slate: '#3B4453',
           bege: '#CAC7BB',
           cinza: '#D7D7D7',
         },
-      },
-      fontFamily: {
-        sans: ['Poppins', 'ui-sans-serif', 'system-ui', 'sans-serif'],
       },
     },
   },

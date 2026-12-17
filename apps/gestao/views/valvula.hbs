@@ -1,5 +1,5 @@
 <div class="mx-auto max-w-3xl">
-  <a href="/valvulas" class="mb-3 inline-flex items-center gap-1 text-sm text-dz-cinza/70 hover:text-white"><span class="icone text-base">arrow_back</span>Válvulas</a>
+  <a href="/valvulas" class="voltar"><span class="icone">arrow_back</span>Válvulas</a>
   <h1 class="titulo mb-4">{{#if id}}Válvula {{valores.id_global}} · {{valores.nome}}{{else}}Nova válvula{{/if}}</h1>
   {{#if erro}}<div class="aviso-erro mb-4">{{erro}}</div>{{/if}}
   <form method="post" action="/valvulas{{#if id}}/{{id}}{{/if}}" class="cartao grid gap-4 sm:grid-cols-2">
@@ -16,7 +16,7 @@
         <option value="">Nenhuma</option>
         {{#each estacoes}}<option value="{{id}}" {{#if (eq id ../valores.estacao_id)}}selected{{/if}}>{{codigo}} · {{nome}}</option>{{/each}}
       </select></label>
-    <label class="flex items-center gap-3"><input type="checkbox" name="ativa" class="h-5 w-5 accent-[#00CEFB]" {{#if valores.ativa}}checked{{/if}}><span class="font-semibold">Válvula ativa</span></label>
+    <label class="flex items-center gap-3"><input type="checkbox" name="ativa" {{#if valores.ativa}}checked{{/if}}><span class="font-semibold">Válvula ativa</span></label>
     <div class="flex gap-2 sm:col-span-2">
       <button class="botao-primario"><span class="icone">save</span>Salvar</button>
       <a href="/valvulas" class="botao">Cancelar</a>

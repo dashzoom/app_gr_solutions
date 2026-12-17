@@ -24,6 +24,7 @@ export const VERSAO_ASSETS = (() => {
 })();
 
 Handlebars.registerHelper('eq', (a: unknown, b: unknown) => a === b);
+Handlebars.registerHelper('concat', (...a: unknown[]) => a.slice(0, -1).join(''));
 Handlebars.registerHelper('ou', (a: unknown, b: unknown) => a || b);
 Handlebars.registerHelper(
   'contem',
@@ -61,7 +62,7 @@ Handlebars.registerHelper('desvio', (v: unknown) => {
 });
 
 // Partials: arquivos que começam com _ (ex.: _filtro-producao.hbs → {{> filtro-producao}}).
-for (const nome of ['filtro-producao', 'tabela-envases'])
+for (const nome of ['cabecalho', 'filtro-producao', 'tabela-envases'])
   Handlebars.registerPartial(nome, readFileSync(`${PASTA_VIEWS}_${nome}.hbs`, 'utf8'));
 
 const cache = new Map<string, Handlebars.TemplateDelegate>();

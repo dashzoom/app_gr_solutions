@@ -9,15 +9,15 @@
       {{#each valvulas}}
       <tr>
         <td class="font-mono font-semibold">{{id_global}}</td>
-        <td>{{nome}}<div class="text-xs text-dz-cinza/50">{{clp_nome}}</div></td>
-        <td>{{#if estacao_codigo}}{{estacao_codigo}}{{else}}<span class="text-dz-cinza/50">—</span>{{/if}}</td>
+        <td>{{nome}}<div class="text-xs apagado">{{clp_nome}}</div></td>
+        <td>{{#if estacao_codigo}}{{estacao_codigo}}{{else}}<span class="apagado">—</span>{{/if}}</td>
         <td>{{#if produto_codigo}}<span class="font-mono">{{produto_codigo}}</span> {{produto_descricao}}{{else}}<span class="selo-aviso">sem produto</span>{{/if}}</td>
-        <td class="text-dz-cinza/70">{{data produto_desde}}</td>
+        <td class="suave">{{data produto_desde}}</td>
         <td>{{#if ativa}}<span class="selo-ok">Ativa</span>{{else}}<span class="selo-neutro">Inativa</span>{{/if}}</td>
         <td class="text-right"><a href="/valvulas/{{id}}" class="botao h-9"><span class="icone">edit</span>Editar</a></td>
       </tr>
       {{else}}
-      <tr><td colspan="7" class="py-6 text-center text-dz-cinza/60">Nenhuma válvula cadastrada.</td></tr>
+      <tr><td colspan="7" class="py-6 text-center suave">Nenhuma válvula cadastrada.</td></tr>
       {{/each}}
     </tbody>
   </table>

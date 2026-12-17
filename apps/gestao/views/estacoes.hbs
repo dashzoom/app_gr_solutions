@@ -1,7 +1,4 @@
-<div class="mb-5 flex flex-wrap items-center justify-between gap-2">
-  <h1 class="titulo">Estações</h1>
-  <a href="/estacoes/nova" class="botao-primario"><span class="icone">add</span>Nova estação</a>
-</div>
+{{#> cabecalho icone="precision_manufacturing" titulo="Estações e válvulas" descricao="As IHMs da unidade, as válvulas de cada uma e o que cada estação pode envasar."}}<a href="/estacoes/nova" class="botao-primario"><span class="icone">add</span>Nova estação</a>{{/cabecalho}}
 <div class="cartao overflow-x-auto p-0">
   <table class="tabela">
     <thead><tr><th>Código</th><th>Nome</th><th>Tipo</th><th>CLP · posição</th><th>Válvulas</th><th>Embalagens</th><th>Situação</th><th></th></tr></thead>
@@ -11,14 +8,14 @@
         <td class="font-mono font-semibold">{{codigo}}</td>
         <td>{{nome}}</td>
         <td>{{#if (eq tipo 'pequena')}}Pequena{{else}}Completa{{/if}}</td>
-        <td>{{#if clp_nome}}{{clp_nome}} · Central[{{posicao_central}}]{{else}}<span class="text-dz-cinza/50">—</span>{{/if}}</td>
+        <td>{{#if clp_nome}}{{clp_nome}} · Central[{{posicao_central}}]{{else}}<span class="apagado">—</span>{{/if}}</td>
         <td>{{valvulas}}</td>
-        <td><a href="/estacoes/{{id}}/embalagens" class="text-dz-ciano hover:underline">{{embalagens}} liberadas</a></td>
+        <td><a href="/estacoes/{{id}}/embalagens" class="link">{{embalagens}} liberadas</a></td>
         <td>{{#if ativa}}<span class="selo-ok">Ativa</span>{{else}}<span class="selo-neutro">Inativa</span>{{/if}}</td>
         <td class="text-right"><a href="/estacoes/{{id}}" class="botao h-9"><span class="icone">edit</span>Editar</a></td>
       </tr>
       {{else}}
-      <tr><td colspan="8" class="py-6 text-center text-dz-cinza/60">Nenhuma estação cadastrada.</td></tr>
+      <tr><td colspan="8" class="py-6 text-center suave">Nenhuma estação cadastrada.</td></tr>
       {{/each}}
     </tbody>
   </table>

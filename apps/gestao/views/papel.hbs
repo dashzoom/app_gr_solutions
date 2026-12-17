@@ -1,7 +1,7 @@
 <div class="mx-auto max-w-3xl">
-  <a href="/papeis" class="mb-3 inline-flex items-center gap-1 text-sm text-dz-cinza/70 hover:text-white"><span class="icone text-base">arrow_back</span>Papéis</a>
+  <a href="/papeis" class="voltar"><span class="icone">arrow_back</span>Papéis</a>
   <h1 class="titulo mb-1">{{#if id}}{{valores.nome}}{{else}}Novo papel{{/if}}</h1>
-  {{#if id}}<p class="mb-4 mt-1 text-sm text-dz-cinza/70">{{#if usuarios}}{{usuarios}} usuário(s) com este papel: a mudança vale para todos, também nas estações.{{else}}Ninguém tem este papel ainda.{{/if}}</p>{{else}}<div class="mb-4"></div>{{/if}}
+  {{#if id}}<p class="mb-4 mt-1 text-sm suave">{{#if usuarios}}{{usuarios}} usuário(s) com este papel: a mudança vale para todos, também nas estações.{{else}}Ninguém tem este papel ainda.{{/if}}</p>{{else}}<div class="mb-4"></div>{{/if}}
   {{#if erro}}<div class="aviso-erro mb-4">{{erro}}</div>{{/if}}
   {{#if global}}<div class="aviso-erro mb-4">Este papel vale no escopo global (todas as unidades). Ele só pode ser alterado no global.</div>{{/if}}
   <form method="post" action="/papeis{{#if id}}/{{id}}{{/if}}" class="flex flex-col gap-4">
@@ -12,12 +12,12 @@
     {{#each grupos}}
     <fieldset class="cartao" {{#if ../global}}disabled{{/if}}>
       <legend class="sr-only">{{titulo}}</legend>
-      <div class="mb-3 text-sm font-bold uppercase tracking-wide text-dz-cinza/70">{{titulo}}</div>
+      <div class="mb-3 text-sm font-bold uppercase tracking-wide suave">{{titulo}}</div>
       <div class="grid gap-2 sm:grid-cols-2">
         {{#each permissoes}}
-        <label class="flex items-start gap-3 rounded-xl px-2 py-1.5 {{#if bloqueada}}opacity-50{{else}}hover:bg-white/5{{/if}}">
-          <input type="checkbox" name="permissao" value="{{codigo}}" class="mt-0.5 h-5 w-5 shrink-0 accent-[#00CEFB]" {{#if marcada}}checked{{/if}} {{#if bloqueada}}disabled{{/if}}>
-          <span><span class="block font-semibold">{{descricao}}</span><span class="block font-mono text-xs text-dz-cinza/50">{{codigo}}{{#if bloqueada}} · você não tem esta permissão{{/if}}</span></span>
+        <label class="flex items-start gap-3 rounded-xl px-2 py-1.5 {{#if bloqueada}}opacity-50{{else}}linha-hover{{/if}}">
+          <input type="checkbox" name="permissao" value="{{codigo}}" class="mt-0.5 h-5 w-5 shrink-0" {{#if marcada}}checked{{/if}} {{#if bloqueada}}disabled{{/if}}>
+          <span><span class="block font-semibold">{{descricao}}</span><span class="block font-mono text-xs apagado">{{codigo}}{{#if bloqueada}} · você não tem esta permissão{{/if}}</span></span>
         </label>
         {{/each}}
       </div>
