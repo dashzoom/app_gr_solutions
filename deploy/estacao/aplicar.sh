@@ -68,6 +68,9 @@ if [ "$MODO" = "--bancada" ] || [ -z "${UNIDADE_HOST:-}" ]; then
   if [ -f $PONTE ]; then rm -f $PONTE; systemctl restart mosquitto; echo "bridge com a unidade removida"; fi
   [ "$MODO" = "--bancada" ] || echo "AVISO: sem UNIDADE_HOST no /etc/envase/estacao.env, a estação fica sem unidade" >&2
 else
+  # Menu > Gerenciamento: as telas da unidade (apps/gestao), se ainda não foi configurado.
+  grep -q '^GERENCIAMENTO_URL=' /etc/envase/estacao.env ||
+    echo "GERENCIAMENTO_URL=http://$UNIDADE_HOST:8090/" >> /etc/envase/estacao.env
   [ -f /etc/envase/bridge.env ] ||
     ( umask 077; echo "SENHA_BRIDGE=$(openssl rand -hex 24)" > /etc/envase/bridge.env )
   NO_ID=$(no_id /etc/envase/db.env)
