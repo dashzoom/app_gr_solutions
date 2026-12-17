@@ -233,6 +233,70 @@ describe.skipIf(!disponivel)('replicação estação ⇄ unidade', () => {
     ).toBe(so);
   });
 
+  it('linha que aponta para um usuário criado depois (página seguinte): o usuário vai antes', async () => {
+    const broker = new BrokerMemoria();
+    const pai = new DescidaPai(unidade, broker.cliente(), NO_UNIDADE, 'u1');
+    await pai.iniciar();
+    await new DescidaFilho(estacao, broker.cliente(), NO_ESTACAO, 'u1').puxar();
+
+    // A reserva nasce antes do usuário que depois a libera; a linha desce como está agora.
+    const acido = (await um(unidade, `select id from estacao where codigo = 'acido'`)).id;
+    const u1 = (await um(unidade, `select id from unidade where codigo = 'u1'`)).id;
+    const op = (
+      await um(
+        unidade,
+        `select id from ordem_producao o where not exists (
+           select 1 from reserva_op r where r.ordem_producao_id = o.id and r.fim is null)
+         order by codigo limit 1`,
+      )
+    ).id;
+    const reserva = (
+      await um(
+        unidade,
+        `insert into reserva_op (ordem_producao_id, estacao_id) values ($1, $2) returning id`,
+        [op, acido],
+      )
+    ).id;
+    const novo = (
+      await um(unidade, `insert into usuario (codigo, nome) values ('C-NOVO', 'Novo') returning id`)
+    ).id;
+    const papel = (await um(unidade, `select id from papel where nome = 'Operador'`)).id;
+    await unidade.query(
+      `insert into atribuicao (usuario_id, papel_id, escopo_tipo, escopo_id) values ($1, $2, 'unidade', $3)`,
+      [novo, papel, u1],
+    );
+    await unidade.query(`update reserva_op set fim = now(), liberada_por = $2 where id = $1`, [
+      reserva,
+      novo,
+    ]);
+
+    // Uma página por item: a da reserva já leva o usuário.
+    await new DescidaFilho(estacao, broker.cliente(), NO_ESTACAO, 'u1', { lote: 1 }).puxar();
+    pai.parar();
+    expect(
+      (await um(estacao, `select liberada_por from reserva_op where id = $1`, [reserva]))
+        .liberada_por,
+    ).toBe(novo);
+    expect((await um(estacao, `select nome from usuario where id = $1`, [novo])).nome).toBe('Novo');
+
+    // Sem filtro de destino (o global), idem.
+    const { itens } = await itensDescida(
+      unidade,
+      Number(
+        (
+          await um(
+            unidade,
+            `select seq from sync_outbox where entidade = 'reserva_op' and registro_id = $1 order by seq limit 1`,
+            [reserva],
+          )
+        ).seq,
+      ) - 1,
+      1,
+      null,
+    );
+    expect(itens.map((i) => i.entidade)).toEqual(['usuario', 'reserva_op']);
+  });
+
   it('aplicar de novo é inofensivo, e uma alteração na unidade desce com a versão nova', async () => {
     const destino = await destinoDoNo(unidade, NO_ESTACAO);
     expect(destino).toMatchObject({ estacaoId: '0190a000-0000-7000-8000-000000000003' });

@@ -126,6 +126,64 @@ const REFS_USUARIO: Record<string, string[]> = {
   valvula_produto: ['usuario_id'],
 };
 
+/** Usuários que o item referencia nas colunas de REFS_USUARIO. */
+function usuariosReferidos(i: ItemSync): string[] {
+  return (REFS_USUARIO[i.entidade] ?? [])
+    .map((c) => i.payload[c])
+    .filter((v): v is string => typeof v === 'string');
+}
+
+/** O usuário como está agora, para ir no lote antes de quem o referencia (com o seq dele). */
+const itemUsuario = (
+  seq: number,
+  u: { id: string; versao: string; payload: Record<string, unknown> },
+): ItemSync => ({
+  seq,
+  entidade: 'usuario',
+  registro_id: u.id,
+  operacao: 'UPDATE',
+  versao: Number(u.versao),
+  payload: u.payload,
+});
+
+/**
+ * Sem filtro de destino: o usuário referido vai antes da linha que aponta para ele. A linha
+ * desce como está agora e pode apontar para um usuário criado depois, cujo item fica numa
+ * página seguinte; sem isso a chave estrangeira recusaria a página inteira, sempre.
+ */
+async function comUsuariosReferidos(
+  db: Pick<pg.Pool, 'query'>,
+  itens: ItemSync[],
+): Promise<ItemSync[]> {
+  const noLote = new Set(itens.filter((i) => i.entidade === 'usuario').map((i) => i.registro_id));
+  const faltam = [...new Set(itens.flatMap(usuariosReferidos))].filter((id) => !noLote.has(id));
+  if (!faltam.length) return itens;
+  const atuais = await usuariosAtuais(db, faltam);
+  const saida: ItemSync[] = [];
+  for (const i of itens) {
+    for (const id of usuariosReferidos(i)) {
+      const u = atuais.get(id);
+      if (u && !noLote.has(id)) {
+        saida.push(itemUsuario(i.seq, u));
+        noLote.add(id);
+      }
+    }
+    saida.push(i);
+  }
+  return saida;
+}
+
+async function usuariosAtuais(db: Pick<pg.Pool, 'query'>, ids: string[]) {
+  return new Map(
+    (
+      await db.query<{ id: string; versao: string; payload: Record<string, unknown> }>(
+        'select id, versao, to_jsonb(u) as payload from usuario u where id = any($1::uuid[])',
+        [ids],
+      )
+    ).rows.map((l) => [l.id, l]),
+  );
+}
+
 /** O item com as referências a usuários fora de `validos` esvaziadas. */
 function semUsuariosDeFora(i: ItemSync, validos: Set<string>): ItemSync {
   const cols = REFS_USUARIO[i.entidade];
@@ -166,6 +224,7 @@ export async function itensDescida(
       .filter((i) => !SO_ONDE_VALE.has(i.entidade))
       .map((i) => semUsuariosDeFora(i, nenhum));
   } else if (destino) itens = await soOndeVale(db, itens, destino);
+  else itens = await comUsuariosReferidos(db, itens);
   return { itens, ultimoSeq, ateSeq: Math.max(ateSeq, desdeSeq) };
 }
 
@@ -187,10 +246,7 @@ async function soOndeVale(
   for (const i of itens) {
     if (i.entidade === 'usuario') ids.add(i.registro_id);
     if (i.entidade === 'atribuicao') ids.add(String(i.payload.usuario_id));
-    for (const c of REFS_USUARIO[i.entidade] ?? []) {
-      const v = i.payload[c];
-      if (typeof v === 'string') ids.add(v);
-    }
+    for (const id of usuariosReferidos(i)) ids.add(id);
   }
   if (!ids.size) return itens;
   const validos = new Set(
@@ -204,14 +260,7 @@ async function soOndeVale(
       )
     ).rows.map((l) => l.usuario_id),
   );
-  const atuais = new Map(
-    (
-      await db.query<{ id: string; versao: string; payload: Record<string, unknown> }>(
-        'select id, versao, to_jsonb(u) as payload from usuario u where id = any($1::uuid[])',
-        [[...validos]],
-      )
-    ).rows.map((l) => [l.id, l]),
-  );
+  const atuais = await usuariosAtuais(db, [...validos]);
   const saida: ItemSync[] = [];
   const noLote = new Set<string>();
   for (const i of itens) {
@@ -224,18 +273,21 @@ async function soOndeVale(
       if (!vale(i.payload.escopo_tipo, i.payload.escopo_id)) continue;
       const u = atuais.get(String(i.payload.usuario_id));
       if (!i.payload.excluido_em && u && !noLote.has(u.id)) {
-        saida.push({
-          seq: i.seq,
-          entidade: 'usuario',
-          registro_id: u.id,
-          operacao: 'UPDATE',
-          versao: Number(u.versao),
-          payload: u.payload,
-        });
+        saida.push(itemUsuario(i.seq, u));
         noLote.add(u.id);
       }
       saida.push(i);
-    } else saida.push(semUsuariosDeFora(i, validos));
+    } else {
+      // Quem a linha referencia e vale aqui vai antes dela (pode estar numa página seguinte).
+      for (const id of usuariosReferidos(i)) {
+        const u = atuais.get(id);
+        if (u && !noLote.has(id)) {
+          saida.push(itemUsuario(i.seq, u));
+          noLote.add(id);
+        }
+      }
+      saida.push(semUsuariosDeFora(i, validos));
+    }
   }
   return saida;
 }
