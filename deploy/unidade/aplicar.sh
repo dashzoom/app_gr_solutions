@@ -35,8 +35,14 @@ if ! cmp -s deploy/unidade/mosquitto/envase-unidade.conf $CONF; then
   echo "broker da unidade: 127.0.0.1:1883 (serviços) e :1884 (estações)"
 fi
 
-# Firewall (deploy/unidade/nftables/nftables.conf): LAN e VPN abertas, WAN fechada. Inclui o
-# NAT do agente de host (/etc/nftables.d), conferido antes de trocar.
+# Encaminhamento sempre ligado: a VPN usa o IOT2050 como gateway para a rede local. O que passa
+# é o firewall que decide (a internet para a rede local é a chave do agente de host).
+printf 'net.ipv4.ip_forward = 1\n' > /etc/sysctl.d/90-envase-forward.conf
+rm -f /etc/sysctl.d/90-envase-nat.conf # da chave antiga, que também mexia no ip_forward
+sysctl -q -p /etc/sysctl.d/90-envase-forward.conf
+
+# Firewall (deploy/unidade/nftables/nftables.conf): LAN e VPN abertas, WAN fechada. Inclui a
+# chave do agente de host (/etc/nftables.d), conferido antes de trocar.
 install -d -m 755 /etc/nftables.d
 if ! cmp -s deploy/unidade/nftables/nftables.conf /etc/nftables.conf; then
   nft -c -f deploy/unidade/nftables/nftables.conf

@@ -69,7 +69,7 @@ function createActions({
     return {
       ...e,
       // ligado no arquivo, mas sem valer agora (ex.: firewall recarregado sem o include)
-      ativo: e.ligado && e.forward && e.tabela,
+      ativo: e.ligado && e.liberado && e.tabela,
       wan: resolveIface(adapter.nat.wan),
       lan: resolveIface(adapter.nat.lan),
     };

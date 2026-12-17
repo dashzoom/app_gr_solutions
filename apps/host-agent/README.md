@@ -18,10 +18,11 @@ e adaptado ao envase como o doc de arquitetura prevê:
   45 s. Se a VPN estava no ar e não volta com as novas, restaura as anteriores sozinho. A tela e o
   log nunca mostram as credenciais; o `.ovpn` e o certificado ficam como estão.
 - **Internet para a rede local** (`nat` no adapter, só no IOT2050; `GET /api/nat`, `POST /api/nat`
-  com `{"ligado": true|false}`, só na web): liga o NAT da `eno2` (tabela `ip envase_nat` em
-  `/etc/nftables.d/envase-nat.nft`, conferida com `nft -c` antes) e o `ip_forward`
-  (`/etc/sysctl.d/90-envase-nat.conf`); vale na hora e no boot. Desligada por padrão: serve para as
-  IHMs atualizarem. O que passa continua com a chain forward do firewall.
+  com `{"ligado": true|false}`, só na web): só firewall. Ligada, põe o `accept` na chain
+  `lan_internet` (LAN → `eno2`) e o NAT da `eno2` (tabela `ip envase_nat`), em
+  `/etc/nftables.d/envase-nat.nft`, conferido com `nft -c` antes; vale na hora e no boot. Desligada
+  por padrão: serve para as IHMs atualizarem. Não mexe no `ip_forward`, que fica sempre em 1 (a VPN
+  usa o IOT2050 como gateway para a rede local).
 - **Fora**: o envio do `.ovpn` (só usuário e senha) e o atalho `app/restart`.
 - **Configuração** em `AGENT_ENV_PATH` (`/etc/envase/host-agent.env`, modo 600) e certificado em
   `/etc/envase/host-agent/`, fora do app: sobrevivem às atualizações. Versão lida de `<app>/VERSAO`

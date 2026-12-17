@@ -203,8 +203,9 @@ VIA=root@192.168.11.254 deploy/instalar-estacao.sh root@192.168.11.253 --clp-sim
 Feito na bancada em 16/12/2026: o IOT2050 de teste é a unidade `u1` e a IHM roda com `--clp-simulado`.
 O firewall do IOT2050 (`deploy/unidade/nftables/nftables.conf`) abre a LAN e a VPN e fecha a WAN
 (a `eno2` tem IPv6 público): lá só entram o SSH pelo IPv4, o DHCP e o ICMP. Ele inclui
-`/etc/nftables.d/*.nft`, onde o agente de host grava o NAT da chave "Internet para a rede local"
-(desligada por padrão; com ela, o `ip_forward` também fica em `/etc/sysctl.d/90-envase-nat.conf`).
+`/etc/nftables.d/*.nft`, onde o agente de host grava a chave "Internet para a rede local" (a
+liberação LAN → WAN na chain `lan_internet` e o NAT; desligada por padrão). O `ip_forward` fica
+sempre em 1 (`/etc/sysctl.d/90-envase-forward.conf`): a VPN usa o IOT2050 como gateway para a LAN.
 
 **Hora:** o IOT2050 acerta pelo NTP.br e serve a hora para a rede local (chrony,
 `deploy/unidade/chrony/chrony.conf`; sem internet, serve o próprio relógio). O `aplicar.sh` da estação

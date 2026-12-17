@@ -491,10 +491,11 @@
     if (!r.ok) { estado.textContent = r.message || 'erro'; return; }
     const d = r.data;
     natLigado = d.ligado;
-    estado.textContent = d.ativo
+    estado.textContent = (d.ativo
       ? `Ligada: a rede local (${d.lan}) sai para a internet por ${d.wan}.`
-      : d.ligado ? `Ligada, mas sem valer agora (encaminhamento ${d.forward ? 'ok' : 'desligado'}, NAT ${d.tabela ? 'ok' : 'ausente'}): desligue e ligue de novo.`
-        : `Desligada: a rede local (${d.lan}) não sai para a internet.`;
+      : d.ligado ? `Ligada, mas sem valer agora (firewall ${d.liberado ? 'ok' : 'sem a liberação'}, NAT ${d.tabela ? 'ok' : 'ausente'}): desligue e ligue de novo.`
+        : `Desligada: a rede local (${d.lan}) não sai para a internet.`)
+      + (d.forward ? '' : ' Atenção: o encaminhamento de pacotes (ip_forward) está desligado; a VPN não alcança a rede local.');
     botao.textContent = d.ligado ? 'Desligar' : 'Ligar';
     botao.disabled = false;
   }

@@ -291,23 +291,30 @@ function vpnRestaurarCredenciais(arquivo) {
 }
 
 // ---- Internet da WAN compartilhada com a rede local (NAT) -------------------
-// Ligada: masquerade de tudo que sai pela WAN (tabela ip envase_nat, num arquivo
-// que o /etc/nftables.conf inclui no boot) e ip_forward=1 (também num arquivo do
-// sysctl.d). O que pode passar continua com a chain forward do firewall (LAN para
-// a WAN e VPN para a LAN). Desligada: os dois arquivos saem e vale na hora.
+// Só firewall: o ip_forward fica sempre em 1 (deploy/unidade, sysctl.d), porque a
+// VPN usa o IOT2050 como gateway para os equipamentos da rede local. Ligada: o
+// accept na chain lan_internet (o /etc/nftables.conf manda para ela o que vai da
+// LAN para a WAN; vazia, a policy drop barra) e o masquerade pela WAN, num arquivo
+// que o /etc/nftables.conf inclui no boot. Desligada: o arquivo sai, a chain
+// esvazia e a tabela do NAT sai, na hora.
 
 const IFACE_RE = /^[A-Za-z0-9_.-]{1,15}$/;
 const NAT_PADRAO = {
   nft: '/etc/nftables.d/envase-nat.nft',
-  sysctl: '/etc/sysctl.d/90-envase-nat.conf',
   forward: '/proc/sys/net/ipv4/ip_forward',
 };
 
 function natRegras(wan) {
   if (!IFACE_RE.test(String(wan || ''))) throw new Error(`interface inválida: ${wan}`);
-  // table + delete: o arquivo pode ser aplicado de novo sem duplicar a regra.
+  // flush e table + delete: o arquivo pode ser aplicado de novo sem duplicar regra.
   return [
     '# Gerado pelo agente de host (Internet para a rede local). Não edite.',
+    'flush chain inet filter lan_internet',
+    'table inet filter {',
+    '  chain lan_internet {',
+    '    accept',
+    '  }',
+    '}',
     'table ip envase_nat',
     'delete table ip envase_nat',
     'table ip envase_nat {',
@@ -322,9 +329,11 @@ function natRegras(wan) {
 
 async function natEstado(arquivos = NAT_PADRAO, executar = run) {
   let forward = false;
-  try { forward = fs.readFileSync(arquivos.forward, 'utf8').trim() === '1'; } catch { /* sem /proc: desligado */ }
+  try { forward = fs.readFileSync(arquivos.forward, 'utf8').trim() === '1'; } catch { /* sem /proc */ }
   const tabela = await executar('nft', ['list', 'table', 'ip', 'envase_nat']).then(() => true, () => false);
-  return { ligado: fs.existsSync(arquivos.nft), forward, tabela };
+  const liberado = await executar('nft', ['list', 'chain', 'inet', 'filter', 'lan_internet'])
+    .then((saida) => /^\s*accept\s*$/m.test(saida), () => false);
+  return { ligado: fs.existsSync(arquivos.nft), liberado, tabela, forward };
 }
 
 async function natLigar(wan, arquivos = NAT_PADRAO, executar = run) {
@@ -338,15 +347,12 @@ async function natLigar(wan, arquivos = NAT_PADRAO, executar = run) {
     throw e;
   }
   fs.renameSync(`${arquivos.nft}.novo`, arquivos.nft);
-  fs.writeFileSync(arquivos.sysctl, 'net.ipv4.ip_forward = 1\n');
   await executar('nft', ['-f', arquivos.nft]);
-  await executar('sysctl', ['-qw', 'net.ipv4.ip_forward=1']);
 }
 
 async function natDesligar(arquivos = NAT_PADRAO, executar = run) {
   fs.rmSync(arquivos.nft, { force: true });
-  fs.rmSync(arquivos.sysctl, { force: true });
-  await executar('sysctl', ['-qw', 'net.ipv4.ip_forward=0']);
+  await executar('nft', ['flush', 'chain', 'inet', 'filter', 'lan_internet']);
   await executar('nft', ['delete', 'table', 'ip', 'envase_nat']).catch(() => undefined);
 }
 
