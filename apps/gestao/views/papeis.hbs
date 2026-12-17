@@ -1,0 +1,27 @@
+<div class="mb-5 flex flex-wrap items-center justify-between gap-2">
+  <div>
+    <h1 class="titulo">Papéis</h1>
+    <p class="mt-1 text-sm text-dz-cinza/70">Cada papel é um conjunto de permissões. Em Usuários, o papel é dado na unidade inteira ou numa estação.</p>
+  </div>
+  <a href="/papeis/novo" class="botao-primario"><span class="icone">add</span>Novo papel</a>
+</div>
+<div class="grid gap-3 lg:grid-cols-2">
+  {{#each papeis}}
+  <div class="cartao flex flex-col gap-3">
+    <div class="flex items-start justify-between gap-3">
+      <div class="min-w-0">
+        <div class="text-lg font-bold">{{nome}}</div>
+        {{#if descricao}}<div class="text-sm text-dz-cinza/70">{{descricao}}</div>{{/if}}
+      </div>
+      {{#if global}}<span class="selo-neutro shrink-0"><span class="icone text-base">public</span>global</span>{{/if}}
+    </div>
+    <div class="flex flex-wrap gap-1.5">
+      {{#each rotulos}}<span class="selo-neutro">{{this}}</span>{{else}}<span class="selo-aviso">sem permissões</span>{{/each}}
+    </div>
+    <div class="mt-auto flex items-center justify-between gap-2">
+      <span class="text-sm text-dz-cinza/60">{{#if usuarios}}{{usuarios}} usuário(s){{else}}ninguém tem este papel{{/if}}</span>
+      <a href="/papeis/{{id}}" class="botao h-9"><span class="icone">{{#if global}}visibility{{else}}edit{{/if}}</span>{{#if global}}Ver{{else}}Editar{{/if}}</a>
+    </div>
+  </div>
+  {{/each}}
+</div>

@@ -5,6 +5,7 @@ import { configurarNo, migrar } from '@envase/migrations';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { semear } from '../../core/test/semente.js';
+import { diferencas } from '../src/auditoria.js';
 import { GestaoPg } from '../src/banco.js';
 import { garantirAdmin } from '../src/inicial.js';
 import { Monitor, resumirHardware } from '../src/monitor.js';
@@ -20,6 +21,9 @@ const P_ACIDO = '0190a000-0000-7000-8000-000000000020';
 const P_FINAL = '0190a000-0000-7000-8000-000000000022';
 const E_5L = '0190a000-0000-7000-8000-000000000021';
 const E_20L = '0190a000-0000-7000-8000-000000000023';
+const ANA = '0190a000-0000-7000-8000-000000000010';
+const BIA = '0190a000-0000-7000-8000-000000000011';
+const OP3 = '0190a000-0000-7000-8000-000000000032';
 
 describe('sessões', () => {
   it('confere a assinatura e a validade', () => {
@@ -389,5 +393,203 @@ describe.skipIf(!disponivel)('gerenciamento da unidade', () => {
     expect(painel.html).not.toContain('href="/usuarios"');
     expect((await n.pedir('/usuarios')).status).toBe(403);
     expect((await n.pedir('/estacoes')).status).toBe(403);
+  });
+
+  const permissoesDe = async (papel: string) =>
+    (
+      await linhas(
+        `select pe.codigo from papel_permissao pp join permissao pe on pe.id = pp.permissao_id
+         join papel p on p.id = pp.papel_id
+         where p.nome = $1 and p.excluido_em is null and pp.excluido_em is null order by 1`,
+        [papel],
+      )
+    ).map((l) => l.codigo as string);
+  const idPapel = async (nome: string) =>
+    (await linhas(`select id from papel where nome = $1 and excluido_em is null`, [nome]))[0]
+      ?.id as string;
+
+  it('papéis: cria, altera e audita; não exclui em uso; global não se altera; ninguém se tranca', async () => {
+    const n = await entrarAdmin();
+    const novo = await n.pedir('/papeis', {
+      nome: 'Conferente',
+      descricao: 'Confere a produção',
+      permissao: ['producao.ver', 'relatorio.ver'],
+    });
+    expect(novo.local).toMatch(/^\/papeis\?ok=/);
+    expect(await permissoesDe('Conferente')).toEqual(['producao.ver', 'relatorio.ver']);
+    const id = await idPapel('Conferente');
+    await n.pedir(`/papeis/${id}`, {
+      nome: 'Conferente',
+      descricao: 'Confere a produção',
+      permissao: ['relatorio.ver', 'envase.cancelar'],
+    });
+    expect(await permissoesDe('Conferente')).toEqual(['envase.cancelar', 'relatorio.ver']);
+    // Volta a marcar a que saiu: reaproveita a linha excluída do par.
+    await n.pedir(`/papeis/${id}`, {
+      nome: 'Conferente',
+      descricao: '',
+      permissao: ['relatorio.ver', 'envase.cancelar', 'producao.ver'],
+    });
+    expect(await permissoesDe('Conferente')).toEqual([
+      'envase.cancelar',
+      'producao.ver',
+      'relatorio.ver',
+    ]);
+    const [aud] = await linhas(
+      `select antes, depois from auditoria where acao = 'papel.editar' order by ts desc limit 1`,
+    );
+    expect(aud.antes.permissoes).toEqual(['envase.cancelar', 'relatorio.ver']);
+    expect(aud.depois).toEqual({
+      nome: 'Conferente',
+      descricao: null,
+      permissoes: ['envase.cancelar', 'producao.ver', 'relatorio.ver'],
+    });
+    const repetido = await n.pedir('/papeis', { nome: 'Supervisor', permissao: [] });
+    expect(repetido.html).toContain('Já existe um papel com esse nome');
+
+    await n.pedir(`/usuarios/${BIA}/atribuicoes`, { papel_id: id, escopo: 'unidade' });
+    const emUso = await n.pedir(`/papeis/${id}/excluir`, {});
+    expect(emUso.html).toContain('Há usuários com este papel');
+
+    const vazio = await n.pedir('/papeis', { nome: 'Temporário', permissao: ['producao.ver'] });
+    expect(vazio.local).toMatch(/^\/papeis\?ok=/);
+    const excluir = await n.pedir(`/papeis/${await idPapel('Temporário')}/excluir`, {});
+    expect(excluir.local).toMatch(/^\/papeis\?ok=/);
+    expect(await idPapel('Temporário')).toBeUndefined();
+
+    const global = await idPapel('Administrador global');
+    await db.query(
+      `insert into atribuicao (usuario_id, papel_id, escopo_tipo) values ($1, $2, 'global')`,
+      [ANA, global],
+    );
+    const tentativa = await n.pedir(`/papeis/${global}`, { nome: 'Administrador global' });
+    expect(tentativa.html).toContain('vale no escopo global');
+    await db.query(`update atribuicao set excluido_em = now() where escopo_tipo = 'global'`);
+
+    const adm = 'Administrador da unidade';
+    const antes = await permissoesDe(adm);
+    const tranca = await n.pedir(`/papeis/${await idPapel(adm)}`, {
+      nome: adm,
+      permissao: antes.filter((c) => c !== 'usuario.gerenciar'),
+    });
+    expect(tranca.html).toContain('perderia o acesso aos usuários');
+    expect(await permissoesDe(adm)).toEqual(antes);
+  });
+
+  it('quem gerencia usuários só dá, tira e mexe nas permissões que tem', async () => {
+    const admin = await entrarAdmin();
+    await admin.pedir('/papeis', { nome: 'Gestor de usuários', permissao: ['usuario.gerenciar'] });
+    const duda = '0190a000-0000-7000-8000-000000000013';
+    await admin.pedir(`/usuarios/${duda}/atribuicoes`, {
+      papel_id: await idPapel('Gestor de usuários'),
+      escopo: 'unidade',
+    });
+    const n = new Navegador(base);
+    expect((await n.pedir('/login', { login: '1004', senha: '1234' })).local).toBe('/');
+
+    const dar = await n.pedir(`/usuarios/${BIA}/atribuicoes`, {
+      papel_id: await idPapel('Administrador da unidade'),
+      escopo: 'unidade',
+    });
+    expect(dar.html).toContain('permissões que você não tem');
+    const [conferente] = await linhas(
+      `select a.id from atribuicao a join papel p on p.id = a.papel_id
+       where a.usuario_id = $1 and p.nome = 'Conferente' and a.excluido_em is null`,
+      [BIA],
+    );
+    const tirar = await n.pedir(`/usuarios/${BIA}/atribuicoes/${conferente.id}/remover`, {});
+    expect(tirar.html).toContain('permissões que você não tem');
+
+    await n.pedir('/papeis', {
+      nome: 'Misto',
+      permissao: ['usuario.gerenciar', 'config.clp.editar'],
+    });
+    expect(await permissoesDe('Misto')).toEqual(['usuario.gerenciar']);
+    const supervisor = await permissoesDe('Supervisor');
+    await n.pedir(`/papeis/${await idPapel('Supervisor')}`, { nome: 'Supervisor' });
+    expect(await permissoesDe('Supervisor')).toEqual(supervisor);
+    expect((await n.pedir('/auditoria')).status).toBe(403);
+  });
+
+  it('relatórios: totais, agrupamento, envases, CSV e a OP', async () => {
+    const envase = (peso: number, fora: string | null, status = 'concluido') =>
+      db.query(
+        `insert into producao (estacao_id, ordem_producao_id, op_codigo, produto_id, embalagem_id,
+                               valvula_id, operador_id, peso_alvo, peso_envasado, tempo_envase,
+                               fora_tolerancia, status, fim)
+         values ($1, $2, 'OP3', $3, $4, $5, $6, 5, $7, 6.5, $8, $9, now()) returning id`,
+        [ESTACAO_ACIDO, OP3, P_ACIDO, E_5L, VALVULA_3, ANA, peso, fora, status],
+      );
+    const r1 = await envase(4.997, null);
+    await envase(5.02, 'alto');
+    await envase(4.99, null);
+    await envase(1.2, null, 'cancelado');
+    await db.query(
+      `insert into consumo (producao_id, produto_id, quantidade, unidade_medida)
+       values ($1, $2, 4.997, 'kg'), ($1, $3, 1, 'un')`,
+      [r1.rows[0].id, P_ACIDO, E_5L],
+    );
+
+    const n = await entrarAdmin();
+    const rel = await n.pedir('/relatorios?por=operador');
+    expect(rel.status).toBe(200);
+    expect(rel.html).toMatch(/Envases<\/div>\s*<div[^>]*>3</);
+    expect(rel.html).toContain('15,0');
+    expect(rel.html).toContain('33,3%');
+    expect(rel.html).toContain('>Ana<');
+    const todos = await n.pedir('/relatorios?status=todos');
+    expect(todos.html).toMatch(/Envases<\/div>\s*<div[^>]*>4</);
+    const outroDia = await n.pedir('/relatorios?de=2020-01-01&ate=2020-01-02');
+    expect(outroDia.html).toContain('Nenhum envase no período');
+
+    const resumo = await n.pedir('/relatorios/resumo.csv?por=produto');
+    // (o fetch tira o BOM do começo ao decodificar)
+    expect(resumo.html.startsWith('Produto;Envases;Kg;')).toBe(true);
+    expect(resumo.html).toContain('P-ACIDO · Ácido 30%;3;15,007;');
+    const envases = await n.pedir('/relatorios/envases.csv');
+    expect(envases.html).toContain(';5;5,02;0,02;acima;6,5;Concluído;');
+    expect(envases.html.split('\r\n').filter(Boolean)).toHaveLength(4);
+
+    const op = await n.pedir('/relatorios/op/OP3');
+    expect(op.html).toContain('de 4');
+    expect(op.html).toContain('75%');
+    expect(op.html).toContain('4,997');
+    expect((await n.pedir('/relatorios/op/NAO-EXISTE')).status).toBe(404);
+
+    const caio = new Navegador(base);
+    expect((await caio.pedir('/login', { login: 'caio', senha: '1234' })).local).toBe('/');
+    expect((await caio.pedir('/relatorios')).status).toBe(200);
+    expect((await caio.pedir('/papeis')).status).toBe(403);
+    expect((await caio.pedir('/auditoria')).status).toBe(403);
+  });
+
+  it('auditoria: lista com filtros e mostra o que mudou', async () => {
+    const n = await entrarAdmin();
+    const tudo = await n.pedir('/auditoria');
+    expect(tudo.html).toContain('Criou papel');
+    expect(tudo.html).toContain('Entrou no gerenciamento');
+    const papel = await n.pedir('/auditoria?acao=papel.editar');
+    expect(papel.html).toContain('Alterou papel');
+    expect(papel.html).not.toMatch(/<div class="">Entrou no gerenciamento/);
+    expect(papel.html).toContain('Permissões:');
+    const login = await n.pedir('/auditoria?acao=login');
+    expect(login.html).toContain('Login recusado');
+    const antigo = await n.pedir('/auditoria?de=2020-01-01&ate=2020-01-02');
+    expect(antigo.html).toContain('Nada no período');
+
+    const nomes = new Map([[ESTACAO_ACIDO, 'acido · Ácido']]);
+    expect(
+      diferencas(
+        { nome: 'A', ativa: true, estacao_id: null, id: 'x' },
+        { nome: 'B', ativa: true, estacao_id: ESTACAO_ACIDO },
+        nomes,
+      ),
+    ).toEqual([
+      { campo: 'Nome', antes: 'A', depois: 'B' },
+      { campo: 'Estação', antes: '—', depois: 'acido · Ácido' },
+    ]);
+    expect(diferencas(null, { permissoes: ['a', 'b'] }, nomes)).toEqual([
+      { campo: 'Permissões', antes: null, depois: 'a, b' },
+    ]);
   });
 });

@@ -1,0 +1,24 @@
+<div class="cartao overflow-x-auto p-0">
+  <table class="tabela text-sm">
+    <thead><tr><th>Início</th><th>Estação</th><th>OP</th><th>Produto</th><th>Válvula</th><th>Operador</th><th class="text-right">Alvo</th><th class="text-right">Envasado</th><th class="text-right">Desvio</th><th class="text-right">Tempo</th><th>Situação</th></tr></thead>
+    <tbody>
+      {{#each linhas}}
+      <tr class="{{#unless (eq status 'concluido')}}opacity-60{{/unless}}">
+        <td class="whitespace-nowrap text-dz-cinza/70">{{data inicio}}</td>
+        <td>{{estacao}}</td>
+        <td class="font-mono whitespace-nowrap"><a href="/relatorios/op/{{op_codigo}}" class="hover:text-dz-ciano">{{op_codigo}}</a>{{#if op_manual}} <span class="selo-neutro">manual</span>{{/if}}</td>
+        <td class="whitespace-nowrap"><div title="{{produto}}">{{produto_codigo}}</div><div class="text-xs text-dz-cinza/60" title="{{embalagem}}">{{embalagem_codigo}}</div></td>
+        <td class="whitespace-nowrap tabular-nums" title="{{valvula}}">{{valvula}}</td>
+        <td>{{operador}}</td>
+        <td class="text-right tabular-nums">{{dec peso_alvo 3}}</td>
+        <td class="text-right tabular-nums font-semibold">{{dec peso_envasado 3}}</td>
+        <td class="text-right tabular-nums whitespace-nowrap">{{desvio desvio}}{{#if (eq fora_tolerancia 'alto')}} <span class="selo-aviso" title="Acima da tolerância"><span class="icone text-sm">arrow_upward</span>acima</span>{{else if (eq fora_tolerancia 'baixo')}} <span class="selo-aviso" title="Abaixo da tolerância"><span class="icone text-sm">arrow_downward</span>abaixo</span>{{/if}}</td>
+        <td class="text-right tabular-nums">{{#if tempo_envase}}{{dec tempo_envase 1}} s{{/if}}</td>
+        <td>{{#if (eq status 'concluido')}}<span class="selo-ok">{{status_rotulo}}</span>{{else if (eq status 'em_andamento')}}<span class="selo-neutro">{{status_rotulo}}</span>{{else}}<span class="selo-erro">{{status_rotulo}}</span>{{/if}}</td>
+      </tr>
+      {{else}}
+      <tr><td colspan="11" class="py-6 text-center text-dz-cinza/60">Nenhum envase com esses filtros.</td></tr>
+      {{/each}}
+    </tbody>
+  </table>
+</div>

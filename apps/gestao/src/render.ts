@@ -40,6 +40,30 @@ Handlebars.registerHelper('data', (v: unknown) =>
     : '',
 );
 
+/** Número com casas fixas (pt-BR); vazio para nulo. */
+Handlebars.registerHelper('dec', (v: unknown, casas: unknown) =>
+  v === null || v === undefined || v === ''
+    ? ''
+    : Number(v).toLocaleString('pt-BR', {
+        minimumFractionDigits: Number(casas),
+        maximumFractionDigits: Number(casas),
+      }),
+);
+/** Desvio com sinal (+0,012 / −0,030). */
+Handlebars.registerHelper('desvio', (v: unknown) => {
+  if (v === null || v === undefined) return '';
+  const n = Number(v);
+  const t = Math.abs(n).toLocaleString('pt-BR', {
+    minimumFractionDigits: 3,
+    maximumFractionDigits: 3,
+  });
+  return n > 0.0005 ? `+${t}` : n < -0.0005 ? `−${t}` : t;
+});
+
+// Partials: arquivos que começam com _ (ex.: _filtro-producao.hbs → {{> filtro-producao}}).
+for (const nome of ['filtro-producao', 'tabela-envases'])
+  Handlebars.registerPartial(nome, readFileSync(`${PASTA_VIEWS}_${nome}.hbs`, 'utf8'));
+
 const cache = new Map<string, Handlebars.TemplateDelegate>();
 function compilar(nome: string): Handlebars.TemplateDelegate {
   let t = cache.get(nome);

@@ -1,0 +1,29 @@
+<form method="get" action="{{acao}}" class="cartao mb-4 grid gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-8">
+  <label><span class="rotulo">De</span><input class="campo" type="date" name="de" value="{{f.de}}"></label>
+  <label><span class="rotulo">Até</span><input class="campo" type="date" name="ate" value="{{f.ate}}"></label>
+  <label><span class="rotulo">Estação</span>
+    <select class="campo" name="estacao"><option value="">Todas</option>
+      {{#each estacoes}}<option value="{{id}}" {{#if (eq id ../f.estacaoId)}}selected{{/if}}>{{codigo}}</option>{{/each}}
+    </select></label>
+  <label><span class="rotulo">Produto</span>
+    <select class="campo" name="produto"><option value="">Todos</option>
+      {{#each produtos}}<option value="{{id}}" {{#if (eq id ../f.produtoId)}}selected{{/if}}>{{codigo}} · {{descricao}}</option>{{/each}}
+    </select></label>
+  <label><span class="rotulo">Operador</span>
+    <select class="campo" name="operador"><option value="">Todos</option>
+      {{#each operadores}}<option value="{{id}}" {{#if (eq id ../f.operadorId)}}selected{{/if}}>{{nome}}</option>{{/each}}
+    </select></label>
+  <label><span class="rotulo">OP</span><input class="campo font-mono" name="op" value="{{f.op}}" placeholder="código" autocapitalize="characters" spellcheck="false"></label>
+  <label><span class="rotulo">Situação</span>
+    <select class="campo" name="status">
+      <option value="concluido" {{#if (eq f.status 'concluido')}}selected{{/if}}>Concluídos</option>
+      <option value="cancelado" {{#if (eq f.status 'cancelado')}}selected{{/if}}>Cancelados</option>
+      <option value="falha" {{#if (eq f.status 'falha')}}selected{{/if}}>Com falha</option>
+      <option value="todos" {{#if (eq f.status 'todos')}}selected{{/if}}>Todos</option>
+    </select></label>
+  {{#if por}}<input type="hidden" name="por" value="{{por}}">{{/if}}
+  <div class="flex items-end gap-2">
+    <button class="botao-primario"><span class="icone">filter_alt</span>Filtrar</button>
+    <a href="{{acao}}" class="botao px-3">Hoje</a>
+  </div>
+</form>

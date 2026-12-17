@@ -1,0 +1,56 @@
+<div class="mb-4">
+  <h1 class="titulo">Auditoria</h1>
+  <p class="mt-1 text-sm text-dz-cinza/70">Logins, alterações de configuração e ações de supervisor, no gerenciamento e nas estações.</p>
+</div>
+<form method="get" action="/auditoria" class="cartao mb-4 grid gap-3 sm:grid-cols-3 xl:grid-cols-6">
+  <label><span class="rotulo">De</span><input class="campo" type="date" name="de" value="{{f.de}}"></label>
+  <label><span class="rotulo">Até</span><input class="campo" type="date" name="ate" value="{{f.ate}}"></label>
+  <label><span class="rotulo">Quem</span>
+    <select class="campo" name="usuario"><option value="">Todos</option>
+      {{#each usuarios}}<option value="{{id}}" {{#if (eq id ../f.usuarioId)}}selected{{/if}}>{{nome}}</option>{{/each}}
+    </select></label>
+  <label><span class="rotulo">Onde</span>
+    <select class="campo" name="onde"><option value="">Todos</option>
+      <option value="unidade" {{#if (eq f.estacaoId 'unidade')}}selected{{/if}}>Gerenciamento da unidade</option>
+      {{#each estacoes}}<option value="{{id}}" {{#if (eq id ../f.estacaoId)}}selected{{/if}}>Estação {{codigo}}</option>{{/each}}
+    </select></label>
+  <label><span class="rotulo">Ação</span>
+    <select class="campo" name="acao"><option value="">Todas</option>
+      {{#each acoes}}<option value="{{valor}}" {{#if (eq valor ../f.acao)}}selected{{/if}}>{{rotulo}}</option>{{/each}}
+    </select></label>
+  <div class="flex items-end"><button class="botao-primario w-full"><span class="icone">filter_alt</span>Filtrar</button></div>
+</form>
+
+<div class="cartao overflow-x-auto p-0">
+  <table class="tabela">
+    <thead><tr><th class="w-36">Quando</th><th>Quem</th><th>Onde</th><th>O quê</th></tr></thead>
+    <tbody>
+      {{#each linhas}}
+      <tr class="align-top">
+        <td class="whitespace-nowrap text-dz-cinza/70">{{data ts}}</td>
+        <td class="font-semibold">{{#if usuario}}{{usuario}}{{else}}<span class="text-dz-cinza/40">—</span>{{/if}}</td>
+        <td>{{#if (eq onde 'unidade')}}<span class="selo-neutro">unidade</span>{{else if onde}}<span class="selo-neutro">{{onde}}</span>{{else}}<span class="text-dz-cinza/40">—</span>{{/if}}</td>
+        <td>
+          <div class="{{#if (eq acao 'login.falhou')}}text-amber-300{{/if}}">{{rotulo}}{{#if registro}} <span class="text-dz-cinza/70">· {{registro}}</span>{{/if}}</div>
+          {{#if mudancas.length}}
+          <details class="mt-1 text-sm">
+            <summary class="cursor-pointer text-dz-ciano">{{mudancas.length}} campo(s)</summary>
+            <ul class="mt-1 space-y-0.5">
+              {{#each mudancas}}<li><span class="text-dz-cinza/60">{{campo}}:</span> {{#if antes}}<span class="line-through decoration-white/30 text-dz-cinza/60">{{antes}}</span> → {{/if}}{{depois}}</li>{{/each}}
+            </ul>
+          </details>
+          {{/if}}
+        </td>
+      </tr>
+      {{else}}
+      <tr><td colspan="4" class="py-6 text-center text-dz-cinza/60">Nada no período com esses filtros.</td></tr>
+      {{/each}}
+    </tbody>
+  </table>
+</div>
+{{#if (ou anterior proxima)}}
+<div class="mt-3 flex justify-between gap-2">
+  {{#if anterior}}<a href="{{anterior}}" class="botao"><span class="icone">chevron_left</span>Mais novos</a>{{else}}<span></span>{{/if}}
+  {{#if proxima}}<a href="{{proxima}}" class="botao">Mais antigos<span class="icone">chevron_right</span></a>{{/if}}
+</div>
+{{/if}}

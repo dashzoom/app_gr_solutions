@@ -1,0 +1,57 @@
+<a href="/relatorios?por=op" class="mb-3 inline-flex items-center gap-1 text-sm text-dz-cinza/70 hover:text-white"><span class="icone text-base">arrow_back</span>Relatório de produção</a>
+<div class="mb-4 flex flex-wrap items-end justify-between gap-2">
+  <div>
+    <div class="subtitulo">{{#if op}}OP da integração{{#if op.lote}} · lote {{op.lote}}{{/if}}{{else}}OP manual (fora da integração){{/if}}</div>
+    <h1 class="titulo font-mono">{{codigo}}</h1>
+    {{#if op}}<div class="text-dz-cinza/70">{{op.produto_final}} · situação {{op.status}}{{#if op.data_prevista}} · prevista {{data op.data_prevista}}{{/if}}</div>{{/if}}
+  </div>
+  <a href="/relatorios/envases.csv?{{q_envases}}" class="botao"><span class="icone">download</span>CSV dos envases</a>
+</div>
+
+<div class="mb-4 grid gap-3 md:grid-cols-2">
+  <div class="cartao p-4">
+    <div class="flex items-baseline justify-between"><span class="text-xs text-dz-cinza/60">Envases</span>{{#if pct}}<span class="text-sm font-semibold">{{dec pct 0}}%</span>{{/if}}</div>
+    <div class="text-3xl font-extrabold">{{envases}}{{#if previstos}} <span class="text-base font-semibold text-dz-cinza/60">de {{previstos}}</span>{{/if}}</div>
+    {{#if previstos}}<div class="mt-2 h-2 overflow-hidden rounded-full bg-dz-grafite"><div class="h-full rounded-full bg-dz-ciano" style="width: {{pct}}%"></div></div>{{/if}}
+  </div>
+  <div class="cartao p-4">
+    <div class="flex items-baseline justify-between"><span class="text-xs text-dz-cinza/60">Envasado</span>{{#if pct_kg}}<span class="text-sm font-semibold">{{dec pct_kg 0}}%</span>{{/if}}</div>
+    <div class="text-3xl font-extrabold">{{dec kg 3}} <span class="text-base font-semibold text-dz-cinza/60">kg{{#if kg_previsto}} de {{dec kg_previsto 3}}{{/if}}</span></div>
+    {{#if kg_previsto}}<div class="mt-2 h-2 overflow-hidden rounded-full bg-dz-grafite"><div class="h-full rounded-full bg-dz-ciano" style="width: {{pct_kg}}%"></div></div>{{/if}}
+  </div>
+</div>
+
+<div class="mb-4 grid gap-3 lg:grid-cols-2">
+  <div class="cartao overflow-x-auto p-0">
+    <div class="px-4 pt-3 text-sm font-bold uppercase tracking-wide text-dz-cinza/70">Por estação</div>
+    <table class="tabela">
+      <thead><tr><th>Estação</th><th class="text-right">Envases</th><th class="text-right">Kg</th><th>Período</th></tr></thead>
+      <tbody>
+        {{#each porEstacao}}
+        <tr><td class="font-semibold">{{estacao}}</td><td class="text-right tabular-nums">{{envases}}</td><td class="text-right tabular-nums">{{dec kg 3}}</td><td class="text-sm text-dz-cinza/70">{{data primeiro}} – {{data ultimo}}</td></tr>
+        {{else}}
+        <tr><td colspan="4" class="py-4 text-center text-dz-cinza/60">Nenhum envase concluído.</td></tr>
+        {{/each}}
+      </tbody>
+    </table>
+  </div>
+  <div class="cartao overflow-x-auto p-0">
+    <div class="px-4 pt-3 text-sm font-bold uppercase tracking-wide text-dz-cinza/70">Planejado × consumido</div>
+    <table class="tabela">
+      <thead><tr><th>Item</th><th class="text-right">Planejado</th><th class="text-right">Consumido</th></tr></thead>
+      <tbody>
+        {{#each itens}}
+        <tr><td><div class="font-semibold">{{codigo}}</div><div class="text-xs text-dz-cinza/60">{{descricao}}</div></td><td class="text-right tabular-nums">{{dec planejado 3}}</td><td class="text-right tabular-nums">{{dec consumido 3}} <span class="text-xs text-dz-cinza/60">{{unidade}}</span></td></tr>
+        {{else}}
+        <tr><td colspan="3" class="py-4 text-center text-dz-cinza/60">Sem estrutura nem consumo.</td></tr>
+        {{/each}}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="mb-2 flex items-baseline justify-between gap-2">
+  <h2 class="text-lg font-bold">Envases{{#if mais_envases}} <span class="text-sm font-normal text-dz-cinza/60">(os 100 mais novos)</span>{{/if}}</h2>
+  {{#if mais_envases}}<a href="/relatorios/envases?{{q_envases}}" class="text-sm text-dz-ciano">ver todos</a>{{/if}}
+</div>
+{{> tabela-envases}}

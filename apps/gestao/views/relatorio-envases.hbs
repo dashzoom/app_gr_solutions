@@ -1,0 +1,13 @@
+<a href="/relatorios?{{q}}" class="mb-3 inline-flex items-center gap-1 text-sm text-dz-cinza/70 hover:text-white"><span class="icone text-base">arrow_back</span>Relatório de produção</a>
+<div class="mb-4 flex flex-wrap items-end justify-between gap-2">
+  <h1 class="titulo">Envases</h1>
+  <a href="/relatorios/envases.csv?{{q}}" class="botao"><span class="icone">download</span>CSV</a>
+</div>
+{{> filtro-producao acao="/relatorios/envases"}}
+{{> tabela-envases}}
+{{#if (ou anterior proxima)}}
+<div class="mt-3 flex justify-between gap-2">
+  {{#if anterior}}<a href="{{anterior}}" class="botao"><span class="icone">chevron_left</span>Mais novos</a>{{else}}<span></span>{{/if}}
+  {{#if proxima}}<a href="{{proxima}}" class="botao">Mais antigos<span class="icone">chevron_right</span></a>{{/if}}
+</div>
+{{/if}}

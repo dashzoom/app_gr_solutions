@@ -10,7 +10,14 @@ import {
 } from '@envase/shared';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
-import { ErroGestao, type GestaoPg } from './banco.js';
+import { diferencas, idsCitados, rotuloAcao } from './auditoria.js';
+import {
+  AGRUPAMENTOS,
+  ErroGestao,
+  type Agrupamento,
+  type FiltroProducao,
+  type GestaoPg,
+} from './banco.js';
 import { SENHA_INICIAL } from './inicial.js';
 import type { Monitor } from './monitor.js';
 import { PASTA_PUBLIC, render } from './render.js';
@@ -19,6 +26,12 @@ import { COOKIE, Sessoes, lerCookie } from './sessao.js';
 const COOKIE_QUIOSQUE = 'envase_quiosque';
 
 const AREAS = [
+  {
+    caminho: '/relatorios',
+    rotulo: 'Relatórios',
+    icone: 'analytics',
+    permissao: 'relatorio.ver',
+  },
   {
     caminho: '/estacoes',
     rotulo: 'Estações',
@@ -34,6 +47,8 @@ const AREAS = [
     permissao: 'config.estacao.editar',
   },
   { caminho: '/usuarios', rotulo: 'Usuários', icone: 'group', permissao: 'usuario.gerenciar' },
+  { caminho: '/papeis', rotulo: 'Papéis', icone: 'badge', permissao: 'usuario.gerenciar' },
+  { caminho: '/auditoria', rotulo: 'Auditoria', icone: 'history', permissao: 'auditoria.ver' },
 ] as const;
 const PERMISSOES_GESTAO = new Set<string>([...AREAS.map((a) => a.permissao), 'producao.ver']);
 
@@ -109,6 +124,7 @@ const formUsuario = z.object({
   login: opcional(64),
   ativo: marcado,
 });
+const formPapel = z.object({ nome: texto(80), descricao: opcional(200) });
 const formSenha = z
   .object({ nova: z.string().min(4, 'mínimo de 4 caracteres').max(128), confirmacao: z.string() })
   .refine((f) => f.nova === f.confirmacao, {
@@ -123,9 +139,99 @@ function mensagemZod(e: z.ZodError, rotulos: Record<string, string>): string {
   return `${rotulos[campo] ?? campo}: ${i?.message ?? 'inválido'}`;
 }
 
+/** Data AAAA-MM-DD no fuso local, deslocada em dias. */
+export function diaLocal(deslocamento = 0, agora = new Date()): string {
+  const d = new Date(agora);
+  d.setDate(d.getDate() + deslocamento);
+  return d.toLocaleDateString('sv-SE');
+}
+const DIA = /^\d{4}-\d{2}-\d{2}$/;
+/** Dia de um filtro (query string), ou o padrão. */
+const dia = (v: unknown, padrao: string) =>
+  typeof v === 'string' && DIA.test(v) && !Number.isNaN(Date.parse(v)) ? v : padrao;
+/** Texto curto de um filtro, ou null. */
+const filtro = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 80) : null);
+
+/** Filtro dos relatórios a partir da query string (o padrão é o dia de hoje). */
+function lerFiltroProducao(q: Record<string, unknown>): FiltroProducao {
+  const uuid = (v: unknown) => {
+    const t = filtro(v);
+    return t && UUID.test(t) ? t : null;
+  };
+  const status = ['concluido', 'cancelado', 'falha', 'todos'].includes(String(q.status))
+    ? (String(q.status) as FiltroProducao['status'])
+    : 'concluido';
+  return {
+    de: dia(q.de, diaLocal()),
+    ate: dia(q.ate, diaLocal()),
+    estacaoId: uuid(q.estacao),
+    produtoId: uuid(q.produto),
+    operadorId: uuid(q.operador),
+    op: filtro(q.op),
+    status,
+  };
+}
+
+/** Query string do filtro (mais extras), sem os campos vazios. */
+function queryFiltro(f: FiltroProducao, extra: Record<string, string> = {}): string {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries({
+    de: f.de,
+    ate: f.ate,
+    estacao: f.estacaoId,
+    produto: f.produtoId,
+    operador: f.operadorId,
+    op: f.op,
+    status: f.status === 'concluido' ? null : f.status,
+    ...extra,
+  }))
+    if (v) p.set(k, v);
+  return p.toString();
+}
+
+/** CSV para o Excel em português: ; como separador, vírgula decimal e BOM. */
+function csv(cabecalho: string[], linhas: unknown[][]): string {
+  const campo = (v: unknown) => {
+    if (v === null || v === undefined) return '';
+    if (v instanceof Date)
+      return v.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'medium' });
+    const t = typeof v === 'number' ? String(v).replace('.', ',') : String(v);
+    return /[;"\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+  };
+  return '\ufeff' + [cabecalho, ...linhas].map((l) => l.map(campo).join(';')).join('\r\n') + '\r\n';
+}
+
 /** Lista de um campo de formulário (checkbox repetido vem como string ou array). */
 const lista = (v: unknown): string[] =>
   Array.isArray(v) ? v.map(String) : v === undefined ? [] : [String(v)];
+
+// ---------- papéis ----------
+
+const GRUPOS_PERMISSAO = [
+  { titulo: 'Operação na estação', prefixos: ['envase.', 'etiqueta.', 'bloqueio.', 'op.'] },
+  { titulo: 'Consultas', prefixos: ['producao.', 'relatorio.', 'auditoria.'] },
+  { titulo: 'Configuração', prefixos: ['config.'] },
+  { titulo: 'Administração', prefixos: ['usuario.', 'unidade.'] },
+];
+
+/** Permissões agrupadas para a tela, marcadas conforme o papel e travadas as de fora do editor. */
+function gruposPermissao(
+  catalogo: { codigo: string; descricao: string }[],
+  marcadas: Set<string>,
+  doEditor: Set<string>,
+) {
+  const grupos = GRUPOS_PERMISSAO.map((g) => ({ titulo: g.titulo, permissoes: [] as object[] }));
+  const outras = { titulo: 'Outras', permissoes: [] as object[] };
+  for (const p of catalogo) {
+    const i = GRUPOS_PERMISSAO.findIndex((g) => g.prefixos.some((x) => p.codigo.startsWith(x)));
+    (i >= 0 ? grupos[i]! : outras).permissoes.push({
+      ...p,
+      marcada: marcadas.has(p.codigo),
+      bloqueada: !doEditor.has(p.codigo),
+    });
+  }
+  return [...grupos, outras].filter((g) => g.permissoes.length);
+}
 
 // ---------- parâmetros ----------
 
@@ -740,6 +846,13 @@ export function criarServidor(o: OpcoesServidor): express.Express {
     const escopo = String(req.body?.escopo ?? '');
     try {
       if (!UUID.test(papel)) throw new ErroGestao('Escolha o papel.');
+      const papelDado = await dados.papel(papel);
+      if (!papelDado) throw new ErroGestao('Papel não encontrado.');
+      const faltam = papelDado.permissoes.filter((c) => !sessao(res).permissoes.has(c));
+      if (faltam.length)
+        throw new ErroGestao(
+          `Você não pode dar um papel com permissões que você não tem (${faltam.join(', ')}).`,
+        );
       const estacao = escopo === 'unidade' ? null : escopo;
       if (estacao !== null && !UUID.test(estacao))
         throw new ErroGestao('Escolha onde o papel vale.');
@@ -767,6 +880,13 @@ export function criarServidor(o: OpcoesServidor): express.Express {
       if (id === sessao(res).id)
         return formularioUsuario(res, u, 'Você não pode tirar os próprios papéis.', id);
       try {
+        const atribuicao = (await dados.atribuicoes(id)).find((x) => x.id === aid);
+        const papel = atribuicao ? await dados.papel(atribuicao.papel_id) : null;
+        const faltam = (papel?.permissoes ?? []).filter((c) => !sessao(res).permissoes.has(c));
+        if (faltam.length)
+          throw new ErroGestao(
+            `Você não pode tirar um papel com permissões que você não tem (${faltam.join(', ')}).`,
+          );
         await dados.removerAtribuicao(id, aid);
         await auditar(res, 'atribuicao.remover', 'atribuicao', aid, null, null);
         voltar(res, `/usuarios/${id}`, 'Papel removido.');
@@ -776,6 +896,403 @@ export function criarServidor(o: OpcoesServidor): express.Express {
       }
     },
   );
+
+  // ---------- relatórios de produção ----------
+
+  const STATUS_ENVASE: Record<string, string> = {
+    concluido: 'Concluído',
+    cancelado: 'Cancelado',
+    falha: 'Falha',
+    em_andamento: 'Em andamento',
+  };
+  const opcoesRelatorio = async () => {
+    const [estacoes, produtos, operadores] = await Promise.all([
+      dados.estacoes(),
+      dados.produtos('produto'),
+      dados.operadores(),
+    ]);
+    return { estacoes, produtos, operadores };
+  };
+  const enviarCsv = (res: Response, nome: string, conteudo: string) => {
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${nome}"`);
+    res.send(conteudo);
+  };
+  const agrupamento = (v: unknown): Agrupamento =>
+    typeof v === 'string' && v in AGRUPAMENTOS ? (v as Agrupamento) : 'dia';
+
+  app.get('/relatorios', exigir('relatorio.ver'), async (req, res) => {
+    const f = lerFiltroProducao(req.query);
+    const por = agrupamento(req.query.por);
+    const [totais, grupos, opcoes] = await Promise.all([
+      dados.totaisProducao(f),
+      dados.producaoAgrupada(f, por),
+      opcoesRelatorio(),
+    ]);
+    const fora = totais.fora_alto + totais.fora_baixo;
+    pagina(res, 'relatorios', {
+      f,
+      por,
+      ...opcoes,
+      agrupamentos: Object.entries(AGRUPAMENTOS).map(([valor, g]) => ({
+        valor,
+        rotulo: g.rotulo,
+        link: `/relatorios?${queryFiltro(f, { por: valor })}`,
+        ativo: valor === por,
+      })),
+      rotulo_grupo: AGRUPAMENTOS[por].rotulo,
+      totais: { ...totais, fora, fora_pct: totais.envases ? (100 * fora) / totais.envases : 0 },
+      grupos: grupos.map((g) => ({
+        ...g,
+        // Do grupo para o detalhe: OP abre o relatório da OP; os outros, os envases filtrados.
+        link:
+          por === 'op'
+            ? `/relatorios/op/${encodeURIComponent(g.chave)}`
+            : `/relatorios/envases?${queryFiltro(
+                por === 'dia'
+                  ? { ...f, de: g.chave, ate: g.chave }
+                  : {
+                      ...f,
+                      estacaoId: por === 'estacao' ? g.chave : f.estacaoId,
+                      produtoId: por === 'produto' ? g.chave : f.produtoId,
+                      operadorId: por === 'operador' ? g.chave : f.operadorId,
+                    },
+              )}`,
+      })),
+      q: queryFiltro(f, { por }),
+      q_envases: queryFiltro(f),
+    });
+  });
+
+  app.get('/relatorios/resumo.csv', exigir('relatorio.ver'), async (req, res) => {
+    const f = lerFiltroProducao(req.query);
+    const por = agrupamento(req.query.por);
+    const grupos = await dados.producaoAgrupada(f, por);
+    enviarCsv(
+      res,
+      `producao-por-${por}-${f.de}-a-${f.ate}.csv`,
+      csv(
+        [
+          AGRUPAMENTOS[por].rotulo,
+          'Envases',
+          'Kg',
+          'Kg médio',
+          'Acima',
+          'Abaixo',
+          'OPs',
+          'Tempo médio (s)',
+        ],
+        grupos.map((g) => [
+          g.nome,
+          g.envases,
+          g.kg,
+          g.kg_medio,
+          g.fora_alto,
+          g.fora_baixo,
+          g.ops,
+          g.tempo_medio === null ? null : Math.round(g.tempo_medio * 10) / 10,
+        ]),
+      ),
+    );
+  });
+
+  app.get('/relatorios/envases', exigir('relatorio.ver'), async (req, res) => {
+    const f = lerFiltroProducao(req.query);
+    const n = Math.max(1, Math.min(10_000, Number(req.query.pagina) || 1));
+    const [{ linhas, mais }, opcoes] = await Promise.all([
+      dados.envasesProducao(f, n),
+      opcoesRelatorio(),
+    ]);
+    pagina(res, 'relatorio-envases', {
+      f,
+      ...opcoes,
+      linhas: linhas.map((l) => ({
+        ...l,
+        desvio: l.peso_envasado === null ? null : l.peso_envasado - l.peso_alvo,
+        status_rotulo: STATUS_ENVASE[l.status] ?? l.status,
+      })),
+      q: queryFiltro(f),
+      anterior: n > 1 ? `/relatorios/envases?${queryFiltro(f, { pagina: String(n - 1) })}` : null,
+      proxima: mais ? `/relatorios/envases?${queryFiltro(f, { pagina: String(n + 1) })}` : null,
+    });
+  });
+
+  app.get('/relatorios/envases.csv', exigir('relatorio.ver'), async (req, res) => {
+    const f = lerFiltroProducao(req.query);
+    const { linhas } = await dados.envasesProducao(f, null);
+    enviarCsv(
+      res,
+      `envases-${f.de}-a-${f.ate}.csv`,
+      csv(
+        [
+          'Início',
+          'Estação',
+          'OP',
+          'OP manual',
+          'Produto',
+          'Embalagem',
+          'Válvula',
+          'Operador',
+          'Alvo (kg)',
+          'Envasado (kg)',
+          'Desvio (kg)',
+          'Tolerância',
+          'Tempo (s)',
+          'Situação',
+          'ID',
+        ],
+        linhas.map((l) => [
+          l.inicio,
+          l.estacao,
+          l.op_codigo,
+          l.op_manual ? 'sim' : 'não',
+          l.produto,
+          l.embalagem,
+          l.valvula,
+          l.operador,
+          l.peso_alvo,
+          l.peso_envasado,
+          l.peso_envasado === null
+            ? null
+            : Math.round((l.peso_envasado - l.peso_alvo) * 1000) / 1000,
+          l.fora_tolerancia === 'alto' ? 'acima' : l.fora_tolerancia === 'baixo' ? 'abaixo' : 'ok',
+          l.tempo_envase,
+          STATUS_ENVASE[l.status] ?? l.status,
+          l.id,
+        ]),
+      ),
+    );
+  });
+
+  app.get('/relatorios/op/:codigo', exigir('relatorio.ver'), async (req, res) => {
+    const codigo = String(req.params.codigo).slice(0, 80);
+    const r = await dados.relatorioOp(codigo);
+    if (!r.op && !r.porEstacao.length)
+      return pagina(res, 'erro', { titulo: 'OP não encontrada', texto: codigo }, 404);
+    const envases = r.porEstacao.reduce((t, e) => t + (e.envases as number), 0);
+    const kg = r.porEstacao.reduce((t, e) => t + (e.kg as number), 0);
+    const previstos = (r.op?.envases_previstos as number | null) ?? null;
+    const kgPrevisto = (r.op?.kg_previsto as number | null) ?? null;
+    const f: FiltroProducao = {
+      de: '2000-01-01',
+      ate: diaLocal(1),
+      estacaoId: null,
+      produtoId: null,
+      operadorId: null,
+      op: codigo,
+      status: 'todos',
+    };
+    const { linhas, mais } = await dados.envasesProducao(f, 1);
+    // Planejado (estrutura da OP) e consumido (consumos dos envases), por item.
+    type Item = {
+      codigo: string;
+      descricao: string;
+      tipo: string;
+      planejado: number | null;
+      consumido: number | null;
+      unidade: string;
+    };
+    const itens = new Map<string, Item>();
+    for (const e of (r.op?.estrutura as
+      { codigo: string; descricao: string; tipo: string; quantidade: number }[] | null) ?? [])
+      itens.set(e.codigo, {
+        ...e,
+        planejado: Number(e.quantidade),
+        consumido: null,
+        unidade: e.tipo === 'produto' ? 'kg' : 'un',
+      });
+    for (const c of r.consumo as {
+      codigo: string;
+      descricao: string;
+      tipo: string;
+      quantidade: number;
+      unidade_medida: string;
+    }[]) {
+      const i = itens.get(c.codigo);
+      if (i) Object.assign(i, { consumido: c.quantidade, unidade: c.unidade_medida });
+      else
+        itens.set(c.codigo, {
+          ...c,
+          planejado: null,
+          consumido: c.quantidade,
+          unidade: c.unidade_medida,
+        });
+    }
+    pagina(res, 'relatorio-op', {
+      itens: [...itens.values()],
+      mais_envases: mais,
+      codigo,
+      ...r,
+      envases,
+      kg,
+      previstos,
+      kg_previsto: kgPrevisto,
+      pct: previstos ? Math.min(100, (100 * envases) / previstos) : null,
+      pct_kg: kgPrevisto ? Math.min(100, (100 * kg) / kgPrevisto) : null,
+      linhas: linhas.map((l) => ({
+        ...l,
+        desvio: l.peso_envasado === null ? null : l.peso_envasado - l.peso_alvo,
+        status_rotulo: STATUS_ENVASE[l.status] ?? l.status,
+      })),
+      q_envases: queryFiltro(f),
+    });
+  });
+
+  // ---------- auditoria ----------
+
+  app.get('/auditoria', exigir('auditoria.ver'), async (req, res) => {
+    const q = req.query;
+    const usuarioId = filtro(q.usuario);
+    const onde = filtro(q.onde);
+    const f = {
+      de: dia(q.de, diaLocal(-6)),
+      ate: dia(q.ate, diaLocal()),
+      usuarioId: usuarioId && UUID.test(usuarioId) ? usuarioId : null,
+      acao: filtro(q.acao),
+      estacaoId: onde === 'unidade' || (onde && UUID.test(onde)) ? onde : null,
+      pagina: Math.max(1, Math.min(1000, Number(q.pagina) || 1)),
+    };
+    const [{ linhas, mais }, usuarios, estacoes, acoes] = await Promise.all([
+      dados.auditoria(f),
+      dados.usuarios(),
+      dados.estacoes(),
+      dados.acoesAuditoria(),
+    ]);
+    const nomes = await dados.nomes(
+      idsCitados(linhas.flatMap((l) => [l.antes, l.depois, l.registro_id])),
+    );
+    const link = (n: number) => {
+      const p = new URLSearchParams();
+      for (const [k, v] of Object.entries({
+        de: f.de,
+        ate: f.ate,
+        usuario: f.usuarioId,
+        acao: f.acao,
+        onde: f.estacaoId,
+      }))
+        if (v) p.set(k, v);
+      if (n > 1) p.set('pagina', String(n));
+      return `/auditoria?${p}`;
+    };
+    pagina(res, 'auditoria', {
+      f,
+      usuarios,
+      estacoes,
+      acoes: acoes.map((a) => ({ valor: a, rotulo: rotuloAcao(a) })),
+      linhas: linhas.map((l) => ({
+        ...l,
+        rotulo: rotuloAcao(l.acao),
+        registro: l.registro_id ? (nomes.get(l.registro_id) ?? null) : null,
+        mudancas: diferencas(l.antes, l.depois, nomes),
+      })),
+      anterior: f.pagina > 1 ? link(f.pagina - 1) : null,
+      proxima: mais ? link(f.pagina + 1) : null,
+    });
+  });
+
+  // ---------- papéis ----------
+
+  const formularioPapel = async (
+    res: Response,
+    valores: { nome?: unknown; descricao?: unknown },
+    marcadas: string[],
+    erro: string | null,
+    papel: { id: string; usuarios: number; global: boolean } | null,
+  ) => {
+    const catalogo = await dados.catalogoPermissoes();
+    pagina(
+      res,
+      'papel',
+      {
+        id: papel?.id ?? null,
+        usuarios: papel?.usuarios ?? 0,
+        global: papel?.global ?? false,
+        valores,
+        erro,
+        grupos: gruposPermissao(catalogo, new Set(marcadas), sessao(res).permissoes),
+      },
+      erro ? 400 : 200,
+    );
+  };
+
+  app.get('/papeis', exigir('usuario.gerenciar'), async (_req, res) => {
+    const [papeis, catalogo] = await Promise.all([
+      dados.papeisDetalhe(),
+      dados.catalogoPermissoes(),
+    ]);
+    const descricao = new Map(catalogo.map((c) => [c.codigo, c.descricao]));
+    pagina(res, 'papeis', {
+      papeis: papeis.map((p) => ({
+        ...p,
+        rotulos: p.permissoes.map((c) => descricao.get(c) ?? c),
+      })),
+    });
+  });
+  app.get('/papeis/novo', exigir('usuario.gerenciar'), (_req, res) =>
+    formularioPapel(res, {}, [], null, null),
+  );
+  app.get('/papeis/:id', exigir('usuario.gerenciar'), async (req, res) => {
+    const id = String(req.params.id);
+    const p = UUID.test(id) ? await dados.papel(id) : null;
+    if (!p) return pagina(res, 'erro', { titulo: 'Papel não encontrado' }, 404);
+    formularioPapel(res, p, p.permissoes, null, p);
+  });
+  const salvarPapel = async (req: Request, res: Response) => {
+    const id = req.params.id ? String(req.params.id) : null;
+    const atual = id ? await dados.papel(id) : null;
+    if (id && !atual) return pagina(res, 'erro', { titulo: 'Papel não encontrado' }, 404);
+    const marcadas = lista(req.body?.permissao);
+    const f = formPapel.safeParse({ descricao: '', ...req.body });
+    // Na tela, as permissões que o editor não tem vêm desabilitadas (fora do formulário).
+    const mostradas = [
+      ...marcadas,
+      ...(atual?.permissoes ?? []).filter((c) => !sessao(res).permissoes.has(c)),
+    ];
+    if (!f.success)
+      return formularioPapel(
+        res,
+        req.body ?? {},
+        mostradas,
+        mensagemZod(f.error, { nome: 'Nome', descricao: 'Descrição' }),
+        atual,
+      );
+    try {
+      const r = await dados.salvarPapel(
+        id,
+        { ...f.data, permissoes: marcadas },
+        sessao(res).permissoes,
+        sessao(res).id,
+      );
+      await auditar(res, id ? 'papel.editar' : 'papel.criar', 'papel', r.id, r.antes, r.depois);
+      voltar(res, '/papeis', `Papel ${f.data.nome} salvo.`);
+    } catch (e) {
+      if (!(e instanceof ErroGestao)) throw e;
+      formularioPapel(res, req.body ?? {}, mostradas, e.message, atual);
+    }
+  };
+  app.post('/papeis', exigir('usuario.gerenciar'), salvarPapel);
+  app.post('/papeis/:id', exigir('usuario.gerenciar'), salvarPapel);
+  app.post('/papeis/:id/excluir', exigir('usuario.gerenciar'), async (req, res) => {
+    const id = String(req.params.id);
+    const p = UUID.test(id) ? await dados.papel(id) : null;
+    if (!p) return pagina(res, 'erro', { titulo: 'Papel não encontrado' }, 404);
+    try {
+      if (p.global) throw new ErroGestao('Este papel vale no escopo global: exclua-o no global.');
+      await dados.excluirPapel(id);
+      await auditar(
+        res,
+        'papel.excluir',
+        'papel',
+        id,
+        { nome: p.nome, permissoes: p.permissoes },
+        null,
+      );
+      voltar(res, '/papeis', `Papel ${p.nome} excluído.`);
+    } catch (e) {
+      if (!(e instanceof ErroGestao)) throw e;
+      formularioPapel(res, p, p.permissoes, e.message, p);
+    }
+  });
 
   // ---------- erros ----------
 
