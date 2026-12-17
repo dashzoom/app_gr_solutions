@@ -30,6 +30,15 @@ if ! cmp -s deploy/unidade/mosquitto/envase-unidade.conf $CONF; then
   echo "broker da unidade: 127.0.0.1:1883 (serviços) e :1884 (estações)"
 fi
 
+# Firewall (deploy/unidade/nftables/nftables.conf): LAN e VPN abertas, WAN fechada.
+if ! cmp -s deploy/unidade/nftables/nftables.conf /etc/nftables.conf; then
+  [ -f /etc/nftables.conf.original ] || cp /etc/nftables.conf /etc/nftables.conf.original 2>/dev/null || true
+  install -m 755 deploy/unidade/nftables/nftables.conf /etc/nftables.conf
+  nft -f /etc/nftables.conf
+  echo "firewall aplicado (/etc/nftables.conf)"
+fi
+systemctl enable --quiet nftables
+
 SERVICOS="envase-core envase-sync envase-host-agent"
 cp deploy/unidade/systemd/*.service /etc/systemd/system/
 # shellcheck disable=SC2086

@@ -169,16 +169,21 @@ o IOT2050, com o mesmo `no_id`: a estação continua de onde estava, sem refazer
 IOT2050 preparado e a unidade instalada:
 
 ```bash
-# no IOT2050: para os serviços e esvazia o banco novo
+# no IOT2050 (que entra na IHM com a chave dele): para a unidade da IHM e a do IOT2050,
+# troca o banco novo pela cópia da bancada e sobe de novo
+ssh root@192.168.11.253 systemctl stop envase-bancada-core-unidade envase-bancada-sync-unidade
 systemctl stop envase-core envase-sync
-su postgres -c "psql -qc 'drop database envase with (force)' -c 'create database envase owner envase'"
-# na IHM: copia o banco da bancada (a senha do IOT2050 fica no db.env dele)
-su postgres -c 'pg_dump -Fc envase_unidade' | ssh root@192.168.11.254 \
-  'su postgres -c "pg_restore -d envase --no-owner --role=envase"'
+su postgres -c "psql -q -c 'drop database envase with (force)' -c 'create database envase owner envase'"
+ssh root@192.168.11.253 "su postgres -c 'pg_dump -Fc envase_unidade'" |
+  su postgres -c 'pg_restore -d envase --no-owner --role=envase'
+systemctl start envase-core envase-sync
 # daqui: estação sem a unidade local, com a bridge (e o CLP ainda simulado)
-deploy/instalar-unidade.sh ...   # reaplica migrations e sobe os serviços
-deploy/instalar-estacao.sh root@<ihm> --clp-simulado
+VIA=root@192.168.11.254 deploy/instalar-estacao.sh root@192.168.11.253 --clp-simulado
 ```
+
+Feito na bancada em 16/12/2026: o IOT2050 de teste é a unidade `u1` e a IHM roda com `--clp-simulado`.
+O firewall do IOT2050 (`deploy/unidade/nftables/nftables.conf`) abre a LAN e a VPN e fecha a WAN
+(a `eno2` tem IPv6 público): lá só entram o SSH pelo IPv4, o DHCP e o ICMP.
 
 A bancada (`deploy/bancada/`) é provisória: some quando a IHM ligar no CLP real. As cargas da bancada
 saem de `node deploy/bancada/gerar-semente.ts` (operadores com PIN 1001 e 1004, senha 1234).
