@@ -174,6 +174,65 @@ describe.skipIf(!disponivel)('replicação estação ⇄ unidade', () => {
     pai.parar();
   });
 
+  it('reserva liberada por quem não vale aqui desce sem o usuário, e a descida não trava', async () => {
+    const broker = new BrokerMemoria();
+    const pai = new DescidaPai(unidade, broker.cliente(), NO_UNIDADE, 'u1');
+    await pai.iniciar();
+    const filho = new DescidaFilho(estacao, broker.cliente(), NO_ESTACAO, 'u1', { lote: 3 });
+    await filho.puxar();
+
+    // Um operador só da alcalinos libera uma reserva de lá (ex.: cancelou a OP).
+    const alcalinos = (await um(unidade, `select id from estacao where codigo = 'alcalinos'`)).id;
+    const papel = (await um(unidade, `select id from papel where nome = 'Operador'`)).id;
+    const so = (
+      await um(
+        unidade,
+        `insert into usuario (codigo, nome) values ('C-ALC', 'Só Alcalinos') returning id`,
+      )
+    ).id;
+    await unidade.query(
+      `insert into atribuicao (usuario_id, papel_id, escopo_tipo, escopo_id) values ($1, $2, 'estacao', $3)`,
+      [so, papel, alcalinos],
+    );
+    const op = (await um(unidade, `select id from ordem_producao order by codigo limit 1`)).id;
+    const reserva = (
+      await um(
+        unidade,
+        `insert into reserva_op (ordem_producao_id, estacao_id, fim, liberada_por)
+         values ($1, $2, now(), $3) returning id`,
+        [op, alcalinos, so],
+      )
+    ).id;
+    // A Ana (unidade) libera outra: ela vale na acido, então desce com ela.
+    const ana = (await um(unidade, `select id from usuario where codigo = 'C100'`)).id;
+    const daAna = (
+      await um(
+        unidade,
+        `insert into reserva_op (ordem_producao_id, estacao_id, fim, liberada_por)
+         values ($1, $2, now(), $3) returning id`,
+        [op, alcalinos, ana],
+      )
+    ).id;
+
+    await filho.puxar();
+    pai.parar();
+    expect(await cursor(estacao, NO_UNIDADE)).toBe(
+      Number((await um(unidade, 'select max(seq) as s from sync_outbox where desce')).s),
+    );
+    const linha = (id: string) =>
+      um(estacao, `select liberada_por, fim is not null as fim from reserva_op where id = $1`, [
+        id,
+      ]);
+    expect(await linha(reserva)).toEqual({ liberada_por: null, fim: true });
+    expect(await linha(daAna)).toEqual({ liberada_por: ana, fim: true });
+    expect(await conta(estacao, `select count(*) as n from usuario where id = $1`, [so])).toBe(0);
+    // Na unidade a linha fica com quem liberou.
+    expect(
+      (await um(unidade, `select liberada_por from reserva_op where id = $1`, [reserva]))
+        .liberada_por,
+    ).toBe(so);
+  });
+
   it('aplicar de novo é inofensivo, e uma alteração na unidade desce com a versão nova', async () => {
     const destino = await destinoDoNo(unidade, NO_ESTACAO);
     expect(destino).toMatchObject({ estacaoId: '0190a000-0000-7000-8000-000000000003' });

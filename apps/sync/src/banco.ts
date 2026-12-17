@@ -117,6 +117,30 @@ export async function destinoDoNo(
 const SO_ONDE_VALE = new Set(['usuario', 'atribuicao']);
 
 /**
+ * Colunas de entidades que descem para todas as estações e apontam para um usuário. O usuário
+ * só existe onde vale: nas outras estações a coluna desce vazia, senão a chave estrangeira
+ * recusa a linha e trava a descida (ex.: a reserva liberada pelo operador de outra estação).
+ */
+const REFS_USUARIO: Record<string, string[]> = {
+  reserva_op: ['liberada_por'],
+  valvula_produto: ['usuario_id'],
+};
+
+/** O item com as referências a usuários fora de `validos` esvaziadas. */
+function semUsuariosDeFora(i: ItemSync, validos: Set<string>): ItemSync {
+  const cols = REFS_USUARIO[i.entidade];
+  if (!cols) return i;
+  const fora = cols.filter((c) => {
+    const v = i.payload[c];
+    return typeof v === 'string' && !validos.has(v);
+  });
+  if (!fora.length) return i;
+  const payload = { ...i.payload };
+  for (const c of fora) payload[c] = null;
+  return { ...i, payload };
+}
+
+/**
  * Itens a descer depois de desdeSeq, o maior seq a descer e até onde o lote foi lido
  * (ateSeq: o filho avança o cursor até ele, mesmo se o filtro tirou itens). Com destino,
  * usuários e atribuições vão só para onde valem; 'desconhecido' (nó sem registro) não
@@ -136,8 +160,12 @@ export async function itensDescida(
   const ultimoSeq = await ultimoSeqDescida(db);
   const ateSeq = r.rows.length < limite ? ultimoSeq : Number(r.rows.at(-1)!.seq);
   let itens = (await comLinhaAtual(db, r.rows)).map(paraItem);
-  if (destino === 'desconhecido') itens = itens.filter((i) => !SO_ONDE_VALE.has(i.entidade));
-  else if (destino) itens = await soOndeVale(db, itens, destino);
+  if (destino === 'desconhecido') {
+    const nenhum = new Set<string>();
+    itens = itens
+      .filter((i) => !SO_ONDE_VALE.has(i.entidade))
+      .map((i) => semUsuariosDeFora(i, nenhum));
+  } else if (destino) itens = await soOndeVale(db, itens, destino);
   return { itens, ultimoSeq, ateSeq: Math.max(ateSeq, desdeSeq) };
 }
 
@@ -159,6 +187,10 @@ async function soOndeVale(
   for (const i of itens) {
     if (i.entidade === 'usuario') ids.add(i.registro_id);
     if (i.entidade === 'atribuicao') ids.add(String(i.payload.usuario_id));
+    for (const c of REFS_USUARIO[i.entidade] ?? []) {
+      const v = i.payload[c];
+      if (typeof v === 'string') ids.add(v);
+    }
   }
   if (!ids.size) return itens;
   const validos = new Set(
@@ -203,7 +235,7 @@ async function soOndeVale(
         noLote.add(u.id);
       }
       saida.push(i);
-    } else saida.push(i);
+    } else saida.push(semUsuariosDeFora(i, validos));
   }
   return saida;
 }
