@@ -36,6 +36,7 @@ async function main(): Promise<void> {
     heartbeatMs: cfg.HEARTBEAT_MS,
     lifebitTimeoutMs: cfg.LIFEBIT_TIMEOUT_MS,
     comandoValidadeMs: cfg.COMANDO_VALIDADE_MS,
+    balancaValidadeMs: cfg.BALANCA_VALIDADE_MS,
     log,
   });
 

@@ -26,6 +26,8 @@ export interface OpcoesConectorClp {
   lifebitTimeoutMs?: number;
   /** Sem comando novo do core nesse tempo, grava validações e Comando zerados. */
   comandoValidadeMs?: number;
+  /** Sem estado novo do DA-300 (conn-envase) nesse tempo, grava os valores da balança zerados. */
+  balancaValidadeMs?: number;
   /** Falhas de comunicação seguidas até marcar sem_resposta. */
   falhasParaSemResposta?: number;
   log?: Registro;
@@ -33,16 +35,20 @@ export interface OpcoesConectorClp {
 }
 
 interface Comando {
-  central: Central;
+  sistema: Central['sistema'];
   recebidoEm: number;
 }
+
+type EstadoDa300 = Mensagem<'balancaEstado'>['valores'];
 
 /**
  * conn-clp (estação): escreve a Central[n] inteira com LifeBit = 1 em ciclo, lê o
  * eco e publica. O CLP zera o LifeBit; se ele parar de zerar, o CLP está parado.
- * O core manda o conteúdo (validações, Comando, válvula, valores do DA-300) e
- * precisa repetir o comando: sem comando dentro da validade, o conector zera as
- * validações e o Comando, para a válvula não ficar liberada com o core parado.
+ * Os valores do DA-300 vêm direto do conn-envase e vão ao CLP a cada ciclo, com ou sem
+ * o core (o CLP faz as verificações dele com eles); sem estado novo do DA-300 dentro da
+ * validade, vão zerados. O core manda validações, Comando e válvula e precisa repetir o
+ * comando: sem comando dentro da validade, o conector zera as validações e o Comando,
+ * para a válvula não ficar liberada com o core parado.
  */
 export class ConectorClp {
   private readonly o: Required<OpcoesConectorClp>;
@@ -52,6 +58,10 @@ export class ConectorClp {
   private cicloAtual: Promise<void> = Promise.resolve();
   private comando: Comando | null = null;
   private emSeguranca = true;
+  private da300: { valores: EstadoDa300; recebidoEm: number } | null = null;
+  /** Último valor envasado lido pelo conn-envase (fica até o próximo envase). */
+  private valorEnvasado = 0;
+  private balancaValida = false;
   private gravouLifebit = false;
   private primeiraGravacao: number | null = null;
   private ultimoZero: number | null = null;
@@ -68,6 +78,7 @@ export class ConectorClp {
       heartbeatMs: 1000,
       lifebitTimeoutMs: 1000,
       comandoValidadeMs: 3000,
+      balancaValidadeMs: 3000,
       falhasParaSemResposta: 3,
       log: silencioso,
       agora: Date.now,
@@ -89,12 +100,16 @@ export class ConectorClp {
     return {
       estado: topicos.clpEstado(e),
       comando: topicos.clpCmdEnvase(e),
+      balancaEstado: topicos.balancaEstado(e),
+      balancaEnvase: topicos.balancaEnvase(e),
       status: topicos.status(e, 'clp'),
     };
   }
 
   async iniciar(): Promise<void> {
     await this.mqtt.assinar(this.topicos.comando, (p) => this.aoComando(p));
+    await this.mqtt.assinar(this.topicos.balancaEstado, (p) => this.aoEstadoDa300(p));
+    await this.mqtt.assinar(this.topicos.balancaEnvase, (p) => this.aoEnvase(p));
     this.rodando = true;
     this.agendar(0);
   }
@@ -132,7 +147,7 @@ export class ConectorClp {
     await this.publicarEco(eco, clpVivo);
   }
 
-  /** A Central a gravar: o último comando, se ainda válido; senão, a segura. */
+  /** A Central a gravar: o último comando, se ainda válido (senão, a segura), e o DA-300. */
   private aGravar(): Central {
     const c = this.comando;
     const valido = c !== null && this.o.agora() - c.recebidoEm <= this.o.comandoValidadeMs;
@@ -142,12 +157,22 @@ export class ConectorClp {
         this.o.log.erro('sem comando do core dentro da validade: validações e Comando zerados');
       }
     }
-    if (valido)
-      return { balanca: c.central.balanca, sistema: { ...c.central.sistema, lifebit: true } };
-    return {
-      balanca: c?.central.balanca ?? da300Zerado(),
-      sistema: { ...sistemaZerado(), lifebit: true },
-    };
+    const balanca = this.balanca();
+    if (valido) return { balanca, sistema: { ...c.sistema, lifebit: true } };
+    return { balanca, sistema: { ...sistemaZerado(), lifebit: true } };
+  }
+
+  /** Os valores do DA-300 como o conn-envase os leu; zerados se ele parou de mandar. */
+  private balanca(): Central['balanca'] {
+    const d = this.da300;
+    const valida = d !== null && this.o.agora() - d.recebidoEm <= this.o.balancaValidadeMs;
+    if (valida !== this.balancaValida) {
+      this.balancaValida = valida;
+      if (valida) this.o.log.info('DA-300: valores da balança indo ao CLP');
+      else if (d) this.o.log.erro('sem estado do DA-300 dentro da validade: balança zerada no CLP');
+    }
+    if (!valida) return da300Zerado();
+    return { ...d.valores, valor_envasado: this.valorEnvasado };
   }
 
   private agendar(ms: number): void {
@@ -178,21 +203,39 @@ export class ConectorClp {
   }
 
   private aoComando(payload: Buffer): void {
+    const r = this.ler(payload, 'comando', mensagens.clpCmdEnvase);
+    if (r) this.comando = { sistema: { ...r.sistema, lifebit: true }, recebidoEm: this.o.agora() };
+  }
+
+  private aoEstadoDa300(payload: Buffer): void {
+    const r = this.ler(payload, 'estado do DA-300', mensagens.balancaEstado);
+    if (r) this.da300 = { valores: r.valores, recebidoEm: this.o.agora() };
+  }
+
+  private aoEnvase(payload: Buffer): void {
+    const r = this.ler(payload, 'envase', mensagens.balancaEnvase);
+    if (r) this.valorEnvasado = r.peso_envasado;
+  }
+
+  private ler<T>(
+    payload: Buffer,
+    nome: string,
+    esquema: {
+      safeParse(v: unknown): { success: true; data: T } | { success: false; error: Error };
+    },
+  ): T | null {
     let json: unknown;
     try {
       json = JSON.parse(payload.toString('utf8'));
     } catch {
-      this.o.log.erro('comando: payload não é JSON');
-      return;
+      this.o.log.erro(`${nome}: payload não é JSON`);
+      return null;
     }
-    const r = mensagens.clpCmdEnvase.safeParse(json);
+    const r = esquema.safeParse(json);
     if (!r.success) {
-      this.o.log.erro(`comando inválido: ${r.error.message}`);
-      return;
+      this.o.log.erro(`${nome} inválido: ${r.error.message}`);
+      return null;
     }
-    this.comando = {
-      central: { balanca: r.data.balanca, sistema: { ...r.data.sistema, lifebit: true } },
-      recebidoEm: this.o.agora(),
-    };
+    return r.data;
   }
 }

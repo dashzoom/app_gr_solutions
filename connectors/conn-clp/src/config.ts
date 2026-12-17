@@ -20,6 +20,7 @@ const esquema = z.object({
   HEARTBEAT_MS: inteiro(1000),
   LIFEBIT_TIMEOUT_MS: inteiro(1000),
   COMANDO_VALIDADE_MS: inteiro(3000),
+  BALANCA_VALIDADE_MS: inteiro(3000),
 });
 
 export type Config = z.infer<typeof esquema>;

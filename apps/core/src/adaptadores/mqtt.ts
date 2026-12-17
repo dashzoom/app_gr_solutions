@@ -1,12 +1,5 @@
 import type { Barramento, Registro, Requisitante, Respondedor } from '@envase/conector';
-import {
-  mensagens,
-  topicos,
-  uuidv7,
-  type Da300Valores,
-  type EstacaoRef,
-  type Sistema,
-} from '@envase/shared';
+import { mensagens, topicos, uuidv7, type EstacaoRef, type Sistema } from '@envase/shared';
 import type { z } from 'zod';
 import type { MotorEnvase } from '../motor/motor.js';
 import type { EstadoEstacao, Reservas, RespostaReserva, Saidas } from '../motor/portas.js';
@@ -63,8 +56,8 @@ export class SaidasMqtt implements Saidas {
     this.enviar(topicos.balancaCmdSetpoint(this.estacao), msg, 1);
   }
 
-  clp(sistema: Omit<Sistema, 'lifebit'>, balanca: Da300Valores): void {
-    const msg = mensagens.clpCmdEnvase.parse({ ...envelope(), sistema, balanca });
+  clp(sistema: Omit<Sistema, 'lifebit'>): void {
+    const msg = mensagens.clpCmdEnvase.parse({ ...envelope(), sistema });
     this.enviar(topicos.clpCmdEnvase(this.estacao), msg, 0);
   }
 

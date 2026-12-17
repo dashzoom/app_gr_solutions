@@ -9,6 +9,8 @@ import { ClpSimulado } from '../src/simulador.js';
 const estacao = { unidade: 'u1', estacao: 'acido' };
 const CENTRAL = 2;
 const TOPICO_CMD = 'u/u1/e/acido/clp/cmd/envase';
+const TOPICO_DA300 = 'u/u1/e/acido/balanca/estado';
+const TOPICO_ENVASE = 'u/u1/e/acido/balanca/envase';
 
 let limpar: (() => Promise<void>) | null = null;
 afterEach(async () => {
@@ -60,11 +62,27 @@ async function montar() {
         valvula_ativa: 7,
         ...sistema,
       },
-      balanca: { ...da300Zerado(), setpoint: 5, valor_frasco: 0.05, peso_balanca: 1.25 },
+    });
+  const { valor_envasado: _, ...estadoZerado } = da300Zerado();
+  /** O conn-envase publicando o estado do DA-300. */
+  const da300 = (valores: Partial<typeof estadoZerado> = {}) =>
+    mqtt.entregar(TOPICO_DA300, {
+      ts: agora,
+      msg_id: uuidv7(),
+      valores: { ...estadoZerado, setpoint: 5, valor_frasco: 0.05, peso_balanca: 1.25, ...valores },
+    });
+  const envase = (peso: number) =>
+    mqtt.entregar(TOPICO_ENVASE, {
+      ts: agora,
+      msg_id: uuidv7(),
+      peso_envasado: peso,
+      tempo_envase: 12.5,
+      peso_alto: false,
+      peso_baixo: false,
     });
   const statusAtual = () => mqtt.em('/clp/status').at(-1)?.payload as Mensagem<'status'>;
   const ecos = () => mqtt.em('/clp/estado').map((p) => p.payload as Mensagem<'clpEstado'>);
-  return { sim, mqtt, conector, passo, comandar, statusAtual, ecos };
+  return { sim, mqtt, conector, passo, comandar, da300, envase, statusAtual, ecos };
 }
 
 describe('ConectorClp contra o CLP simulado', () => {
@@ -97,11 +115,72 @@ describe('ConectorClp contra o CLP simulado', () => {
     expect(m.comandar()).toBe(true);
     await m.passo();
     expect(m.sim.valvulaAberta(CENTRAL)).toBe(7);
-    const c = m.sim.central(CENTRAL);
-    expect(c.balanca.setpoint).toBe(5);
-    expect(c.balanca.peso_balanca).toBe(1.25);
     await m.passo();
     expect(m.ecos().at(-1)!.sistema).toMatchObject({ comando: true, valvula_ativa: 7 });
+  });
+
+  it('repassa os valores do DA-300 ao CLP a cada ciclo, mesmo sem o core', async () => {
+    const m = await montar();
+    m.da300({ peso_balanca: 1.25, contador_envase: 7, alarme: 2 });
+    await m.passo();
+    let c = m.sim.central(CENTRAL);
+    expect(c.balanca).toMatchObject({ setpoint: 5, valor_frasco: 0.05, peso_balanca: 1.25 });
+    expect(c.balanca).toMatchObject({ contador_envase: 7, alarme: 2, valor_envasado: 0 });
+    expect(c.sistema.comando).toBe(false); // sem core: válvula fechada, balança indo
+    m.da300({ peso_balanca: 2.5 });
+    await m.passo();
+    expect(m.sim.central(CENTRAL).balanca.peso_balanca).toBe(2.5);
+    m.envase(4.98);
+    m.da300({ peso_balanca: 0.02 });
+    await m.passo();
+    c = m.sim.central(CENTRAL);
+    expect(c.balanca).toMatchObject({ valor_envasado: 4.98, peso_balanca: 0.02 });
+    m.da300({ peso_balanca: 0.5 }); // o valor envasado fica até o próximo envase
+    await m.passo();
+    expect(m.sim.central(CENTRAL).balanca.valor_envasado).toBe(4.98);
+    await m.passo();
+    expect(m.ecos().at(-1)!.balanca.peso_balanca).toBe(0.5);
+  });
+
+  it('balança do comando do core é ignorada: vale o que o conn-envase leu', async () => {
+    const m = await montar();
+    m.da300({ peso_balanca: 1.25 });
+    m.mqtt.entregar(TOPICO_CMD, {
+      ts: 1,
+      msg_id: uuidv7(),
+      sistema: {
+        validacao_operador: true,
+        validacao_produto: true,
+        validacao_embalagem: true,
+        reserva01: false,
+        reserva02: false,
+        reserva03: false,
+        comando: true,
+        valvula_ativa: 7,
+      },
+      balanca: { ...da300Zerado(), peso_balanca: 9 }, // core antigo
+    });
+    await m.passo();
+    expect(m.sim.valvulaAberta(CENTRAL)).toBe(7);
+    expect(m.sim.central(CENTRAL).balanca.peso_balanca).toBe(1.25);
+  });
+
+  it('sem estado do DA-300 dentro da validade, a balança vai zerada', async () => {
+    const m = await montar();
+    m.comandar();
+    m.da300({ peso_balanca: 1.25 });
+    await m.passo();
+    m.comandar();
+    await m.passo(2900); // 3000 ms depois do estado: ainda vale
+    expect(m.sim.central(CENTRAL).balanca.peso_balanca).toBe(1.25);
+    m.comandar();
+    await m.passo(200);
+    const c = m.sim.central(CENTRAL);
+    expect(c.balanca).toEqual(da300Zerado());
+    expect(m.sim.valvulaAberta(CENTRAL)).toBe(7); // o comando do core segue valendo
+    m.da300({ peso_balanca: 3 }); // o conn-envase voltou
+    await m.passo();
+    expect(m.sim.central(CENTRAL).balanca.peso_balanca).toBe(3);
   });
 
   it('volta à Central segura se o core para de mandar comando', async () => {
@@ -171,12 +250,15 @@ describe('ConectorClp contra o CLP simulado', () => {
     expect(m.ecos().at(-1)!.sistema.valvula_ativa).toBe(3);
   });
 
-  it('ignora comando inválido', async () => {
+  it('ignora comando e estado do DA-300 inválidos', async () => {
     const m = await montar();
     m.mqtt.entregar(TOPICO_CMD, { ts: 1, msg_id: uuidv7(), sistema: { comando: true } });
     m.mqtt.entregar(TOPICO_CMD, Buffer.from('não é json'));
+    m.mqtt.entregar(TOPICO_DA300, { ts: 1, msg_id: uuidv7(), valores: { peso_balanca: 9 } });
+    m.mqtt.entregar(TOPICO_ENVASE, Buffer.from('não é json'));
     await m.passo();
     await m.passo();
     expect(m.sim.central(CENTRAL).sistema.comando).toBe(false);
+    expect(m.sim.central(CENTRAL).balanca).toEqual(da300Zerado());
   });
 });

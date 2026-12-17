@@ -1,6 +1,6 @@
 // Portas do motor: tudo que ele consulta ou faz fora de si. Em produção, Postgres
 // e MQTT (src/adaptadores); nos testes, falsos em memória.
-import type { Da300Valores, Mensagem, Sistema } from '@envase/shared';
+import type { Mensagem, Sistema } from '@envase/shared';
 import type { Parametros } from './parametros.js';
 
 export interface Operador {
@@ -138,7 +138,7 @@ export type EstadoEstacao = Mensagem<'coreEstado'>['estado'];
 /** Comandos que o motor manda aos conectores e às telas. */
 export interface Saidas {
   setpoint(setpoint: number, valorFrasco: number): void;
-  clp(sistema: Omit<Sistema, 'lifebit'>, balanca: Da300Valores): void;
+  clp(sistema: Omit<Sistema, 'lifebit'>): void;
   imprimir(producaoId: string, dados: Record<string, string | number>): void;
   estado(e: EstadoEstacao): void;
 }

@@ -93,7 +93,11 @@ conferido contra o python-snap7) e conversa com o core pelo MQTT da estação:
 - a cada `CICLO_MS` (100) lê a Central[n] (o eco) e grava a Central inteira com LifeBit = 1;
 - o CLP zera o LifeBit: se o conector não vê o zero em `LIFEBIT_TIMEOUT_MS` (1000), o status vai
   para `sem_resposta` ("o CLP não zera o LifeBit") e o eco sai com `conectado: false`;
-- grava o que vier em `.../clp/cmd/envase` (validações, Comando, ValvulaAtiva e os valores do DA-300).
+- **valores do DA-300 em ciclo, direto do conn-envase**: assina `.../balanca/estado` e
+  `.../balanca/envase` e grava o último estado (peso, setpoint, frasco, contador, alarme...) e o último
+  valor envasado a cada ciclo, com ou sem o core, porque o CLP faz as verificações dele com esses
+  valores. Sem estado novo do DA-300 em `BALANCA_VALIDADE_MS` (3000), grava a balança zerada;
+- grava o que vier em `.../clp/cmd/envase` (validações, Comando e ValvulaAtiva, conforme o processo).
   **O core repete o comando** pelo menos a cada segundo: sem comando novo em `COMANDO_VALIDADE_MS`
   (3000), o conector grava validações e Comando zerados, para a válvula não ficar liberada com o core parado;
 - publica `.../clp/estado` quando o eco muda (o LifeBit não conta) e a cada segundo;
@@ -101,7 +105,8 @@ conferido contra o python-snap7) e conversa com o core pelo MQTT da estação:
 
 O CLP precisa da DB3 não otimizada e do acesso PUT/GET liberado. Configuração por ambiente:
 `UNIDADE`, `ESTACAO`, `CENTRAL` (1 a 16), `CLP_HOST` (obrigatórias), `CLP_PORTA` (102), `CLP_RACK` (0),
-`CLP_SLOT` (1), `CLP_TIMEOUT_MS`, `CICLO_MS`, `LIFEBIT_TIMEOUT_MS`, `COMANDO_VALIDADE_MS`, `MQTT_*`.
+`CLP_SLOT` (1), `CLP_TIMEOUT_MS`, `CICLO_MS`, `LIFEBIT_TIMEOUT_MS`, `COMANDO_VALIDADE_MS`,
+`BALANCA_VALIDADE_MS`, `MQTT_*`.
 
 Sem o CLP, use o simulador (DB3 em memória; a varredura zera o LifeBit e aplica a regra da válvula:
 três validações + Comando + LifeBit vivo):

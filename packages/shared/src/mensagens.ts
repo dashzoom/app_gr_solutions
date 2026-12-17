@@ -169,11 +169,13 @@ export const mensagens = {
     valor_frasco: kg.nonnegative(),
   }),
 
-  /** O que o core pede; o LifeBit é do conn-clp, que o escreve em ciclo. */
+  /**
+   * O que o core pede; o LifeBit é do conn-clp, que o escreve em ciclo. Os valores do DA-300
+   * não vêm aqui: o conn-clp os pega direto do conn-envase (balanca/estado e balanca/envase).
+   */
   clpCmdEnvase: z.object({
     ...envelope,
     sistema: sistemaSchema.omit({ lifebit: true }),
-    balanca: da300ValoresSchema,
   }),
 
   clpEstado: z.object({

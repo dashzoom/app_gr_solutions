@@ -1,12 +1,5 @@
 import { silencioso, type Registro } from '@envase/conector';
-import {
-  conferirSenha,
-  da300Zerado,
-  type CampoLeitura,
-  type Da300Valores,
-  type Mensagem,
-  type Sistema,
-} from '@envase/shared';
+import { conferirSenha, type CampoLeitura, type Mensagem, type Sistema } from '@envase/shared';
 import { PARAMETROS_PADRAO, type Parametros } from './parametros.js';
 import type {
   Auditoria,
@@ -992,11 +985,13 @@ export class MotorEnvase {
     (nivel === 'info' ? this.o.log.info : this.o.log.erro)(texto);
   }
 
-  /** O que vai para a Central[n]: validações, válvula, Comando e os valores do DA-300. */
-  private comandoClp(): { sistema: Omit<Sistema, 'lifebit'>; balanca: Da300Valores } {
+  /**
+   * O que o core manda à Central[n]: validações, válvula e Comando. Os valores do DA-300 o
+   * conn-clp grava direto do conn-envase, em ciclo, mesmo sem o core.
+   */
+  private comandoClp(): { sistema: Omit<Sistema, 'lifebit'> } {
     const c = this.ctx;
     const produtoOk = !!(c.op && c.produto && c.valvula && c.produtoConfirmado);
-    const { valor_envasado: _, ...zerado } = da300Zerado();
     return {
       sistema: {
         validacao_operador: c.operador !== null,
@@ -1007,10 +1002,6 @@ export class MotorEnvase {
         reserva03: false,
         comando: this.etapa.tipo === 'liberado',
         valvula_ativa: produtoOk ? c.valvula!.id_global : 0,
-      },
-      balanca: {
-        ...(this.balanca ?? zerado),
-        valor_envasado: this.ultimoEnvase?.peso_envasado ?? 0,
       },
     };
   }
@@ -1107,7 +1098,7 @@ export class MotorEnvase {
     ) {
       this.ultimoComando = chaveCmd;
       this.ultimoComandoEm = agora;
-      this.saidas.clp(cmd.sistema, cmd.balanca);
+      this.saidas.clp(cmd.sistema);
     }
   }
 }

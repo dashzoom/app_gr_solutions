@@ -1,4 +1,4 @@
-import { da300Zerado, hashSenha, type Da300Valores, type Sistema } from '@envase/shared';
+import { da300Zerado, hashSenha, type Sistema } from '@envase/shared';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { MotorEnvase, type OpcoesMotor } from '../src/motor/motor.js';
 import { PARAMETROS_PADRAO, type Parametros } from '../src/motor/parametros.js';
@@ -178,14 +178,14 @@ class ProducoesFalsas implements Producoes {
 
 class SaidasFalsas implements Saidas {
   setpoints: [number, number][] = [];
-  clps: { sistema: Omit<Sistema, 'lifebit'>; balanca: Da300Valores }[] = [];
+  clps: { sistema: Omit<Sistema, 'lifebit'> }[] = [];
   etiquetas: { producaoId: string; dados: Record<string, string | number> }[] = [];
   estados: EstadoEstacao[] = [];
   setpoint(sp: number, fr: number) {
     this.setpoints.push([sp, fr]);
   }
-  clp(sistema: Omit<Sistema, 'lifebit'>, balanca: Da300Valores) {
-    this.clps.push({ sistema, balanca });
+  clp(sistema: Omit<Sistema, 'lifebit'>) {
+    this.clps.push({ sistema });
   }
   imprimir(producaoId: string, dados: Record<string, string | number>) {
     this.etiquetas.push({ producaoId, dados });
