@@ -39,6 +39,7 @@ export default tseslint.config(
           'TextDecoder',
           'clearTimeout',
           'navigator',
+          'getComputedStyle',
         ].map((g) => [g, 'readonly']),
       ),
     },

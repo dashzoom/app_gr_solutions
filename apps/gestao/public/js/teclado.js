@@ -82,12 +82,21 @@
     painel.classList.add('aberto');
     document.body.classList.add('com-teclado');
     document.body.style.paddingBottom = painel.offsetHeight + 'px';
+    // O conteúdo fica num contêiner fixo (inset-0), que o padding do body não encolhe: sobe o
+    // fundo dele para a área rolável (<main>) acabar onde o teclado começa.
+    var area = areaFixa();
+    if (area) area.style.bottom = painel.offsetHeight + 'px';
     setTimeout(function () {
       centralizar(el);
     }, 0);
   }
 
-  // O padding do body encolhe a área rolável (<main>): basta centralizar o campo nela.
+  function areaFixa() {
+    var main = document.querySelector('main');
+    var area = main && main.parentElement;
+    return area && getComputedStyle(area).position === 'fixed' ? area : null;
+  }
+  // Com a área rolável (<main>) acabando no teclado, basta centralizar o campo nela.
   function centralizar(el) {
     (el.closest('label') || el).scrollIntoView({ block: 'center' });
   }
@@ -96,6 +105,8 @@
     painel.classList.remove('aberto');
     document.body.classList.remove('com-teclado');
     document.body.style.paddingBottom = '';
+    var area = areaFixa();
+    if (area) area.style.bottom = '';
     if (campo) campo.blur();
     campo = null;
   }
