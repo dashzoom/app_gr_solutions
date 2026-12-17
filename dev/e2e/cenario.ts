@@ -150,6 +150,36 @@ try {
   const op3Consulta = consultaOps.ops?.find((o: { codigo: string }) => o.codigo === 'OP3');
   log('tela: OP3 na lista depois de concluir', naLista, '| consulta', op3Consulta?.situacao);
 
+  // Supervisor cancela o último envase pela tela (o Caio ganha PIN e senha na estação).
+  const sql = async (url: string, texto: string) => {
+    const db = new pg.Client({ connectionString: url });
+    await db.connect();
+    const r = await db.query(texto);
+    await db.end();
+    return r.rows;
+  };
+  await sql(
+    bancoEstacao,
+    `update usuario set login = '1003', senha_hash = (select senha_hash from usuario where login = '1001')
+      where codigo = 'C300'`,
+  );
+  const [ultimo] = await sql(
+    bancoEstacao,
+    `select id from producao where status = 'concluido' order by inicio desc limit 1`,
+  );
+  const cancelar = async (pin: string, senha: string) => {
+    const r = await fetch(web + '/api/supervisor/cancelar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ producao_id: ultimo.id, motivo: 'Envase de teste', pin, senha }),
+    });
+    return { status: r.status, ...(await r.json()) };
+  };
+  const errada = await cancelar('1003', 'errada');
+  const semPermissao = await cancelar('1001', '1234');
+  const cancelado = await cancelar('1003', '1234');
+  log('tela: cancelar envase', JSON.stringify([errada, semPermissao, cancelado]));
+
   const consulta = `select p.id, p.status, p.op_codigo, p.peso_alvo::float, p.peso_envasado::float,
             v.id_global as valvula, u.nome as operador,
             (select json_agg(json_build_object('q', c.quantidade::float, 'u', c.unidade_medida)
@@ -193,6 +223,20 @@ try {
     await new Promise((r) => setTimeout(r, 200));
     concluidaUnidade = await conclusao(bancoUnidade);
   }
+  const auditoria = async () =>
+    (
+      await sql(
+        bancoUnidade,
+        `select acao, count(*)::int as n from auditoria a join estacao e on e.id = a.escopo_id
+          where a.escopo_tipo = 'estacao' and e.codigo = 'acido' group by acao order by acao`,
+      )
+    ).reduce((o, l) => ({ ...o, [l.acao]: l.n }), {} as Record<string, number>);
+  let audUnidade = await auditoria();
+  for (let i = 0; i < 25 && !audUnidade['envase.cancelar']; i++) {
+    await new Promise((r) => setTimeout(r, 200));
+    audUnidade = await auditoria();
+  }
+  log('unidade: auditoria da estação', JSON.stringify(audUnidade));
   log(
     'OP3 concluída: estação',
     JSON.stringify(concluidaEstacao),
@@ -220,7 +264,17 @@ try {
     painel?.hoje?.envases === '4 envases' &&
     painel?.estacao?.nome === 'Ácido' &&
     naEstacao.length === 4 &&
-    naEstacao.every((p) => p.status === 'concluido' && p.valvula === 3 && p.op_codigo === 'OP3') &&
+    naEstacao.every((p) => p.valvula === 3 && p.op_codigo === 'OP3') &&
+    JSON.stringify(naEstacao.map((p) => p.status)) ===
+      JSON.stringify(['concluido', 'concluido', 'concluido', 'cancelado']) &&
+    errada.status === 403 &&
+    errada.erro === 'PIN ou senha inválidos' &&
+    semPermissao.status === 403 &&
+    cancelado.status === 200 &&
+    audUnidade['envase.cancelar'] === 1 &&
+    audUnidade['supervisor.recusado'] === 1 &&
+    audUnidade['operador.entrar'] >= 1 &&
+    audUnidade['op.concluir'] === 1 &&
     naEstacao[0].peso_envasado === 5.003 &&
     JSON.stringify(naEstacao[1].consumos) ===
       JSON.stringify([

@@ -9,6 +9,7 @@ import {
 } from '@envase/shared';
 import { PARAMETROS_PADRAO, type Parametros } from './parametros.js';
 import type {
+  Auditoria,
   Cadastro,
   EstadoEstacao,
   ItemEstrutura,
@@ -219,10 +220,28 @@ export class MotorEnvase {
   sair(): Promise<void> {
     return this.executar(async () => {
       if (!this.ctx.operador) return this.avisar('aviso', 'Nenhum operador identificado');
+      this.auditar({ acao: 'operador.sair', usuario_id: this.ctx.operador.id });
       this.ctx = contextoVazio();
       this.voltarLeitura();
       this.avisar('info', 'Operador saiu');
     });
+  }
+
+  /**
+   * Cancela um envase desta estação com a autorização (PIN e senha) de quem tem envase.cancelar
+   * aqui. As tentativas erradas contam junto com as do PIN do operador.
+   */
+  async cancelarEnvase(p: {
+    producaoId: string;
+    motivo: string;
+    pin: string;
+    senha: string;
+  }): Promise<{ ok: boolean; texto: string }> {
+    let r = { ok: false, texto: 'Não deu para cancelar: erro interno' };
+    await this.executar(async () => {
+      r = await this.aoCancelarEnvase(p);
+    });
+    return r;
   }
 
   /** O operador tocou num campo: a próxima leitura do leitor vai para ele. */
@@ -413,7 +432,10 @@ export class MotorEnvase {
 
   private async lerOperador(codigo: string): Promise<void> {
     const u = await this.cadastro.operador(codigo);
-    if (!u) return this.recusar('operador', codigo, `Crachá ${codigo} não cadastrado`);
+    if (!u) {
+      this.auditar({ acao: 'operador.recusado', usuario_id: null, depois: { lido: codigo } });
+      return this.recusar('operador', codigo, `Crachá ${codigo} não cadastrado`);
+    }
     this.aceitarOperador(u, codigo);
   }
 
@@ -435,6 +457,11 @@ export class MotorEnvase {
         this.pinTravadoAte = agora + PIN_ESPERA_MS;
       }
       await this.producoes.evento('pin_recusado', { pin });
+      this.auditar({
+        acao: 'operador.recusado',
+        usuario_id: u?.id ?? null,
+        depois: { lido: `PIN ${pin}`, motivo: 'PIN ou senha inválidos' },
+      });
       return this.recusar('operador', `PIN ${pin}`, 'PIN ou senha inválidos');
     }
     this.pinFalhas = 0;
@@ -443,11 +470,27 @@ export class MotorEnvase {
   }
 
   private aceitarOperador(u: Operador, lido: string): void {
-    if (!u.ativo) return this.recusar('operador', lido, `${u.nome}: usuário inativo`);
-    if (!u.pode_operar) {
-      return this.recusar('operador', lido, `${u.nome}: sem permissão para operar nesta estação`);
+    const recusa = !u.ativo
+      ? `${u.nome}: usuário inativo`
+      : !u.pode_operar
+        ? `${u.nome}: sem permissão para operar nesta estação`
+        : null;
+    if (recusa) {
+      this.auditar({
+        acao: 'operador.recusado',
+        usuario_id: u.id,
+        depois: { lido, motivo: recusa },
+      });
+      return this.recusar('operador', lido, recusa);
     }
     const outro = this.ctx.operador?.id !== u.id;
+    if (outro) {
+      this.auditar({
+        acao: 'operador.entrar',
+        usuario_id: u.id,
+        depois: { como: lido.startsWith('PIN ') ? 'PIN e senha' : 'crachá' },
+      });
+    }
     // Identificação a cada OP: um operador novo começa do zero.
     if (outro && this.params['operador.identificacao'] === 'por_op') {
       this.ctx = contextoVazio();
@@ -684,6 +727,13 @@ export class MotorEnvase {
       return this.avisar('aviso', `OP ${c.op.codigo} ainda não completa: ${this.progresso()}`);
     }
     await this.producoes.concluirOp(c.op.id);
+    this.auditar({
+      acao: 'op.concluir',
+      usuario_id: c.operador?.id ?? null,
+      entidade: 'ordem_producao',
+      registro_id: c.op.id,
+      depois: { op_codigo: c.op.codigo, envases: c.envasesNaOp, kg: c.kgNaOp },
+    });
     await this.producoes.evento('op_concluida', {
       op_codigo: c.op.codigo,
       envases: c.envasesNaOp,
@@ -955,6 +1005,66 @@ export class MotorEnvase {
   }
 
   /** Roda um evento na vez dele, reavalia a liberação e publica o que mudou. */
+  private async aoCancelarEnvase(p: {
+    producaoId: string;
+    motivo: string;
+    pin: string;
+    senha: string;
+  }): Promise<{ ok: boolean; texto: string }> {
+    const agora = this.o.agora();
+    if (agora < this.pinTravadoAte) {
+      const s = Math.ceil((this.pinTravadoAte - agora) / 1000);
+      return { ok: false, texto: `Muitas tentativas erradas: tente de novo em ${s} s` };
+    }
+    const u = await this.cadastro.operadorPorPin(p.pin);
+    if (!u || !u.ativo || !(await conferirSenha(p.senha, u.senha_hash))) {
+      if (++this.pinFalhas >= PIN_TENTATIVAS) {
+        this.pinFalhas = 0;
+        this.pinTravadoAte = agora + PIN_ESPERA_MS;
+      }
+      this.auditar({
+        acao: 'supervisor.recusado',
+        usuario_id: u?.id ?? null,
+        entidade: 'producao',
+        registro_id: p.producaoId,
+        depois: { lido: `PIN ${p.pin}`, motivo: 'PIN ou senha inválidos' },
+      });
+      return { ok: false, texto: 'PIN ou senha inválidos' };
+    }
+    this.pinFalhas = 0;
+    if (!(await this.cadastro.temPermissao(u.id, 'envase.cancelar'))) {
+      return { ok: false, texto: `${u.nome}: sem permissão para cancelar envase nesta estação` };
+    }
+    const c = await this.producoes.cancelar(p.producaoId);
+    if (!c) return { ok: false, texto: 'Envase não encontrado nesta estação, ou já cancelado' };
+    this.auditar({
+      acao: 'envase.cancelar',
+      usuario_id: u.id,
+      entidade: 'producao',
+      registro_id: p.producaoId,
+      antes: { status: 'concluido' },
+      depois: {
+        status: 'cancelado',
+        motivo: p.motivo,
+        op_codigo: c.op_codigo,
+        peso_envasado: c.peso_envasado,
+      },
+    });
+    // Envase da OP em andamento: o contador (e o bloqueio de OP completa) volta.
+    if (this.ctx.op?.codigo === c.op_codigo) {
+      const feitos = await this.cadastro.envasesDaOp(c.op_codigo);
+      this.ctx = { ...this.ctx, envasesNaOp: feitos.envases, kgNaOp: feitos.kg };
+    }
+    const texto = `Envase da OP ${c.op_codigo} cancelado por ${u.nome}`;
+    this.avisar('info', texto);
+    return { ok: true, texto };
+  }
+
+  /** Grava na auditoria sem segurar o ciclo; falha só vai para o log. */
+  private auditar(a: Auditoria): void {
+    this.producoes.auditar(a).catch((e: Error) => this.o.log.erro(`auditoria: ${e.message}`));
+  }
+
   private executar(fn: () => Promise<void>): Promise<void> {
     const r = this.fila
       .then(fn)

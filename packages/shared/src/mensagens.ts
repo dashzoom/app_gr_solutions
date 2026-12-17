@@ -209,6 +209,23 @@ export const mensagens = {
     senha: z.string().min(1).max(128).optional(),
   }),
 
+  /** tela → core (MQTT 5 com resposta, só no broker local): ação que pede um supervisor. */
+  supervisorPedido: z.object({
+    ...envelope,
+    acao: z.literal('cancelar_envase'),
+    producao_id: z.uuid(),
+    motivo: z.string().trim().min(1).max(200),
+    pin: z.string().min(1).max(32),
+    senha: z.string().min(1).max(128),
+  }),
+
+  supervisorResposta: z.object({
+    ...envelope,
+    ok: z.boolean(),
+    /** Recusa (mostrada na tela) ou o que foi feito. */
+    texto: z.string(),
+  }),
+
   impressoraCmdImprimir: z.object({
     ...envelope,
     /** Modelo da impressora da estação; ausente enquanto não há layout (o conector usa o padrão). */

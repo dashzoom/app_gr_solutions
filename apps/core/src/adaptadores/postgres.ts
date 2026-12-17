@@ -10,6 +10,7 @@ import type {
   Produto,
   ProdutoNaValvula,
   Valvula,
+  Auditoria,
 } from '../motor/portas.js';
 
 type Banco = Pick<pg.Pool, 'query'>;
@@ -94,6 +95,22 @@ export class CadastroPg implements Cadastro {
     if (!u) return null;
     const { senha_hash: _, ...op } = u;
     return op;
+  }
+
+  async temPermissao(usuarioId: string, permissao: string): Promise<boolean> {
+    const r = await this.db.query(
+      `select 1
+         from atribuicao a
+         join papel_permissao pp on pp.papel_id = a.papel_id and pp.excluido_em is null
+         join permissao p on p.id = pp.permissao_id and p.excluido_em is null
+        where a.usuario_id = $1 and a.excluido_em is null and p.codigo = $2
+          and (a.escopo_tipo = 'global'
+               or (a.escopo_tipo = 'unidade' and a.escopo_id = $3)
+               or (a.escopo_tipo = 'estacao' and a.escopo_id = $4))
+        limit 1`,
+      [usuarioId, permissao, this.id.unidadeId, this.id.estacaoId],
+    );
+    return (r.rowCount ?? 0) > 0;
   }
 
   operadorPorPin(pin: string) {
@@ -283,6 +300,33 @@ export class ProducoesPg implements Producoes {
         [opId, this.id.estacaoId],
       );
     });
+  }
+
+  async auditar(a: Auditoria): Promise<void> {
+    await this.db.query(
+      `insert into auditoria (usuario_id, acao, entidade, registro_id, escopo_tipo, escopo_id, antes, depois)
+       values ($1, $2, $3, $4, 'estacao', $5, $6, $7)`,
+      [
+        a.usuario_id,
+        a.acao,
+        a.entidade ?? null,
+        a.registro_id ?? null,
+        this.id.estacaoId,
+        a.antes === undefined ? null : JSON.stringify(a.antes),
+        a.depois === undefined ? null : JSON.stringify(a.depois),
+      ],
+    );
+  }
+
+  async cancelar(producaoId: string) {
+    const r = await this.db.query<{ op_codigo: string; peso_envasado: string | null }>(
+      `update producao set status = 'cancelado'
+        where id = $1 and estacao_id = $2 and status = 'concluido' and excluido_em is null
+        returning op_codigo, peso_envasado`,
+      [producaoId, this.id.estacaoId],
+    );
+    const l = r.rows[0];
+    return l ? { op_codigo: l.op_codigo, peso_envasado: numero(l.peso_envasado) } : null;
   }
 
   async evento(tipo: string, dados: Record<string, unknown>): Promise<void> {

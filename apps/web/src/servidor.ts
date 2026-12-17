@@ -2,7 +2,7 @@
 // mensagens MQTT para o core (comandos) ou leituras digitadas/escolhidas (como as do leitor).
 // Quem decide se o modo de entrada vale é o core (parâmetros entrada.*); aqui só se
 // recusa cedo o que a tela nem ofereceria.
-import type { Barramento, Registro } from '@envase/conector';
+import type { Barramento, Registro, Requisitante } from '@envase/conector';
 import { CAMPOS_LEITURA, mensagens, topicos, uuidv7, type EstacaoRef } from '@envase/shared';
 import express, { type Express } from 'express';
 import { z } from 'zod';
@@ -13,8 +13,10 @@ import { CAMPOS_LISTA, type OpConsulta, type TelaEstacao } from './tela.js';
 export interface OpcoesServidor {
   estacao: EstacaoRef;
   tela: TelaEstacao;
-  mqtt: Barramento;
+  mqtt: Barramento & Requisitante;
   log: Registro;
+  /** Quanto esperar a resposta do core num pedido de supervisor. */
+  timeoutSupervisorMs?: number;
   /** Intervalo do comentário que mantém o SSE vivo. */
   keepaliveMs?: number;
 }
@@ -57,6 +59,12 @@ const pedidoLeitura = z.object({
   valor: z.string().trim().min(1).max(64),
 });
 const pedidoSelecao = z.object({ campo: z.enum(CAMPOS_LEITURA).nullable() });
+const pedidoCancelar = z.object({
+  producao_id: z.uuid(),
+  motivo: z.string().trim().min(1).max(200),
+  pin: z.string().trim().min(1).max(32),
+  senha: z.string().min(1).max(128),
+});
 const pedidoPin = z.object({
   pin: z.string().trim().min(1).max(32),
   senha: z.string().min(1).max(128),
@@ -122,6 +130,29 @@ export function criarServidor(o: OpcoesServidor): Express {
       return void res.status(403).json({ erro: 'identificação por PIN bloqueada' });
     }
     await publicar(res, topicos.coreCmd(o.estacao), cmd('identificar', r.data));
+  });
+
+  // Cancelar envase: o core confere PIN, senha e a permissão envase.cancelar e responde.
+  app.post('/api/supervisor/cancelar', async (req, res) => {
+    const r = pedidoCancelar.safeParse(req.body);
+    if (!r.success) return void res.status(400).json({ erro: 'informe o motivo, o PIN e a senha' });
+    const pedido = mensagens.supervisorPedido.parse({
+      ts: Date.now(),
+      msg_id: uuidv7(),
+      acao: 'cancelar_envase',
+      ...r.data,
+    });
+    const resposta = await o.mqtt.requisitar(topicos.coreSupervisor(o.estacao), pedido, {
+      topicoResposta: topicos.webResposta(o.estacao),
+      timeoutMs: o.timeoutSupervisorMs ?? 8000,
+    });
+    if (resposta === 'sem_resposta')
+      return void res.status(504).json({ erro: 'O core da estação não respondeu' });
+    const v = mensagens.supervisorResposta.safeParse(resposta);
+    if (!v.success) return void res.status(502).json({ erro: 'resposta inválida do core' });
+    if (!v.data.ok) return void res.status(403).json({ erro: v.data.texto });
+    await o.tela.atualizarCadastro(); // o total do dia muda
+    res.json({ ok: true, texto: v.data.texto });
   });
 
   app.get('/api/opcoes/:campo', async (req, res) => {

@@ -540,8 +540,11 @@
     ['semana', '7 dias'],
   ];
   let consulta = null;
+  let consultaMantemAviso = false; // recarregar depois do cancelamento mantém o aviso
 
   function cabecalhoConsulta(icone, titulo) {
+    if (!consultaMantemAviso) limparAvisoConsulta();
+    consultaMantemAviso = false;
     $('consulta-icone').textContent = icone;
     $('consulta-titulo').textContent = titulo;
     $('consulta-total').textContent = '';
@@ -577,7 +580,7 @@
       ? `<table class="w-full text-sm tabular-nums"><thead class="sticky top-0 bg-dz-slate text-[11px] uppercase tracking-wider text-dz-cinza">` +
         `<tr><th class="py-2 pl-3 text-left">Data</th><th class="text-left">Hora</th><th class="text-left">OP</th><th class="text-left">Produto</th>` +
         `<th class="text-left">Embalagem</th><th class="text-right">Peso</th><th class="text-right">Tempo</th><th class="pl-3 text-left">Tolerância</th>` +
-        `<th class="text-left">Operador</th><th class="pr-3 text-right">ID</th></tr></thead><tbody>` +
+        `<th class="text-left">Operador</th><th class="text-right">ID</th><th class="pr-3"></th></tr></thead><tbody>` +
         j.envases
           .map(
             (e) =>
@@ -589,7 +592,8 @@
               `<td class="text-right text-dz-cinza">${e.tempo_envase == null ? '' : `${esc(seg.format(e.tempo_envase))} s`}</td>` +
               `<td class="pl-3 ${e.fora_tolerancia ? 'text-amber-300' : 'text-dz-cinza'}">${e.fora_tolerancia ? esc(TOL[e.fora_tolerancia]) : 'ok'}</td>` +
               `<td class="max-w-[140px] truncate">${esc(e.operador || '')}</td>` +
-              `<td class="pr-3 text-right font-mono text-xs text-white/30">${esc(e.id.slice(-8))}</td></tr>`,
+              `<td class="text-right font-mono text-xs text-white/30">${esc(e.id.slice(-8))}</td>` +
+              `<td class="py-1 pl-2 pr-3 text-right"><button type="button" data-cancelar="${esc(e.id)}" data-descricao="${esc(`${e.op_codigo} · ${e.dia} ${e.hora} · ${e.peso}`)}" class="flex h-10 items-center gap-1 rounded-full bg-white/5 px-3 text-sm font-semibold text-red-300 active:bg-red-500/30"><span class="icone text-xl">block</span>Cancelar</button></td></tr>`,
           )
           .join('') +
         '</tbody></table>'
@@ -759,6 +763,8 @@
     }
     const f = ev.target.closest('[data-filtro]');
     if (f) return abrirConsultaEnvases(f.dataset.filtro);
+    const cx = ev.target.closest('[data-cancelar]');
+    if (cx) return abrirCancelar(cx.dataset.cancelar, cx.dataset.descricao);
     const per = ev.target.closest('[data-periodo]');
     if (per) return ajustarPeriodo(per);
     const x = ev.target.closest('[data-expandir]');
@@ -784,17 +790,95 @@
     }
   });
 
+  // ---------- cancelar envase (supervisor) ----------
+
+  const MOTIVOS = [
+    'Peso fora do esperado',
+    'Embalagem danificada',
+    'Envase de teste',
+    'Registro em duplicidade',
+    'Produto ou embalagem errados',
+    'Outro',
+  ];
+  let cancelando = null; // id da produção
+  $('cancelar-motivos').innerHTML = MOTIVOS.map(
+    (m) =>
+      `<button type="button" data-motivo="${esc(m)}" class="h-14 rounded-2xl bg-dz-grafite px-3 text-left text-base font-semibold active:bg-dz-ciano active:text-dz-grafite">${esc(m)}</button>`,
+  ).join('');
+
+  function avisoConsulta(nivel, texto) {
+    const el = $('consulta-aviso');
+    el.className = `flex shrink-0 items-center gap-3 rounded-2xl px-4 py-3 text-lg font-semibold ${nivel === 'ok' ? 'bg-emerald-500/15 text-emerald-200' : 'bg-red-500/15 text-red-200'}`;
+    el.innerHTML = `<span class="icone text-2xl">${nivel === 'ok' ? 'check_circle' : 'error'}</span>${esc(texto)}`;
+  }
+  function limparAvisoConsulta() {
+    $('consulta-aviso').className = 'hidden';
+  }
+
+  function abrirCancelar(id, descricao) {
+    cancelando = id;
+    $('cancelar-envase').textContent = descricao;
+    mostrar('cancelar', true);
+  }
+
+  $('cancelar').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-motivo]');
+    if (!b) return;
+    mostrar('cancelar', false);
+    const motivo = b.dataset.motivo;
+    const id = cancelando;
+    if (!motivo || !id) return;
+    abrirTeclado(
+      'shield_person',
+      'Autorização do supervisor',
+      [{ rotulo: 'PIN' }, { rotulo: 'Senha', mascarar: true }],
+      async ([pin, senha]) => {
+        try {
+          const r = await fetch('/api/supervisor/cancelar', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ producao_id: id, motivo, pin, senha }),
+          });
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok) return avisoConsulta('erro', j.erro || `falha (${r.status})`);
+          avisoConsulta('ok', j.texto);
+          consultaMantemAviso = true;
+          const filtro = consulta && consulta.startsWith('envases:') ? consulta.slice(8) : 'hoje';
+          abrirConsultaEnvases(filtro);
+        } catch {
+          avisoConsulta('erro', 'Sem conexão com o servidor da tela');
+        }
+      },
+    );
+  });
+
   // ---------- teclado (um ou mais campos) ----------
 
   const LINHAS = [
     ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'],
     ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'],
     ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', '-'],
-    ['Z', 'X', 'C', 'V', 'B', 'N', 'M', '.', '/', '⌫'],
+    ['⇧', 'Z', 'X', 'C', 'V', 'B', 'N', 'M', '.', '/', '⌫'],
   ];
   const TECLA =
     'flex h-14 flex-1 items-center justify-center rounded-xl bg-dz-grafite text-2xl font-bold active:bg-dz-ciano active:text-dz-grafite';
   let digitando = null; // { campos, valores, ativo, aoConfirmar }
+  // ⇧ alterna maiúsculas e minúsculas (senhas); cada teclado novo começa em maiúsculas.
+  let minusculas = false;
+  const ehLetra = (t) => /^[A-Z]$/.test(t);
+  const rotuloTecla = (t) => {
+    if (t === '⌫') return '<span class="icone text-3xl">backspace</span>';
+    if (t === '⇧')
+      return `<span class="icone text-3xl">${minusculas ? 'keyboard_capslock' : 'shift'}</span>`;
+    return esc(ehLetra(t) && minusculas ? t.toLowerCase() : t);
+  };
+  function desenharTeclas() {
+    for (const b of $('teclado-teclas').querySelectorAll('[data-tecla]')) {
+      const t = b.dataset.tecla;
+      if (t.length === 1 || t === '⇧') b.innerHTML = rotuloTecla(t);
+      if (t === '⇧') b.classList.toggle('ring-2', minusculas);
+    }
+  }
 
   $('teclado-teclas').innerHTML =
     LINHAS.map(
@@ -802,7 +886,7 @@
         `<div class="flex gap-2">${linha
           .map(
             (t) =>
-              `<button type="button" data-tecla="${esc(t)}" class="${TECLA}">${t === '⌫' ? '<span class="icone text-3xl">backspace</span>' : esc(t)}</button>`,
+              `<button type="button" data-tecla="${esc(t)}" class="${TECLA}${t === '⇧' ? ' ring-dz-ciano' : ''}">${rotuloTecla(t)}</button>`,
           )
           .join('')}</div>`,
     ).join('') +
@@ -814,6 +898,8 @@
 
   function abrirTeclado(icone, titulo, campos, aoConfirmar) {
     digitando = { campos, valores: campos.map(() => ''), ativo: 0, aoConfirmar };
+    minusculas = false;
+    desenharTeclas();
     $('teclado-icone').textContent = icone;
     $('teclado-titulo').textContent = titulo;
     mostrarCampos();
@@ -859,6 +945,10 @@
     const t = b.dataset.tecla;
     const v = d.valores[d.ativo];
     if (t === 'cancelar') return fecharTeclado();
+    if (t === '⇧') {
+      minusculas = !minusculas;
+      return desenharTeclas();
+    }
     if (t === 'limpar') d.valores[d.ativo] = '';
     else if (t === '⌫') d.valores[d.ativo] = v.slice(0, -1);
     else if (t === 'ok') {
@@ -870,7 +960,8 @@
         fecharTeclado();
         return d.aoConfirmar(d.valores);
       }
-    } else if (v.length < 64) d.valores[d.ativo] = v + t;
+    } else if (v.length < 64)
+      d.valores[d.ativo] = v + (ehLetra(t) && minusculas ? t.toLowerCase() : t);
     mostrarCampos();
   });
 

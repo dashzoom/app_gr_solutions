@@ -70,6 +70,8 @@ export interface Cadastro {
   parametrosEnvase(): Promise<Record<string, unknown>>;
   /** Parâmetros do processo (tabela parametro, unidade e estação). */
   parametros(): Promise<Parametros>;
+  /** O usuário tem a permissão num escopo que cobre esta estação. */
+  temPermissao(usuarioId: string, permissao: string): Promise<boolean>;
 }
 
 export interface Consumo {
@@ -95,13 +97,26 @@ export interface NovoEnvase {
   consumos: Consumo[];
 }
 
-/** Gravações da estação (producao, consumo e evento, que sobem para a unidade). */
+/** Registro da auditoria (sobe para a unidade com o escopo desta estação). */
+export interface Auditoria {
+  acao: string;
+  usuario_id: string | null;
+  entidade?: string;
+  registro_id?: string | null;
+  antes?: unknown;
+  depois?: unknown;
+}
+
+/** Gravações da estação (producao, consumo, evento e auditoria, que sobem para a unidade). */
 export interface Producoes {
   /** Grava o envase concluído e devolve o UUID da produção. */
   registrar(e: NovoEnvase): Promise<string>;
   evento(tipo: string, dados: Record<string, unknown>): Promise<void>;
   /** Marca a OP da integração como concluída e fecha a reserva desta estação. */
   concluirOp(opId: string): Promise<void>;
+  auditar(a: Auditoria): Promise<void>;
+  /** Cancela um envase concluído desta estação; null se não há (ou já cancelado). */
+  cancelar(producaoId: string): Promise<{ op_codigo: string; peso_envasado: number | null } | null>;
 }
 
 export type RespostaReserva =

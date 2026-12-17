@@ -251,4 +251,51 @@ describe.skipIf(!disponivel)('adaptadores Postgres da estação', () => {
     expect(await cadastro.reservaLocal(op1)).toBeNull();
     expect((await cadastro.op('OP1'))?.data_conclusao).toBeInstanceOf(Date);
   });
+
+  it('permissão pelo escopo, auditoria da estação e envase cancelado', async () => {
+    const caio = '0190a000-0000-7000-8000-000000000012'; // supervisor da unidade
+    const ana = '0190a000-0000-7000-8000-000000000010'; // operadora desta estação
+    expect(await cadastro.temPermissao(caio, 'envase.cancelar')).toBe(true);
+    expect(await cadastro.temPermissao(ana, 'envase.cancelar')).toBe(false);
+    expect(await cadastro.temPermissao(ana, 'envase.operar')).toBe(true);
+
+    const [p] = (
+      await c.query<{ id: string }>(
+        `select id from producao where op_codigo = 'OP1' and status = 'concluido'`,
+      )
+    ).rows;
+    expect(await producoes.cancelar(p!.id)).toEqual({ op_codigo: 'OP1', peso_envasado: 5.002 });
+    expect(await producoes.cancelar(p!.id)).toBeNull(); // já cancelado
+    expect(await cadastro.envasesDaOp('OP1')).toEqual({ envases: 0, kg: 0 });
+    const outra = new ProducoesPg(c, { ...id, estacaoId: '0190a000-0000-7000-8000-000000000004' });
+    const [x] = (await c.query<{ id: string }>(`select id from producao where op_codigo = 'X-1'`))
+      .rows;
+    expect(await outra.cancelar(x!.id)).toBeNull(); // envase de outra estação
+
+    await producoes.auditar({
+      acao: 'envase.cancelar',
+      usuario_id: caio,
+      entidade: 'producao',
+      registro_id: p!.id,
+      depois: { motivo: 'teste' },
+    });
+    const a = await c.query(
+      `select acao, escopo_tipo, escopo_id, antes, depois from auditoria order by ts desc limit 1`,
+    );
+    expect(a.rows[0]).toEqual({
+      acao: 'envase.cancelar',
+      escopo_tipo: 'estacao',
+      escopo_id: id.estacaoId,
+      antes: null,
+      depois: { motivo: 'teste' },
+    });
+    const out = await c.query(
+      `select entidade, operacao from sync_outbox where entidade in ('producao', 'auditoria')
+        order by seq desc limit 2`,
+    );
+    expect(out.rows).toEqual([
+      { entidade: 'auditoria', operacao: 'INSERT' },
+      { entidade: 'producao', operacao: 'UPDATE' },
+    ]);
+  });
 });

@@ -48,6 +48,10 @@ export const topicos = {
   coreEstado: (e: EstacaoRef) => `${base(e)}/core/estado`,
   /** telas → core: confirmar início, cancelar, sair. */
   coreCmd: (e: EstacaoRef) => `${base(e)}/core/cmd`,
+  /** tela → core: ações com autorização do supervisor (MQTT 5; não sobe pela bridge). */
+  coreSupervisor: (e: EstacaoRef) => `${base(e)}/core/supervisor`,
+  /** Respostas das requisições MQTT 5 feitas pela tela desta estação. */
+  webResposta: (e: EstacaoRef) => `${base(e)}/web/resposta`,
   /** Respostas das requisições MQTT 5 feitas pelo core desta estação. */
   coreResposta: (e: EstacaoRef) => `${base(e)}/core/resposta`,
   /** Status retido de cada conector (LWT). */

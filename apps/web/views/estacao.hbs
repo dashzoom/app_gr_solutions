@@ -87,6 +87,7 @@
     <div id="consulta-total" class="ml-auto text-sm font-semibold text-dz-cinza"></div>
     <button type="button" data-fechar class="flex h-11 items-center gap-2 rounded-full bg-white/10 px-4 font-semibold active:bg-white/20"><span class="icone text-2xl">close</span>Fechar</button>
   </div>
+  <div id="consulta-aviso" class="hidden shrink-0 items-center gap-3 rounded-2xl px-4 py-3 text-lg font-semibold"></div>
   <div id="consulta-filtros" class="flex shrink-0 flex-wrap items-center gap-2 empty:hidden"></div>
   <div id="consulta-tabela" class="min-h-0 flex-1 overflow-auto rounded-2xl bg-dz-slate"></div>
 </div>
@@ -132,6 +133,21 @@
       <button type="button" data-confirmar="nao" class="h-16 rounded-2xl border border-white/15 text-lg font-semibold active:bg-white/10">Voltar</button>
       <button type="button" id="confirmar-sim" data-confirmar="sim" class="h-16 rounded-2xl bg-red-500 text-lg font-bold active:bg-red-600"></button>
     </div>
+  </div>
+</div>
+
+<!-- Cancelar envase: o motivo; depois, PIN e senha do supervisor no teclado -->
+<div id="cancelar" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60">
+  <div class="w-[640px] rounded-3xl bg-dz-slate p-6 shadow-2xl">
+    <div class="mb-1 flex items-center gap-3">
+      <span class="icone text-4xl text-red-400">block</span>
+      <div class="text-2xl font-bold">Cancelar envase</div>
+    </div>
+    <div id="cancelar-envase" class="mb-4 text-dz-cinza"></div>
+    <div class="mb-2 text-sm font-semibold uppercase tracking-wider text-dz-cinza">Motivo</div>
+    <div id="cancelar-motivos" class="mb-4 grid grid-cols-2 gap-2"></div>
+    <div class="text-sm text-dz-cinza">Precisa de um supervisor (permissão para cancelar envase), com PIN e senha.</div>
+    <button type="button" data-motivo="" class="mt-4 h-14 w-full rounded-2xl border border-white/15 text-lg font-semibold active:bg-white/10">Voltar</button>
   </div>
 </div>
 

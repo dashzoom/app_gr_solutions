@@ -362,6 +362,35 @@ describe('servidor da tela', () => {
     expect((await postar('/api/identificar', { pin: '1001', senha: '1234' })).status).toBe(403);
   });
 
+  it('cancelar envase: pede ao core pelo tópico local e devolve a resposta', async () => {
+    const producao_id = '01a27f89-25cf-7d29-927e-baa5149ee73c';
+    const corpo = { producao_id, motivo: 'Peso errado', pin: '1003', senha: '1234' };
+    expect((await postar('/api/supervisor/cancelar', { producao_id })).status).toBe(400);
+
+    const r504 = await postar('/api/supervisor/cancelar', corpo);
+    expect(r504.status).toBe(504);
+    expect(mqtt.requisicoes.at(-1)).toMatchObject({
+      topico: topicos.coreSupervisor(estacao),
+      topicoResposta: topicos.webResposta(estacao),
+      payload: { acao: 'cancelar_envase', ...corpo },
+    });
+
+    const envelope = () => ({ ts: Date.now(), msg_id: crypto.randomUUID() });
+    mqtt.responder = () => ({ ...envelope(), ok: false, texto: 'PIN ou senha inválidos' });
+    const r403 = await postar('/api/supervisor/cancelar', corpo);
+    expect(r403.status).toBe(403);
+    expect(await r403.json()).toEqual({ erro: 'PIN ou senha inválidos' });
+
+    mqtt.responder = () => ({
+      ...envelope(),
+      ok: true,
+      texto: 'Envase da OP OP1 cancelado por Caio',
+    });
+    const ok = await postar('/api/supervisor/cancelar', corpo);
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({ ok: true, texto: 'Envase da OP OP1 cancelado por Caio' });
+  });
+
   it('broker fora: 503', async () => {
     mqtt.publicar = async () => {
       throw new Error('desconectado');

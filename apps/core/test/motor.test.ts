@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { MotorEnvase, type OpcoesMotor } from '../src/motor/motor.js';
 import { PARAMETROS_PADRAO, type Parametros } from '../src/motor/parametros.js';
 import type {
+  Auditoria,
   Cadastro,
   EstadoEstacao,
   ItemEstrutura,
@@ -93,8 +94,15 @@ class CadastroFalso implements Cadastro {
   async operador(c: string) {
     return this.operadores.find((u) => u.codigo === c) ?? null;
   }
+  // PIN 1003 é o Caio (supervisor, sem envase.operar), com a mesma senha 1234.
   async operadorPorPin(pin: string) {
-    return pin === '1001' ? { ...ANA, senha_hash: SENHA_ANA } : null;
+    if (pin === '1001') return { ...ANA, senha_hash: SENHA_ANA };
+    if (pin === '1003') return { ...SEM_PERMISSAO, senha_hash: SENHA_ANA };
+    return null;
+  }
+  permissoes = new Map<string, string[]>([['u3', ['envase.cancelar']]]);
+  async temPermissao(usuarioId: string, permissao: string) {
+    return (this.permissoes.get(usuarioId) ?? []).includes(permissao);
   }
   async embalagensDaEstacao() {
     return this.embalagens;
@@ -142,6 +150,20 @@ class ProducoesFalsas implements Producoes {
   concluidas: string[] = [];
   async concluirOp(opId: string) {
     this.concluidas.push(opId);
+  }
+  auditorias: Auditoria[] = [];
+  async auditar(a: Auditoria) {
+    this.auditorias.push(a);
+  }
+  canceladas: string[] = [];
+  async cancelar(id: string) {
+    const e = this.registradas.find((r) => r.id === id);
+    if (!e || this.canceladas.includes(id)) return null;
+    this.canceladas.push(id);
+    return { op_codigo: e.op_codigo, peso_envasado: e.peso_envasado };
+  }
+  get acoes() {
+    return this.auditorias.map((a) => a.acao);
   }
 }
 
@@ -884,5 +906,88 @@ describe('falhas', () => {
     await t.motor.envaseConcluido(t.envase);
     expect(t.producoes.registradas).toEqual([]);
     expect(t.producoes.eventos.at(-1)?.tipo).toBe('envase_fora_do_ciclo');
+  });
+});
+
+describe('auditoria e supervisor na estação', () => {
+  it('audita a entrada, a recusa e a saída do operador, e a conclusão da OP', async () => {
+    const t = montar();
+    await t.ler('operador', 'C999');
+    await t.ler('operador', 'C300'); // sem envase.operar
+    await t.motor.identificar('1001', 'errada');
+    await t.ler('operador', 'C100');
+    await t.ler('operador', 'C100'); // o mesmo de novo não é outra entrada
+    expect(t.producoes.acoes).toEqual([
+      'operador.recusado',
+      'operador.recusado',
+      'operador.recusado',
+      'operador.entrar',
+    ]);
+    expect(t.producoes.auditorias[1]).toMatchObject({
+      usuario_id: 'u3',
+      depois: { lido: 'C300', motivo: 'Caio: sem permissão para operar nesta estação' },
+    });
+    expect(t.producoes.auditorias[3]).toEqual({
+      acao: 'operador.entrar',
+      usuario_id: 'u1',
+      depois: { como: 'crachá' },
+    });
+    t.cadastro.feitos.set('OP1', { envases: 3, kg: 15 });
+    await t.liberar();
+    await t.motor.envaseConcluido(t.envase);
+    await t.motor.concluirOp();
+    expect(t.producoes.auditorias.at(-1)).toMatchObject({
+      acao: 'op.concluir',
+      usuario_id: 'u1',
+      registro_id: 'op1',
+      depois: { op_codigo: 'OP1', envases: 4 },
+    });
+    await t.ler('operador', 'C100');
+    await t.motor.sair();
+    expect(t.producoes.acoes.at(-1)).toBe('operador.sair');
+  });
+
+  it('cancelar envase: pede PIN e senha de quem tem envase.cancelar e volta o contador da OP', async () => {
+    const t = montar();
+    t.cadastro.feitos.set('OP1', { envases: 3, kg: 15 });
+    await t.liberar();
+    await t.motor.envaseConcluido(t.envase);
+    expect(t.estado).toMatchObject({ envases_na_op: 4, op_completa: true });
+    const id = t.producoes.registradas[0]!.id;
+    const pedido = { producaoId: id, motivo: 'Peso errado', pin: '1003', senha: '1234' };
+
+    expect(await t.motor.cancelarEnvase({ ...pedido, senha: 'x' })).toEqual({
+      ok: false,
+      texto: 'PIN ou senha inválidos',
+    });
+    expect(await t.motor.cancelarEnvase({ ...pedido, pin: '1001' })).toEqual({
+      ok: false,
+      texto: 'Ana: sem permissão para cancelar envase nesta estação',
+    });
+    expect(t.producoes.canceladas).toEqual([]);
+
+    t.cadastro.feitos.set('OP1', { envases: 3, kg: 15 }); // o banco já sem o cancelado
+    const r = await t.motor.cancelarEnvase(pedido);
+    expect(r).toEqual({ ok: true, texto: 'Envase da OP OP1 cancelado por Caio' });
+    expect(t.producoes.canceladas).toEqual([id]);
+    expect(t.estado).toMatchObject({ envases_na_op: 3, op_completa: false });
+    expect(t.producoes.auditorias.at(-1)).toEqual({
+      acao: 'envase.cancelar',
+      usuario_id: 'u3',
+      entidade: 'producao',
+      registro_id: id,
+      antes: { status: 'concluido' },
+      depois: {
+        status: 'cancelado',
+        motivo: 'Peso errado',
+        op_codigo: 'OP1',
+        peso_envasado: 5.002,
+      },
+    });
+    expect(await t.motor.cancelarEnvase(pedido)).toMatchObject({ ok: false });
+
+    // Cinco tentativas erradas travam por um minuto (junto com o PIN do operador).
+    for (let i = 0; i < 5; i++) await t.motor.cancelarEnvase({ ...pedido, senha: 'x' });
+    expect((await t.motor.cancelarEnvase(pedido)).texto).toMatch(/Muitas tentativas erradas/);
   });
 });

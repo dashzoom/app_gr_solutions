@@ -1,4 +1,5 @@
 import type { Barramento } from './barramento.js';
+import type { Requisitante } from './mqtt.js';
 
 export interface Publicada {
   topico: string;
@@ -8,9 +9,17 @@ export interface Publicada {
 }
 
 /** Barramento em memória, para testes e simuladores: guarda o publicado e entrega comandos. */
-export class BarramentoMemoria implements Barramento {
+export class BarramentoMemoria implements Barramento, Requisitante {
   publicadas: Publicada[] = [];
   assinaturas = new Map<string, (p: Buffer) => void>();
+  requisicoes: { topico: string; payload: unknown; topicoResposta: string }[] = [];
+  /** Resposta das requisições (padrão: ninguém responde). */
+  responder: (topico: string, payload: unknown) => unknown = () => 'sem_resposta';
+
+  async requisitar(topico: string, payload: unknown, o: { topicoResposta: string }) {
+    this.requisicoes.push({ topico, payload, topicoResposta: o.topicoResposta });
+    return this.responder(topico, payload);
+  }
 
   async publicar(topico: string, payload: unknown, o: { qos?: 0 | 1; retain?: boolean } = {}) {
     this.publicadas.push({ topico, payload, ...o });

@@ -1,4 +1,4 @@
-import type { Barramento, Registro, Requisitante } from '@envase/conector';
+import type { Barramento, Registro, Requisitante, Respondedor } from '@envase/conector';
 import {
   mensagens,
   topicos,
@@ -92,7 +92,7 @@ export class SaidasMqtt implements Saidas {
 
 /** Assina os tópicos dos conectores e das telas e entrega ao motor, validados. */
 export async function ligarEntradas(
-  mqtt: Barramento,
+  mqtt: Barramento & Respondedor,
   estacao: EstacaoRef,
   motor: MotorEnvase,
   log: Registro,
@@ -150,5 +150,19 @@ export async function ligarEntradas(
       identificar: () => motor.identificar(m.pin ?? '', m.senha ?? ''),
     };
     await acoes[m.acao]();
+  });
+  // Ações do supervisor (pedido com resposta; PIN e senha ficam no broker local).
+  await mqtt.atender(topicos.coreSupervisor(estacao), async (_t, pedido) => {
+    const r = mensagens.supervisorPedido.safeParse(pedido);
+    const resposta = !r.success
+      ? { ok: false, texto: 'pedido inválido' }
+      : await motor.cancelarEnvase({
+          producaoId: r.data.producao_id,
+          motivo: r.data.motivo,
+          pin: r.data.pin,
+          senha: r.data.senha,
+        });
+    if (!r.success) log.erro(`supervisor: ${r.error.message}`);
+    return mensagens.supervisorResposta.parse({ ...envelope(), ...resposta });
   });
 }
