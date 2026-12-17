@@ -513,7 +513,10 @@
           'O agente de host não está configurado nesta estação.',
         );
     } else if (m === 'gerenciamento') {
-      if (painel && painel.gerenciamento) location.href = painel.gerenciamento;
+      // ?quiosque=1: o gerenciamento liga o teclado virtual e o "Voltar à operação".
+      if (painel && painel.gerenciamento)
+        location.href =
+          painel.gerenciamento + (painel.gerenciamento.includes('?') ? '&' : '?') + 'quiosque=1';
       else
         abrirInfo(
           'Gerenciamento',

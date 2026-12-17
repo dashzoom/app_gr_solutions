@@ -1,0 +1,19 @@
+<div class="mx-auto mt-6 max-w-sm">
+  <div class="cartao">
+    <div class="mb-5 flex items-center gap-3">
+      <span class="icone text-4xl text-dz-ciano">admin_panel_settings</span>
+      <div>
+        <h1 class="titulo">Entrar</h1>
+        <p class="text-sm text-dz-cinza/70">Gerenciamento da unidade</p>
+      </div>
+    </div>
+    {{#if erro}}<div class="aviso-erro mb-4">{{erro}}</div>{{/if}}
+    <form method="post" action="/login" class="flex flex-col gap-4">
+      <label><span class="rotulo">Login (ou PIN)</span>
+        <input class="campo" name="login" value="{{login}}" autocomplete="username" autocapitalize="off" spellcheck="false" required autofocus></label>
+      <label><span class="rotulo">Senha</span>
+        <input class="campo" type="password" name="senha" autocomplete="current-password" required></label>
+      <button class="botao-primario mt-1">Entrar</button>
+    </form>
+  </div>
+</div>

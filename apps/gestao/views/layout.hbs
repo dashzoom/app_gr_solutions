@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="pt-br" class="dark h-full">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/svg+xml" href="/img/simbolo.svg">
+  <title>Gerenciamento · Envase DashZoom</title>
+  <link rel="preload" href="/fonts/material-symbols-outlined.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/gestao.css?v={{versao_assets}}">
+</head>
+<body class="flex h-full flex-col bg-dz-grafite font-sans text-white antialiased">
+  <header class="flex h-14 shrink-0 items-center gap-4 border-b border-white/10 px-4">
+    <a href="/" class="flex items-center gap-3">
+      <img src="/img/logo-escuro.png" alt="DashZoom" class="h-7">
+      <span class="hidden text-sm font-semibold text-dz-cinza/70 sm:inline">Gerenciamento do envase</span>
+    </a>
+    <div class="ml-auto flex items-center gap-2">
+      {{#if quiosque}}
+        <a href="{{operacao_url}}" class="botao h-9"><span class="icone">arrow_back</span>Voltar à operação</a>
+      {{/if}}
+      {{#if usuario}}
+        <a href="/senha" class="hidden items-center gap-2 rounded-xl px-3 py-1.5 text-sm text-dz-cinza hover:bg-white/10 sm:flex" title="Trocar senha">
+          <span class="icone text-dz-ciano">account_circle</span>{{usuario.nome}}
+        </a>
+        <form method="post" action="/sair"><button class="botao h-9" title="Sair"><span class="icone">logout</span><span class="hidden md:inline">Sair</span></button></form>
+      {{/if}}
+    </div>
+  </header>
+  <div class="flex min-h-0 flex-1">
+    {{#if usuario}}
+    <nav class="flex w-16 shrink-0 flex-col gap-1 border-r border-white/10 p-2 lg:w-52">
+      <a href="/" class="flex h-11 items-center gap-3 rounded-xl px-3 font-semibold {{#if painel_ativo}}bg-dz-ciano text-dz-grafite{{else}}text-dz-cinza hover:bg-white/10{{/if}}">
+        <span class="icone text-2xl">dashboard</span><span class="hidden lg:inline">Painel</span>
+      </a>
+      {{#each menu}}
+      <a href="{{caminho}}" class="flex h-11 items-center gap-3 rounded-xl px-3 font-semibold {{#if ativo}}bg-dz-ciano text-dz-grafite{{else}}text-dz-cinza hover:bg-white/10{{/if}}">
+        <span class="icone text-2xl">{{icone}}</span><span class="hidden lg:inline">{{rotulo}}</span>
+      </a>
+      {{/each}}
+      <div class="mt-auto hidden px-3 pb-1 text-[11px] text-white/30 lg:block">versão {{versao}}</div>
+    </nav>
+    {{/if}}
+    <main class="min-w-0 flex-1 overflow-y-auto p-4 md:p-6">
+      {{#if ok}}<div class="aviso-ok mb-4 flex items-center gap-2"><span class="icone">check_circle</span>{{ok}}</div>{{/if}}
+      {{{corpo}}}
+    </main>
+  </div>
+  {{#if quiosque}}<script src="/js/teclado.js?v={{versao_assets}}"></script>{{/if}}
+</body>
+</html>

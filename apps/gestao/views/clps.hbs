@@ -1,0 +1,21 @@
+<div class="mb-5 flex flex-wrap items-center justify-between gap-2">
+  <h1 class="titulo">CLP</h1>
+  <a href="/clps/novo" class="botao-primario"><span class="icone">add</span>Novo CLP</a>
+</div>
+<div class="cartao overflow-x-auto p-0">
+  <table class="tabela">
+    <thead><tr><th>Nome</th><th>Modelo</th><th>Endereço</th><th>DB</th><th>Posições</th><th>Estações</th><th>Válvulas</th><th>Situação</th><th></th></tr></thead>
+    <tbody>
+      {{#each clps}}
+      <tr>
+        <td class="font-semibold">{{nome}}</td><td>{{modelo}}</td><td class="font-mono">{{endereco}}</td>
+        <td>DB{{db_interface}}</td><td>{{posicoes}}</td><td>{{estacoes}}</td><td>{{valvulas}}</td>
+        <td>{{#if ativo}}<span class="selo-ok">Ativo</span>{{else}}<span class="selo-neutro">Inativo</span>{{/if}}</td>
+        <td class="text-right"><a href="/clps/{{id}}" class="botao h-9"><span class="icone">edit</span>Editar</a></td>
+      </tr>
+      {{else}}
+      <tr><td colspan="9" class="py-6 text-center text-dz-cinza/60">Nenhum CLP cadastrado.</td></tr>
+      {{/each}}
+    </tbody>
+  </table>
+</div>

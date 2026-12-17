@@ -18,6 +18,11 @@ migrar /etc/envase/db.env unidade
 
 agente_host iot2050 wlan0 eno1
 
+# Gerenciamento: segredo das sessões (uma vez) e o admin inicial, se não houver administrador.
+[ -f /etc/envase/gestao.env ] ||
+  ( umask 077; echo "GESTAO_SEGREDO=$(openssl rand -hex 32)" > /etc/envase/gestao.env )
+( set -a; . /etc/envase/unidade.env; . /etc/envase/db.env; set +a; node apps/gestao/dist/admin.js )
+
 # Broker: porta local para os serviços e 1884 para as estações (usuário e ACL por estação).
 for f in envase.passwd envase.acl; do
   [ -f /etc/mosquitto/$f ] || install -m 640 -o mosquitto -g mosquitto /dev/null /etc/mosquitto/$f
@@ -39,7 +44,7 @@ if ! cmp -s deploy/unidade/nftables/nftables.conf /etc/nftables.conf; then
 fi
 systemctl enable --quiet nftables
 
-SERVICOS="envase-core envase-sync envase-host-agent"
+SERVICOS="envase-core envase-sync envase-gestao envase-host-agent"
 cp deploy/unidade/systemd/*.service /etc/systemd/system/
 # shellcheck disable=SC2086
 systemctl stop $SERVICOS 2>/dev/null || true

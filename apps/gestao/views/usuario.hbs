@@ -1,0 +1,57 @@
+<div class="mx-auto max-w-3xl">
+  <a href="/usuarios" class="mb-3 inline-flex items-center gap-1 text-sm text-dz-cinza/70 hover:text-white"><span class="icone text-base">arrow_back</span>Usuários</a>
+  <h1 class="titulo mb-4">{{#if id}}{{valores.nome}}{{else}}Novo usuário{{/if}}</h1>
+  {{#if erro}}<div class="aviso-erro mb-4">{{erro}}</div>{{/if}}
+  <form method="post" action="/usuarios{{#if id}}/{{id}}{{/if}}" class="cartao grid gap-4 sm:grid-cols-2">
+    <label><span class="rotulo">Nome</span><input class="campo" name="nome" value="{{valores.nome}}" required maxlength="120"></label>
+    <label><span class="rotulo">Crachá (código lido no leitor)</span><input class="campo font-mono" name="codigo" value="{{valores.codigo}}" required maxlength="64" autocapitalize="off" spellcheck="false"></label>
+    <label><span class="rotulo">Login (PIN)</span><input class="campo font-mono" name="login" value="{{valores.login}}" maxlength="64" autocapitalize="off" spellcheck="false">
+      <span class="ajuda block">O operador entra na IHM com PIN e senha; o gerenciamento usa o mesmo login.</span></label>
+    <label class="flex items-center gap-3 self-start pt-7"><input type="checkbox" name="ativo" class="h-5 w-5 accent-[#00CEFB]" {{#if valores.ativo}}checked{{/if}} {{#if eu}}disabled{{/if}}><span class="font-semibold">Usuário ativo</span>
+      {{#if eu}}<input type="hidden" name="ativo" value="on">{{/if}}</label>
+    <div class="flex gap-2 sm:col-span-2">
+      <button class="botao-primario"><span class="icone">save</span>Salvar</button>
+      <a href="/usuarios" class="botao">Cancelar</a>
+    </div>
+  </form>
+
+  {{#if id}}
+  <h2 class="mb-2 mt-6 text-lg font-bold">Senha {{#if valores.tem_senha}}<span class="selo-ok align-middle">definida</span>{{else}}<span class="selo-neutro align-middle">sem senha</span>{{/if}}</h2>
+  <form method="post" action="/usuarios/{{id}}/senha" class="cartao flex flex-wrap items-end gap-3">
+    <label class="min-w-[12rem] flex-1"><span class="rotulo">Nova senha</span><input class="campo" type="password" name="nova" autocomplete="new-password" minlength="4"></label>
+    <label class="min-w-[12rem] flex-1"><span class="rotulo">Confirmação</span><input class="campo" type="password" name="confirmacao" autocomplete="new-password" minlength="4"></label>
+    <button class="botao-primario" name="acao" value="definir"><span class="icone">key</span>Definir senha</button>
+    {{#if valores.tem_senha}}{{#unless eu}}<button class="botao-perigo" name="acao" value="remover" formnovalidate>Remover senha</button>{{/unless}}{{/if}}
+  </form>
+
+  <h2 class="mb-2 mt-6 text-lg font-bold">Papéis</h2>
+  <div class="cartao overflow-x-auto p-0">
+    <table class="tabela">
+      <thead><tr><th>Papel</th><th>Onde vale</th><th></th></tr></thead>
+      <tbody>
+        {{#each atribuicoes}}
+        <tr>
+          <td class="font-semibold">{{papel}}</td>
+          <td>{{#if (eq escopo_tipo 'global')}}Todas as unidades{{else if (eq escopo_tipo 'unidade')}}Unidade inteira{{else}}Estação {{escopo_nome}}{{/if}}</td>
+          <td class="text-right">{{#unless ../eu}}<form method="post" action="/usuarios/{{../id}}/atribuicoes/{{id}}/remover"><button class="botao-perigo h-9"><span class="icone">delete</span>Remover</button></form>{{/unless}}</td>
+        </tr>
+        {{else}}
+        <tr><td colspan="3" class="py-4 text-center text-dz-cinza/60">Sem papéis: o usuário não entra em lugar nenhum.</td></tr>
+        {{/each}}
+      </tbody>
+    </table>
+    <form method="post" action="/usuarios/{{id}}/atribuicoes" class="flex flex-wrap items-end gap-3 border-t border-white/10 p-4">
+      <label class="min-w-[12rem] flex-1"><span class="rotulo">Papel</span>
+        <select class="campo" name="papel_id" required>
+          {{#each papeis}}<option value="{{id}}">{{nome}}</option>{{/each}}
+        </select></label>
+      <label class="min-w-[12rem] flex-1"><span class="rotulo">Onde vale</span>
+        <select class="campo" name="escopo">
+          <option value="unidade">Unidade inteira ({{unidade.nome}})</option>
+          {{#each estacoes}}<option value="{{id}}">Estação {{codigo}} · {{nome}}</option>{{/each}}
+        </select></label>
+      <button class="botao-primario"><span class="icone">add</span>Atribuir</button>
+    </form>
+  </div>
+  {{/if}}
+</div>

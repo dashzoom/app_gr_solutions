@@ -1,0 +1,30 @@
+<div class="mx-auto max-w-2xl">
+  <a href="/estacoes" class="mb-3 inline-flex items-center gap-1 text-sm text-dz-cinza/70 hover:text-white"><span class="icone text-base">arrow_back</span>Estações</a>
+  <h1 class="titulo mb-4">{{#if id}}Estação {{valores.codigo}}{{else}}Nova estação{{/if}}</h1>
+  {{#if erro}}<div class="aviso-erro mb-4">{{erro}}</div>{{/if}}
+  <form method="post" action="/estacoes{{#if id}}/{{id}}{{/if}}" class="cartao grid gap-4 sm:grid-cols-2">
+    <label><span class="rotulo">Código</span>
+      <input class="campo font-mono" name="codigo" value="{{valores.codigo}}" required maxlength="32" pattern="[a-z0-9_\-]+" autocapitalize="off" spellcheck="false">
+      <span class="ajuda block">O mesmo ESTACAO do /etc/envase/estacao.env da IHM (vai nos tópicos MQTT).</span></label>
+    <label><span class="rotulo">Nome</span><input class="campo" name="nome" value="{{valores.nome}}" required maxlength="120"></label>
+    <label><span class="rotulo">Tipo</span>
+      <select class="campo" name="tipo">
+        <option value="completa" {{#if (eq valores.tipo 'completa')}}selected{{/if}}>Completa (DA-300 e CLP)</option>
+        <option value="pequena" {{#if (eq valores.tipo 'pequena')}}selected{{/if}}>Pequena</option>
+      </select></label>
+    <label class="flex items-center gap-3 self-end pb-2.5"><input type="checkbox" name="ativa" class="h-5 w-5 accent-[#00CEFB]" {{#if valores.ativa}}checked{{/if}}><span class="font-semibold">Estação ativa</span></label>
+    <label><span class="rotulo">CLP</span>
+      <select class="campo" name="clp_id">
+        <option value="">Sem CLP</option>
+        {{#each clps}}<option value="{{id}}" {{#if (eq id ../valores.clp_id)}}selected{{/if}}>{{nome}} ({{endereco}})</option>{{/each}}
+      </select></label>
+    <label><span class="rotulo">Posição na DB3 (Central)</span>
+      <input class="campo" type="number" name="posicao_central" min="1" max="16" value="{{valores.posicao_central}}">
+      <span class="ajuda block">De 1 a 16; o CENTRAL do estacao.env da IHM.</span></label>
+    <div class="flex gap-2 sm:col-span-2">
+      <button class="botao-primario"><span class="icone">save</span>Salvar</button>
+      <a href="/estacoes" class="botao">Cancelar</a>
+      {{#if id}}<a href="/estacoes/{{id}}/embalagens" class="botao ml-auto"><span class="icone">inventory_2</span>Embalagens</a>{{/if}}
+    </div>
+  </form>
+</div>

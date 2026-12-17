@@ -13,8 +13,8 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "tsc -b packages/shared packages/conector packages/migrations connectors/conn-envase connectors/conn-leitor connectors/conn-clp apps/core apps/sync apps/web",
-    "clean": "tsc -b --clean packages/shared packages/conector packages/migrations connectors/conn-envase connectors/conn-leitor connectors/conn-clp apps/core apps/sync apps/web",
+    "build": "tsc -b packages/shared packages/conector packages/migrations connectors/conn-envase connectors/conn-leitor connectors/conn-clp apps/core apps/sync apps/web apps/gestao",
+    "clean": "tsc -b --clean packages/shared packages/conector packages/migrations connectors/conn-envase connectors/conn-leitor connectors/conn-clp apps/core apps/sync apps/web apps/gestao",
     "typecheck": "tsc -p tsconfig.test.json",
     "test": "vitest run && npm test -w @envase/host-agent",
     "test:watch": "vitest",

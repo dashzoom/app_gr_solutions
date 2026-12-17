@@ -4,10 +4,12 @@ package-lock.json
 docs/
 db/
 *.sql
-# CSS gerado pelo Tailwind (npm run css -w @envase/web)
+# CSS gerado pelo Tailwind (npm run css -w @envase/web e -w @envase/gestao)
 apps/web/public/css/
+apps/gestao/public/css/
 # O Prettier (glimmer) troca as aspas e remove o doctype das views
 apps/web/views/
+apps/gestao/views/
 .claude/
 # Agente de host: código do host_agent_dashzoom (OEE Box), mantido no estilo de origem
 apps/host-agent/

@@ -16,6 +16,7 @@ unidade ou global) vem da configuração.
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `apps/core`           | Core do nó: na estação, o ciclo de envase; na unidade, as reservas de OP                                                   |
 | `apps/web`            | Telas: na estação, a tela de operação do envase (1024×600, toque), no visual DashZoom                                      |
+| `apps/gestao`         | Gerenciamento da unidade (no IOT2050): estações, CLP, válvulas, embalagens, parâmetros e usuários                          |
 | `apps/sync`           | Sync-agent: replica o banco entre estação e unidade pelo MQTT (subida com confirmação, descida por pedido)                 |
 | `packages/shared`     | Contratos compartilhados: tópicos e mensagens MQTT (zod), registros do DA-300, layout da DB3 do CLP, UUID v7               |
 | `packages/conector`   | Base comum dos conectores: MQTT com status retido e LWT, status do equipamento, barramento em memória                      |
@@ -133,13 +134,14 @@ deploy/instalar-unidade.sh root@<iot2050>              # aplicação (e a cada a
 VIA=root@<ihm> deploy/instalar-unidade.sh root@192.168.11.254   # quando só a IHM alcança o IOT2050
 ```
 
-Vai para `/opt/envase/app` (a anterior em `app.anterior`) com as units `envase-core`, `envase-sync` e
-`envase-host-agent` (plataforma `iot2050`). Configuração em `/etc/envase/unidade.env` (modelo em
+Vai para `/opt/envase/app` (a anterior em `app.anterior`) com as units `envase-core`, `envase-sync`,
+`envase-gestao` e `envase-host-agent` (plataforma `iot2050`). Configuração em `/etc/envase/unidade.env` (modelo em
 `deploy/unidade/unidade.env.exemplo`); o `--preparar` cria o banco com senha aleatória, guardada só em
 `/etc/envase/db.env` (600). O broker da unidade (`deploy/unidade/mosquitto/envase-unidade.conf`) tem
 duas portas: `127.0.0.1:1883` para os serviços dela, sem senha, e `:1884` para as estações, com usuário
 `estacao-<estacao>` e ACL só com os tópicos da bridge. O cadastro é o `envase-estacao-mqtt` (de
-`deploy/unidade/estacao-mqtt.sh`), chamado pelo instalador da estação.
+`deploy/unidade/estacao-mqtt.sh`), chamado pelo instalador da estação. O segredo das sessões do
+gerenciamento é gerado uma vez em `/etc/envase/gestao.env` (600).
 
 ### Estação (IHM)
 
@@ -326,8 +328,34 @@ Material Symbols servidos localmente: a IHM fica sem internet). O Chromium do qu
 Mudou classe numa view ou no script? `npm run css -w @envase/web` e commite o `public/css/envase.css`.
 
 Configuração: `UNIDADE`, `ESTACAO`, `DATABASE_URL`, `MQTT_*`, `PORTA` (8080), `HOST`,
-`OP_STATUS_LIBERADOS` (`liberada`, o mesmo do core), `GERENCIAMENTO_URL` (vazio), `AGENTE_URL`
+`OP_STATUS_LIBERADOS` (`liberada`, o mesmo do core), `GERENCIAMENTO_URL` (o gerenciamento da
+unidade; o menu acrescenta `?quiosque=1`), `AGENTE_URL`
 (`https://127.0.0.1:8443/`).
+
+## Gerenciamento da unidade (apps/gestao)
+
+Telas web no IOT2050 (porta 8090) para configurar a unidade: estações, CLP, válvulas (com a troca
+de produto e o histórico), embalagens liberadas por estação, parâmetros (padrão, valor da unidade
+ou próprio da estação, catálogo em `packages/shared/src/parametros.ts`) e usuários com papéis por
+escopo. Grava no banco da unidade; o sync desce às estações. Abre na IHM pelo Menu > Gerenciamento
+(`GERENCIAMENTO_URL` do `estacao.env`) com `?quiosque=1`, que liga o teclado virtual e o "Voltar à
+operação"; no notebook, pela VPN, em `http://192.168.11.254:8090/`.
+
+- Entra quem tem permissão de gestão (`config.*.editar`, `usuario.gerenciar`, `producao.ver` ou
+  `relatorio.ver`); o menu mostra só as áreas permitidas. Login e falhas vão para a auditoria.
+- Sem nenhum usuário com `usuario.gerenciar`, o instalador cria (ou reativa) `admin` / `admin`, como
+  Administrador da unidade, que troca a senha no primeiro acesso. À mão:
+  `node apps/gestao/dist/admin.js` com `UNIDADE` e `DATABASE_URL`.
+- Ninguém desativa a si mesmo, nem tira os próprios papéis ou a própria senha.
+
+```bash
+npm run build -w @envase/gestao
+npm run css -w @envase/gestao      # mudou classe numa view? commite o public/css/gestao.css
+```
+
+Configuração: `UNIDADE`, `DATABASE_URL`, `MQTT_URL` (`mqtt://127.0.0.1:1883`), `PORTA` (8090),
+`HOST`, `GESTAO_SEGREDO` (32+ caracteres), `GESTAO_SESSAO_MIN` (60), `OPERACAO_URL`
+(`http://127.0.0.1:8080/`, o "Voltar à operação" do quiosque).
 
 ## Sync-agent (apps/sync)
 

@@ -1,0 +1,24 @@
+<h1 class="titulo">Parâmetros</h1>
+<p class="mb-5 mt-1 text-sm text-dz-cinza/70">Valem para a unidade inteira; uma estação pode ter um valor próprio. Sem valor definido, vale o padrão.</p>
+<div class="flex flex-col gap-5">
+  {{#each grupos}}
+  <section>
+    <div class="subtitulo mb-2">{{nome}}</div>
+    <div class="cartao overflow-x-auto p-0">
+      <table class="tabela">
+        <thead><tr><th class="w-[40%]">Parâmetro</th><th>Unidade</th><th>Estações com valor próprio</th><th></th></tr></thead>
+        <tbody>
+          {{#each itens}}
+          <tr>
+            <td><div class="font-semibold">{{rotulo}}</div>{{#if explicacao}}<div class="text-xs text-dz-cinza/60">{{explicacao}}</div>{{/if}}</td>
+            <td>{{unidade}}{{#if padrao}} <span class="selo-neutro">padrão</span>{{/if}}</td>
+            <td>{{#each estacoes}}<span class="selo-aviso mr-1">{{codigo}}: {{valor}}</span>{{else}}<span class="text-dz-cinza/40">—</span>{{/each}}</td>
+            <td class="text-right"><a href="/parametros/{{chave}}" class="botao h-9"><span class="icone">edit</span>Editar</a></td>
+          </tr>
+          {{/each}}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {{/each}}
+</div>

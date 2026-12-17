@@ -1,0 +1,184 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Poppins (OFL) e Material Symbols (Apache 2.0) servidos daqui: a IHM fica sem internet. */
+@font-face {
+  font-family: 'Poppins';
+  font-weight: 400;
+  font-display: swap;
+  src: url(/fonts/poppins-latin-400-normal.woff2) format('woff2');
+}
+@font-face {
+  font-family: 'Poppins';
+  font-weight: 500 600;
+  font-display: swap;
+  src: url(/fonts/poppins-latin-600-normal.woff2) format('woff2');
+}
+@font-face {
+  font-family: 'Poppins';
+  font-weight: 700;
+  font-display: swap;
+  src: url(/fonts/poppins-latin-700-normal.woff2) format('woff2');
+}
+@font-face {
+  font-family: 'Poppins';
+  font-weight: 800 900;
+  font-display: swap;
+  src: url(/fonts/poppins-latin-800-normal.woff2) format('woff2');
+}
+@font-face {
+  font-family: 'Material Symbols Outlined';
+  font-weight: 400;
+  /* block: sem a fonte, o ícone fica invisível em vez de mostrar o nome dele */
+  font-display: block;
+  src: url(/fonts/material-symbols-outlined.woff2) format('woff2');
+}
+
+@layer components {
+  .icone {
+    font-family: 'Material Symbols Outlined';
+    font-weight: normal;
+    font-style: normal;
+    line-height: 1;
+    letter-spacing: normal;
+    text-transform: none;
+    display: inline-block;
+    white-space: nowrap;
+    direction: ltr;
+    font-feature-settings: 'liga';
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Blocos do gerenciamento (cantos arredondados, identidade DashZoom). */
+  .cartao {
+    @apply rounded-2xl bg-dz-slate p-5 shadow-lg shadow-black/20;
+  }
+  .titulo {
+    @apply text-2xl font-bold;
+  }
+  .subtitulo {
+    @apply text-sm font-semibold uppercase tracking-wide text-dz-cinza/70;
+  }
+  .botao {
+    @apply inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-white/15 px-4 font-semibold text-white hover:bg-white/10 active:bg-white/20;
+  }
+  .botao-primario {
+    @apply inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-dz-ciano px-5 font-bold text-dz-grafite hover:opacity-90 active:opacity-80;
+  }
+  .botao-perigo {
+    @apply inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-red-400/40 px-4 font-semibold text-red-300 hover:bg-red-500/10;
+  }
+  .rotulo {
+    @apply mb-1 block text-sm font-semibold text-dz-cinza/80;
+  }
+  .campo {
+    @apply h-11 w-full rounded-xl border border-white/10 bg-dz-grafite px-3 text-white placeholder-white/30 outline-none focus:border-dz-ciano focus:ring-2 focus:ring-dz-ciano/30;
+  }
+  .ajuda {
+    @apply mt-1 text-xs text-dz-cinza/60;
+  }
+  .tabela {
+    @apply w-full border-separate border-spacing-0 text-left text-sm;
+  }
+  .tabela th {
+    @apply border-b border-white/10 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-dz-cinza/60;
+  }
+  .tabela td {
+    @apply border-b border-white/5 px-3 py-2.5 align-middle;
+  }
+  .tabela tr:last-child td {
+    @apply border-b-0;
+  }
+  .selo {
+    @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold;
+  }
+  .selo-ok {
+    @apply selo bg-emerald-500/15 text-emerald-300;
+  }
+  .selo-aviso {
+    @apply selo bg-amber-500/15 text-amber-300;
+  }
+  .selo-erro {
+    @apply selo bg-red-500/15 text-red-300;
+  }
+  .selo-neutro {
+    @apply selo bg-white/10 text-dz-cinza;
+  }
+  .aviso-erro {
+    @apply rounded-xl border border-red-400/30 bg-red-500/10 px-4 py-3 text-red-200;
+  }
+  .aviso-ok {
+    @apply rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-3 text-emerald-200;
+  }
+}
+
+/* Teclado virtual (public/js/teclado.js), só no quiosque da IHM. */
+#teclado {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1000;
+  display: none;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 8px 10px;
+  background: #2b313a;
+  border-top: 2px solid #00cefb;
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.35);
+  user-select: none;
+  touch-action: manipulation;
+}
+#teclado.aberto {
+  display: flex;
+}
+.tecl-linha {
+  display: flex;
+  gap: 6px;
+}
+.tecl {
+  flex: 1;
+  height: 50px;
+  min-width: 0;
+  border: none;
+  border-radius: 12px;
+  background: var(--tecl, #424851);
+  color: #fff;
+  font:
+    600 1.35rem system-ui,
+    sans-serif;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+}
+#teclado .tecl:hover,
+#teclado .tecl:active {
+  background: var(--tecl, #424851);
+} /* sem os estados genéricos de button; o toque marca .tecl-tocada */
+#teclado .tecl.tecl-tocada,
+#teclado .tecl.tecl-ativa,
+#teclado .tecl.tecl-ok {
+  background: #00cefb;
+  color: #2b313a;
+}
+.tecl-shift,
+.tecl-apagar,
+.tecl-simbolos,
+.tecl-letras,
+.tecl-fechar {
+  --tecl: #363c45;
+  font-size: 1.05rem;
+}
+.tecl-espaco {
+  flex: 3;
+  font-size: 1rem;
+  color: #d7d7d7;
+}
+.tecl-fechar {
+  flex: 1.4;
+}
+.tecl-ok {
+  flex: 1.6;
+  font-weight: 800;
+}

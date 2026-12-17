@@ -8,6 +8,7 @@ const { criarServicos } = require('./systemd');
 const SERVICOS = [
   { name: 'core', unit: 'envase-core.service', rotulo: 'Core da unidade' },
   { name: 'sync', unit: 'envase-sync.service', rotulo: 'Sync da unidade' },
+  { name: 'gestao', unit: 'envase-gestao.service', rotulo: 'Gerenciamento' },
   { name: 'mqtt', unit: 'mosquitto.service', rotulo: 'MQTT da unidade' },
   { name: 'banco', unit: 'postgresql.service', rotulo: 'Banco da unidade' },
   { name: 'vpn', unit: 'openvpn-automazoom.service', rotulo: 'VPN' },

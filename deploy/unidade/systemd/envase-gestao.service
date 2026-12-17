@@ -1,0 +1,18 @@
+[Unit]
+Description=Envase: gerenciamento da unidade (web, porta 8090)
+After=network-online.target mosquitto.service postgresql.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/envase/unidade.env
+EnvironmentFile=/etc/envase/db.env
+EnvironmentFile=/etc/envase/gestao.env
+ExecStart=/opt/envase/node/bin/node /opt/envase/app/apps/gestao/dist/main.js
+Restart=always
+RestartSec=3
+# Saída no journal: journalctl -u envase-gestao -f
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,11 @@
+<div class="mx-auto max-w-md">
+  <h1 class="titulo mb-4">Trocar a senha</h1>
+  {{#if obrigatoria}}<div class="aviso-erro mb-4">Você entrou com a senha inicial. Escolha uma senha nova para continuar.</div>{{/if}}
+  {{#if erro}}<div class="aviso-erro mb-4">{{erro}}</div>{{/if}}
+  <form method="post" action="/senha" class="cartao flex flex-col gap-4">
+    <label><span class="rotulo">Senha atual</span><input class="campo" type="password" name="atual" autocomplete="current-password" required></label>
+    <label><span class="rotulo">Nova senha</span><input class="campo" type="password" name="nova" autocomplete="new-password" minlength="4" required></label>
+    <label><span class="rotulo">Confirmar a nova senha</span><input class="campo" type="password" name="confirmacao" autocomplete="new-password" minlength="4" required></label>
+    <div class="flex gap-2"><button class="botao-primario">Salvar</button>{{#unless obrigatoria}}<a href="/" class="botao">Cancelar</a>{{/unless}}</div>
+  </form>
+</div>

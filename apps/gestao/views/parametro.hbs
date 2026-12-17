@@ -1,0 +1,71 @@
+{{#*inline "valor"}}
+  {{#if (eq def.tipo 'booleano')}}
+    <select class="campo" name="valor_{{esc.id}}">
+      <option value="true" {{#if esc.valor}}selected{{/if}}>Sim</option>
+      <option value="false" {{#unless esc.valor}}selected{{/unless}}>Não</option>
+    </select>
+  {{else if (eq def.tipo 'opcao')}}
+    <select class="campo" name="valor_{{esc.id}}">
+      {{#each def.opcoes}}<option value="{{valor}}" {{#if (eq valor ../esc.valor)}}selected{{/if}}>{{rotulo}}</option>{{/each}}
+    </select>
+  {{else if (eq def.tipo 'lista')}}
+    <div class="flex flex-wrap gap-x-5 gap-y-2 py-1">
+      {{#each def.opcoes}}
+      <label class="flex items-center gap-2"><input type="checkbox" name="valor_{{../esc.id}}" value="{{valor}}" class="h-5 w-5 accent-[#00CEFB]" {{#if (contem ../esc.marcados valor)}}checked{{/if}}>{{rotulo}}</label>
+      {{/each}}
+    </div>
+  {{else}}
+    <div class="flex items-center gap-2">
+      <input class="campo max-w-[10rem]" name="valor_{{esc.id}}" inputmode="decimal" value="{{esc.texto}}" {{#if def.nulo}}placeholder="vazio: {{def.nulo}}"{{/if}}>
+      {{#if def.unidade}}<span class="text-dz-cinza/70">{{def.unidade}}</span>{{/if}}
+    </div>
+  {{/if}}
+{{/inline}}
+<div class="mx-auto max-w-3xl">
+  <a href="/parametros" class="mb-3 inline-flex items-center gap-1 text-sm text-dz-cinza/70 hover:text-white"><span class="icone text-base">arrow_back</span>Parâmetros</a>
+  <h1 class="titulo">{{def.rotulo}}</h1>
+  <p class="mb-1 mt-1 text-sm text-dz-cinza/70">{{def.explicacao}}</p>
+  <p class="mb-4 text-xs text-dz-cinza/50"><span class="font-mono">{{def.chave}}</span> · padrão: {{padrao}}</p>
+  {{#if erro}}<div class="aviso-erro mb-4">{{erro}}</div>{{/if}}
+  <form method="post" action="/parametros/{{def.chave}}" class="flex flex-col gap-3" data-parametro>
+    <div class="cartao">
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div class="text-lg font-bold">Unidade</div>
+        <select class="campo w-auto" name="modo_unidade" data-modo>
+          <option value="padrao" {{#unless unidade.definido}}selected{{/unless}}>Usar o padrão</option>
+          <option value="definir" {{#if unidade.definido}}selected{{/if}}>Definir</option>
+        </select>
+      </div>
+      <div data-valor>{{> valor esc=unidade def=def}}</div>
+    </div>
+    {{#each estacoes}}
+    <div class="cartao">
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div><span class="text-lg font-bold">{{codigo}}</span> <span class="text-dz-cinza/60">{{nome}}</span></div>
+        <select class="campo w-auto" name="modo_{{id}}" data-modo>
+          <option value="herdar" {{#unless definido}}selected{{/unless}}>Usar o da unidade</option>
+          <option value="definir" {{#if definido}}selected{{/if}}>Valor próprio</option>
+        </select>
+      </div>
+      <div data-valor>{{> valor esc=this def=../def}}</div>
+    </div>
+    {{/each}}
+    <div class="flex gap-2">
+      <button class="botao-primario"><span class="icone">save</span>Salvar</button>
+      <a href="/parametros" class="botao">Cancelar</a>
+    </div>
+  </form>
+</div>
+<script>
+  // Só o valor dos escopos em "Definir" fica editável (os outros mostram o que vale, apagado).
+  document.querySelectorAll('[data-modo]').forEach(function (sel) {
+    var bloco = sel.closest('.cartao').querySelector('[data-valor]');
+    var aplicar = function () {
+      var ativo = sel.value === 'definir';
+      bloco.style.opacity = ativo ? '' : '0.4';
+      bloco.querySelectorAll('input, select').forEach(function (c) { c.disabled = !ativo; });
+    };
+    sel.addEventListener('change', aplicar);
+    aplicar();
+  });
+</script>

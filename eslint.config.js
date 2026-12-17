@@ -16,13 +16,21 @@ export default tseslint.config(
   ...tseslint.configs.recommended,
   {
     // Script da tela, que roda no Chromium do quiosque.
-    files: ['apps/web/public/js/**/*.js'],
+    files: ['apps/web/public/js/**/*.js', 'apps/gestao/public/js/**/*.js'],
     languageOptions: {
       sourceType: 'script',
       globals: Object.fromEntries(
-        ['window', 'document', 'location', 'fetch', 'EventSource', 'setInterval', 'console'].map(
-          (g) => [g, 'readonly'],
-        ),
+        [
+          'window',
+          'document',
+          'location',
+          'fetch',
+          'EventSource',
+          'setInterval',
+          'setTimeout',
+          'Event',
+          'console',
+        ].map((g) => [g, 'readonly']),
       ),
     },
   },
