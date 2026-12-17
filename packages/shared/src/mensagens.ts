@@ -178,6 +178,18 @@ export const mensagens = {
     sistema: sistemaSchema.omit({ lifebit: true }),
   }),
 
+  /** O CLP (endereço e DB) e a posição da estação na DB (Central); null: sem CLP no cadastro. */
+  clpConfig: z.object({
+    ...envelope,
+    clp: z
+      .object({
+        endereco: z.string().min(1),
+        db: z.number().int().positive(),
+        central: z.number().int().min(1).max(16),
+      })
+      .nullable(),
+  }),
+
   clpEstado: z.object({
     ...envelope,
     conectado: z.boolean(),

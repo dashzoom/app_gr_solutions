@@ -61,7 +61,7 @@ node connectors/conn-clp/dist/simulador-cli.js 10102 < /dev/null > "$T/clp-sim.l
 sleep 0.5
 DATABASE_URL="$DB_ESTACAO" node apps/sync/dist/main.js > "$T/sync-estacao.log" 2>&1 &
 DA300_PORTA="$T/da300-mestre" node connectors/conn-envase/dist/main.js > "$T/conn-envase.log" 2>&1 &
-CENTRAL=1 CLP_HOST=127.0.0.1 CLP_PORTA=10102 node connectors/conn-clp/dist/main.js > "$T/conn-clp.log" 2>&1 &
+CLP_HOST=127.0.0.1 CLP_PORTA=10102 node connectors/conn-clp/dist/main.js > "$T/conn-clp.log" 2>&1 &
 DATABASE_URL="$DB_ESTACAO" node apps/core/dist/main.js > "$T/core-estacao.log" 2>&1 &
 DATABASE_URL="$DB_ESTACAO" PORTA=18081 node apps/web/dist/main.js > "$T/web.log" 2>&1 &
 

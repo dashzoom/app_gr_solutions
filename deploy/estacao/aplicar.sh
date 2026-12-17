@@ -51,11 +51,16 @@ else
   # shellcheck disable=SC2086
   systemctl disable --now $BANCADA_UNIDADE 2>/dev/null || true
 fi
+# O CLP e a Central vêm do cadastro da estação (gestão); CLP_HOST só aponta para o simulador.
+sed -i '/^CENTRAL=/d' /etc/envase/estacao.env
 if [ -n "$MODO" ]; then
   SERVICOS="envase-bancada-clp-simulador $SERVICOS"
-  grep -q '^CLP_HOST=127.0.0.1' /etc/envase/estacao.env ||
-    sed -i 's/^CLP_HOST=.*/CLP_HOST=127.0.0.1\nCLP_PORTA=10102/' /etc/envase/estacao.env
+  if ! grep -q '^CLP_HOST=127.0.0.1' /etc/envase/estacao.env; then
+    sed -i '/^CLP_HOST=/d; /^CLP_PORTA=/d' /etc/envase/estacao.env
+    printf 'CLP_HOST=127.0.0.1\nCLP_PORTA=10102\n' >> /etc/envase/estacao.env
+  fi
 else
+  sed -i '/^CLP_HOST=/d; /^CLP_PORTA=10102$/d' /etc/envase/estacao.env
   systemctl disable --now envase-bancada-clp-simulador 2>/dev/null || true
 fi
 cp deploy/bancada/*.service deploy/estacao/systemd/*.service /etc/systemd/system/

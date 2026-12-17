@@ -90,6 +90,12 @@ DA300_PORTA=/tmp/da300-mestre UNIDADE=dev ESTACAO=e1 MQTT_URL=mqtt://localhost:1
 Escreve a Central[n] da estação na DB3 do CLP por S7 PUT/GET (cliente próprio, sem dependências,
 conferido contra o python-snap7) e conversa com o core pelo MQTT da estação:
 
+- **o CLP e a Central vêm do cadastro da estação** (gestão: Estação → CLP e "Posição na DB3"). O core lê
+  do banco local a cada 5 s e publica retido em `.../clp/config` (endereço, DB e Central). Se o cadastro
+  muda, o conector zera a Central antiga (válvula fechada) e passa à nova. Se a estação não tem CLP e
+  Central no cadastro, não grava em nenhuma Central e o status fica `sem_resposta`. A ligação da IHM com
+  a estação é pelo código (`ESTACAO`), definido na instalação;
+
 - a cada `CICLO_MS` (100) lê a Central[n] (o eco) e grava a Central inteira com LifeBit = 1;
 - o CLP zera o LifeBit: se o conector não vê o zero em `LIFEBIT_TIMEOUT_MS` (1000), o status vai
   para `sem_resposta` ("o CLP não zera o LifeBit") e o eco sai com `conectado: false`;
@@ -104,16 +110,16 @@ conferido contra o python-snap7) e conversa com o core pelo MQTT da estação:
 - mantém `.../clp/status` retido, como o conn-envase.
 
 O CLP precisa da DB3 não otimizada e do acesso PUT/GET liberado. Configuração por ambiente:
-`UNIDADE`, `ESTACAO`, `CENTRAL` (1 a 16), `CLP_HOST` (obrigatórias), `CLP_PORTA` (102), `CLP_RACK` (0),
-`CLP_SLOT` (1), `CLP_TIMEOUT_MS`, `CICLO_MS`, `LIFEBIT_TIMEOUT_MS`, `COMANDO_VALIDADE_MS`,
+`UNIDADE`, `ESTACAO` (obrigatórias), `CLP_PORTA` (102), `CLP_RACK` (0), `CLP_SLOT` (1),
+`CLP_HOST` (só para o CLP simulado: substitui o endereço do cadastro), `CLP_TIMEOUT_MS`, `CICLO_MS`, `LIFEBIT_TIMEOUT_MS`, `COMANDO_VALIDADE_MS`,
 `BALANCA_VALIDADE_MS`, `MQTT_*`.
 
 Sem o CLP, use o simulador (DB3 em memória; a varredura zera o LifeBit e aplica a regra da válvula:
-três validações + Comando + LifeBit vivo):
+três validações + Comando + LifeBit vivo; a Central continua vindo do cadastro, pelo core):
 
 ```bash
 node connectors/conn-clp/dist/simulador-cli.js 10102    # "s" STOP/RUN, "c 1" mostra a Central 1
-UNIDADE=dev ESTACAO=e1 CENTRAL=1 CLP_HOST=127.0.0.1 CLP_PORTA=10102 MQTT_URL=mqtt://localhost:1884 \
+UNIDADE=dev ESTACAO=e1 CLP_HOST=127.0.0.1 CLP_PORTA=10102 MQTT_URL=mqtt://localhost:1884 \
   node connectors/conn-clp/dist/main.js
 ```
 
@@ -163,8 +169,9 @@ Envia só o que roda (os `files` de cada workspace, `deploy/comum/pacote.sh`) pa
 `envase-*`, o agente de host e o quiosque (autostart do usuário `dashzoom`,
 `/usr/local/bin/envase-quiosque.sh`). Configuração em `/etc/envase/estacao.env` (modelo em
 `deploy/estacao/estacao.env.exemplo`) e o `DATABASE_URL` em `/etc/envase/db.env` (600). Sem modo, o
-conn-clp fala com o CLP real do `CLP_HOST` (testado em 17/12/2026: 192.168.10.1, uma conexão por IHM;
-o CLP aceita só 3 simultâneas).
+conn-clp fala com o CLP real do cadastro da estação, na Central do cadastro (testado em 17/12/2026:
+192.168.10.1, uma conexão por IHM; o CLP aceita só 3 simultâneas). O `aplicar.sh` tira do
+`estacao.env` o `CENTRAL` e o `CLP_HOST` das versões anteriores.
 
 **Preparação (`--preparar`, `deploy/estacao/preparar.sh`):** tira o OEE Box da imagem da IXHUB, acerta o
 fuso, instala o Postgres com o cluster em `/userdata/postgresql` (a raiz tem só 2 GB), deixa o Mosquitto

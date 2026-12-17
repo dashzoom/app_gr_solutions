@@ -5,6 +5,7 @@ import type { ClienteS7 } from './s7/cliente.js';
 export interface Clp {
   lerCentral(n: number): Promise<Uint8Array>;
   gravarCentral(n: number, bytes: Uint8Array): Promise<void>;
+  fechar(): Promise<void>;
 }
 
 export class ClpS7 implements Clp {
@@ -22,6 +23,10 @@ export class ClpS7 implements Clp {
       throw new RangeError(`a Central tem ${CENTRAL_TAMANHO} bytes, vieram ${bytes.length}`);
     }
     return this.cliente.gravarDb(this.db, offsetCentral(n), bytes);
+  }
+
+  fechar(): Promise<void> {
+    return this.cliente.fechar();
   }
 
   /** A DB3 inteira (supervisão na unidade). */

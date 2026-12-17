@@ -2,7 +2,7 @@ import { BarramentoMemoria } from '@envase/conector';
 import { da300Zerado, mensagens, uuidv7, type Mensagem } from '@envase/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ClpS7 } from '../src/clp.js';
-import { ConectorClp } from '../src/conector.js';
+import { ConectorClp, type ConfigClp } from '../src/conector.js';
 import { ClienteS7 } from '../src/s7/cliente.js';
 import { ClpSimulado } from '../src/simulador.js';
 
@@ -11,6 +11,7 @@ const CENTRAL = 2;
 const TOPICO_CMD = 'u/u1/e/acido/clp/cmd/envase';
 const TOPICO_DA300 = 'u/u1/e/acido/balanca/estado';
 const TOPICO_ENVASE = 'u/u1/e/acido/balanca/envase';
+const TOPICO_CONFIG = 'u/u1/e/acido/clp/config';
 
 let limpar: (() => Promise<void>) | null = null;
 afterEach(async () => {
@@ -18,17 +19,24 @@ afterEach(async () => {
   limpar = null;
 });
 
-async function montar() {
+async function montar(o: { central?: number | null } = {}) {
   let agora = 1_000_000;
   const relogio = () => agora;
   const sim = new ClpSimulado({ agora: relogio, watchdogMs: 1000 });
   // Sem iniciar(): a varredura do CLP é chamada à mão, entre os ciclos.
   const porta = await sim.servidor.escutar();
-  const cliente = new ClienteS7({ host: '127.0.0.1', porta, timeoutMs: 100 });
+  const clientes: ClienteS7[] = [];
+  const configs: ConfigClp[] = [];
   const mqtt = new BarramentoMemoria();
-  const conector = new ConectorClp(new ClpS7(cliente), mqtt, {
+  // O endereço do cadastro não importa aqui: todo CLP é o simulado.
+  const fabrica = (c: ConfigClp) => {
+    const cliente = new ClienteS7({ host: '127.0.0.1', porta, timeoutMs: 100 });
+    clientes.push(cliente);
+    configs.push(c);
+    return new ClpS7(cliente, c.db);
+  };
+  const conector = new ConectorClp(fabrica, mqtt, {
     estacao,
-    central: CENTRAL,
     versao: '0.1.0',
     lifebitTimeoutMs: 1000,
     comandoValidadeMs: 3000,
@@ -38,9 +46,18 @@ async function montar() {
   await conector.iniciar();
   await conector.parar(); // os ciclos são chamados à mão
   limpar = async () => {
-    await cliente.fechar();
+    for (const c of clientes) await c.fechar();
     await sim.servidor.fechar();
   };
+  /** O core publicando o CLP e a Central do cadastro (null: estação sem CLP). */
+  const configurar = (central: number | null) =>
+    mqtt.entregar(TOPICO_CONFIG, {
+      ts: agora,
+      msg_id: uuidv7(),
+      clp: central === null ? null : { endereco: '192.168.10.1', db: 3, central },
+    });
+  const central = o.central === undefined ? CENTRAL : o.central;
+  if (central !== null) configurar(central);
   /** Um ciclo do conector seguido de uma varredura do CLP, ms depois do anterior. */
   const passo = async (ms = 100) => {
     agora += ms;
@@ -82,7 +99,19 @@ async function montar() {
     });
   const statusAtual = () => mqtt.em('/clp/status').at(-1)?.payload as Mensagem<'status'>;
   const ecos = () => mqtt.em('/clp/estado').map((p) => p.payload as Mensagem<'clpEstado'>);
-  return { sim, mqtt, conector, passo, comandar, da300, envase, statusAtual, ecos };
+  return {
+    sim,
+    mqtt,
+    conector,
+    passo,
+    comandar,
+    configurar,
+    configs,
+    da300,
+    envase,
+    statusAtual,
+    ecos,
+  };
 }
 
 describe('ConectorClp contra o CLP simulado', () => {
@@ -181,6 +210,63 @@ describe('ConectorClp contra o CLP simulado', () => {
     m.da300({ peso_balanca: 3 }); // o conn-envase voltou
     await m.passo();
     expect(m.sim.central(CENTRAL).balanca.peso_balanca).toBe(3);
+  });
+
+  it('sem o CLP no cadastro, não grava em nenhuma Central', async () => {
+    const m = await montar({ central: null });
+    m.comandar();
+    m.da300();
+    await m.passo();
+    for (let n = 1; n <= 16; n++) expect(m.sim.lifebitVivo(n)).toBe(false);
+    expect(m.statusAtual()).toBeUndefined(); // ainda pode chegar a configuração retida
+    await m.passo(3000);
+    expect(m.statusAtual()).toMatchObject({ equipamento: 'sem_resposta' });
+    expect(m.statusAtual()!.erro).toContain('cadastro');
+    expect(m.configs).toHaveLength(0);
+    m.configurar(CENTRAL); // a estação ganhou CLP e Central no cadastro
+    m.comandar(); // o core repete o comando
+    await m.passo();
+    await m.passo();
+    expect(m.sim.lifebitVivo(CENTRAL)).toBe(true);
+    expect(m.sim.valvulaAberta(CENTRAL)).toBe(7);
+    expect(m.statusAtual()).toMatchObject({ equipamento: 'ok' });
+  });
+
+  it('segue o cadastro: troca de Central deixa a antiga segura e passa à nova', async () => {
+    const m = await montar();
+    m.comandar();
+    m.da300({ peso_balanca: 1.5 });
+    await m.passo();
+    expect(m.sim.valvulaAberta(CENTRAL)).toBe(7);
+    m.configurar(5);
+    m.comandar();
+    await m.passo();
+    // a antiga zerada (válvula fechada, sem LifeBit novo); a nova com comando e balança
+    expect(m.sim.central(CENTRAL).sistema).toMatchObject({ comando: false, valvula_ativa: 0 });
+    expect(m.sim.central(CENTRAL).balanca).toEqual(da300Zerado());
+    expect(m.sim.valvulaAberta(5)).toBe(7);
+    expect(m.sim.central(5).balanca.peso_balanca).toBe(1.5);
+    await m.passo();
+    expect(m.ecos().at(-1)!.central).toBe(5);
+    expect(m.conector.configAtual).toMatchObject({ central: 5, db: 3 });
+    expect(m.configs.map((c) => c.central)).toEqual([CENTRAL, 5]);
+    m.configurar(5); // a mesma configuração de novo (repetição retida): nada muda
+    await m.passo();
+    expect(m.configs).toHaveLength(2);
+  });
+
+  it('cadastro sem CLP: zera a Central e para de gravar', async () => {
+    const m = await montar();
+    m.comandar();
+    await m.passo();
+    expect(m.sim.valvulaAberta(CENTRAL)).toBe(7);
+    m.configurar(null);
+    m.comandar();
+    await m.passo();
+    expect(m.sim.central(CENTRAL).sistema).toMatchObject({ comando: false, valvula_ativa: 0 });
+    expect(m.statusAtual()).toMatchObject({ equipamento: 'sem_resposta' });
+    await m.passo(1500);
+    expect(m.sim.lifebitVivo(CENTRAL)).toBe(false); // ninguém mais grava ali
   });
 
   it('volta à Central segura se o core para de mandar comando', async () => {

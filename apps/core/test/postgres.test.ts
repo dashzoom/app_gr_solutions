@@ -8,6 +8,7 @@ import {
   identificarEstacao,
   type IdentidadeEstacao,
 } from '../src/adaptadores/postgres.js';
+import { lerConfigClp, publicarConfigClp } from '../src/adaptadores/config-clp.js';
 import { semear } from './semente.js';
 
 // Postgres de desenvolvimento (npm run db:up). Sem ele, os testes são pulados.
@@ -55,6 +56,36 @@ describe.skipIf(!disponivel)('adaptadores Postgres da estação', () => {
     await c?.end();
     await admin?.query(`drop database if exists ${nome}`);
     await admin?.end();
+  });
+
+  it('CLP e Central da estação vêm do cadastro e vão retidos ao conn-clp', async () => {
+    const acido = { unidade: 'u1', estacao: 'acido' };
+    expect(await lerConfigClp(c, acido)).toEqual({ endereco: '192.168.11.10', db: 3, central: 1 });
+    expect(await lerConfigClp(c, { unidade: 'u1', estacao: 'alcalinos' })).toMatchObject({
+      central: 2,
+    });
+    expect(await lerConfigClp(c, { unidade: 'u1', estacao: 'nao-existe' })).toBeNull();
+    await c.query(`update clp set ativo = false`);
+    expect(await lerConfigClp(c, acido)).toBeNull();
+    await c.query(`update clp set ativo = true`);
+
+    const publicadas: { topico: string; payload: unknown; retain?: boolean }[] = [];
+    const mqtt = {
+      publicar: async (topico: string, payload: unknown, o: { retain?: boolean } = {}) => {
+        publicadas.push({ topico, payload, retain: o.retain });
+      },
+    };
+    const log = { info: () => undefined, erro: () => undefined };
+    const parar = publicarConfigClp(c, mqtt, acido, log, { intervaloMs: 20 });
+    await new Promise((r) => setTimeout(r, 120));
+    parar();
+    // publicada uma vez (sem mudança, não repete antes de repetirMs), retida
+    expect(publicadas).toHaveLength(1);
+    expect(publicadas[0]).toMatchObject({
+      topico: 'u/u1/e/acido/clp/config',
+      retain: true,
+      payload: { clp: { endereco: '192.168.11.10', db: 3, central: 1 } },
+    });
   });
 
   it('identifica a estação pelos códigos', async () => {

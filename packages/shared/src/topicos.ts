@@ -40,6 +40,8 @@ export const topicos = {
   balancaCmdSetpoint: (e: EstacaoRef) => `${base(e)}/balanca/cmd/setpoint`,
   /** conn-clp → core: eco da Central[n] e LifeBit. */
   clpEstado: (e: EstacaoRef) => `${base(e)}/clp/estado`,
+  /** core → conn-clp (retido): o CLP e a Central da estação, como estão no cadastro. */
+  clpConfig: (e: EstacaoRef) => `${base(e)}/clp/config`,
   /** core → conn-clp: o que a estação escreve na sua Central. */
   clpCmdEnvase: (e: EstacaoRef) => `${base(e)}/clp/cmd/envase`,
   /** core → conn-impressora. */

@@ -11,6 +11,7 @@ import {
 } from '@envase/conector';
 import { topicos } from '@envase/shared';
 import pg from 'pg';
+import { publicarConfigClp } from './adaptadores/config-clp.js';
 import { ReservasMqtt, SaidasMqtt, ligarEntradas } from './adaptadores/mqtt.js';
 import { CadastroPg, ProducoesPg, identificarEstacao } from './adaptadores/postgres.js';
 import { lerConfig, type Config } from './config.js';
@@ -72,6 +73,8 @@ async function iniciarEstacao(
   mqtt: ConexaoMqtt,
   estacao: { unidade: string; estacao: string },
 ): Promise<() => void> {
+  // O CLP e a Central do cadastro vão ao conn-clp já, mesmo antes de a estação chegar.
+  const pararConfigClp = publicarConfigClp(db, mqtt, estacao, log);
   // Numa IHM nova, o cadastro chega pelo sync: espera em vez de sair.
   let id: Awaited<ReturnType<typeof identificarEstacao>>;
   for (let tentativa = 0; ; tentativa++) {
@@ -104,7 +107,10 @@ async function iniciarEstacao(
   log.info(
     `core ${versao}: estação ${estacao.estacao} da unidade ${estacao.unidade} (${id.estacaoId})`,
   );
-  return () => clearInterval(tick);
+  return () => {
+    clearInterval(tick);
+    pararConfigClp();
+  };
 }
 
 async function iniciarUnidade(cfg: Config, db: pg.Pool, mqtt: ConexaoMqtt): Promise<() => void> {
