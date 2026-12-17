@@ -32,6 +32,7 @@ topic write sync/pull/$UNIDADE
 topic write u/$UNIDADE/op/reserva
 topic write u/$UNIDADE/e/$ESTACAO/#
 topic read u/$UNIDADE/e/$ESTACAO/core/resposta
+topic read u/$UNIDADE/e/$ESTACAO/monitor/pedido
 ACL
 
 # Os arquivos do mosquitto são remontados com todas as estações cadastradas.

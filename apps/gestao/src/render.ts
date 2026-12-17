@@ -19,7 +19,13 @@ const lerOuVazio = (caminho: string) => {
 /** Versão dos estáticos nossos (?v= no layout). */
 export const VERSAO_ASSETS = (() => {
   const h = createHash('sha256');
-  for (const f of ['css/gestao.css', 'js/gestao.js', 'js/grade.js', 'js/teclado.js'])
+  for (const f of [
+    'css/gestao.css',
+    'js/gestao.js',
+    'js/grade.js',
+    'js/monitor.js',
+    'js/teclado.js',
+  ])
     h.update(lerOuVazio(PASTA_PUBLIC + f));
   return h.digest('hex').slice(0, 10);
 })();

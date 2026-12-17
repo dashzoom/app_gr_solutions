@@ -8,6 +8,7 @@ import pg from 'pg';
 import { z } from 'zod';
 import { DescidaFilho, DescidaPai, RecepcaoFilhos, Subida } from './agente.js';
 import { identidade } from './banco.js';
+import { Espelho } from './espelho.js';
 
 const versao = lerVersao(import.meta.url);
 
@@ -17,6 +18,11 @@ const esquema = z.object({
   MQTT_URL: z.string().default('mqtt://127.0.0.1:1883'),
   MQTT_USUARIO: z.string().optional(),
   MQTT_SENHA: z.string().optional(),
+  /** Código da estação (estacao.env): liga o espelho do tráfego para o monitor da gestão. */
+  ESTACAO: z
+    .string()
+    .optional()
+    .transform((v) => (v ? segmento(v) : undefined)),
 });
 
 async function main(): Promise<void> {
@@ -51,6 +57,28 @@ async function main(): Promise<void> {
       () => subida.parar(),
       () => descida.parar(),
     );
+    if (cfg.ESTACAO) {
+      // Conexão própria: o # do espelho não pode duplicar o que o sync assina.
+      const conexao = conectarMqtt({
+        url: cfg.MQTT_URL,
+        usuario: cfg.MQTT_USUARIO,
+        senha: cfg.MQTT_SENHA,
+        clientId: `espelho-${no.noId}-${hostname()}`,
+        topicoStatus: `device/${no.noId}/espelho/status`,
+        versao,
+      });
+      conexao.cliente.on('error', (e) => log.erro(`MQTT (espelho): ${e.message}`));
+      const espelho = new Espelho(
+        conexao.cliente,
+        { unidade: cfg.UNIDADE, estacao: cfg.ESTACAO },
+        log,
+      );
+      espelho.iniciar();
+      paradas.push(() => {
+        espelho.parar();
+        void conexao.encerrar().catch(() => undefined);
+      });
+    }
   } else if (no.tipo === 'unidade') {
     // A subida da unidade ao global entra quando houver global.
     await new RecepcaoFilhos(db, mqtt, no.noId, log).iniciar();

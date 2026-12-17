@@ -37,6 +37,7 @@ import type { HorariosPg } from './horarios.js';
 import type { ProdutosPg } from './produtos.js';
 import { PASTA_PUBLIC, render } from './render.js';
 import { rotasHorarios } from './rotas-horarios.js';
+import { type OpcoesMonitor, rotasMonitor } from './rotas-monitor.js';
 import { rotasProdutos } from './rotas-produtos.js';
 import { COOKIE, Sessoes, lerCookie } from './sessao.js';
 
@@ -104,6 +105,12 @@ const MENU: { grupo: string; itens: ItemMenu[] }[] = [
     grupo: 'Outros',
     itens: [
       { caminho: '/auditoria', rotulo: 'Auditoria', icone: 'history', permissao: 'auditoria.ver' },
+      {
+        caminho: '/monitor',
+        rotulo: 'Monitor MQTT',
+        icone: 'monitor_heart',
+        permissao: 'monitor.ver',
+      },
     ],
   },
 ];
@@ -123,6 +130,8 @@ export type OpcoesServidor = {
   horarios: HorariosPg;
   sessoes: Sessoes;
   monitor: Monitor;
+  /** Monitor MQTT (tráfego e espelho); sem ele a tela não é montada. */
+  trafego?: Pick<OpcoesMonitor, 'trafego' | 'pedirEspelho'>;
   log: Registro;
   operacaoUrl: string;
   versao: string;
@@ -1396,6 +1405,7 @@ export function criarServidor(o: OpcoesServidor): express.Express {
   const ferramentas = { pagina, exigir, auditar, voltar };
   rotasProdutos(app, dados, produtos, ferramentas);
   rotasHorarios(app, horarios, ferramentas);
+  if (o.trafego) rotasMonitor(app, { dados, monitor, ...o.trafego }, ferramentas);
 
   // ---------- erros ----------
 

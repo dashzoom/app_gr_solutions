@@ -339,10 +339,11 @@ unidade; o menu acrescenta `?quiosque=1`), `AGENTE_URL`
 
 ## Gerenciamento da unidade (apps/gestao)
 
-Telas web no IOT2050 (porta 8090) para configurar a unidade: estações, CLP, válvulas (com a troca
-de produto e o histórico), embalagens liberadas por estação, parâmetros (padrão, valor da unidade
-ou próprio da estação, catálogo em `packages/shared/src/parametros.ts`) e usuários com papéis por
-escopo. Grava no banco da unidade; o sync desce às estações. Abre na IHM pelo Menu > Gerenciamento
+Telas web no IOT2050 (porta 8090) para configurar a unidade, com o menu em grupos
+(Gerenciamento: painel e relatórios; Configurações: estações e válvulas, produtos, CLP,
+parâmetros e grade de horários; Acesso: usuários e papéis; Outros: auditoria e monitor MQTT).
+Parâmetros: padrão, valor da unidade ou próprio da estação, catálogo em
+`packages/shared/src/parametros.ts`. Usuários com papéis por escopo. Grava no banco da unidade; o sync desce às estações. Abre na IHM pelo Menu > Gerenciamento
 (`GERENCIAMENTO_URL` do `estacao.env`) com `?quiosque=1`, que liga o teclado virtual e o "Voltar à
 operação"; no notebook, pela VPN, em `http://192.168.11.254:8090/`.
 
@@ -355,11 +356,32 @@ operação"; no notebook, pela VPN, em `http://192.168.11.254:8090/`.
 - Papéis: criar, alterar e excluir (só sem usuários). Quem edita só marca ou desmarca as
   permissões que tem, e só dá ou tira papéis cujas permissões tem; papel usado no escopo global
   não se altera na unidade; ninguém tira de si o acesso aos usuários.
+- Produtos (`config.produto.editar`): um cadastro só, por tipo: `granel` (o das válvulas, a
+  matéria-prima), `acabado` (o produto final da OP), `embalagem` e `outro`, com a estrutura
+  (componentes e quantidades). Os que vêm do ERP (`origem = erp`) não se excluem.
+- Estação: as válvulas ficam dentro dela (cada uma com um produto a granel), e ela tem os produtos
+  acabados que pode envasar e as embalagens liberadas (`estacao_produto`, `estacao_embalagem`).
+  Sem nenhum acabado marcado, a estação aceita qualquer OP; com algum, recusa OP de outro produto.
+- Crachá (`usuario.gerenciar`): cartão CR80 para imprimir, com o QR do `usuario.codigo`, que o
+  leitor da estação lê no login. "Gerar código novo" troca o código e invalida o crachá antigo.
+- Grade de horários (`config.horario.editar`): versões por unidade com vigência, cada uma com os
+  turnos (nome, início, fim, dias e cor; fim antes do início vira o dia seguinte; turnos não se
+  sobrepõem). Versão em vigor ou passada não se edita: cria-se outra a partir dela. A função
+  `envase_turno(unidade, ts)` dá o turno de um instante; os relatórios filtram e agrupam por turno
+  e o painel mostra o turno atual.
 - Relatórios (`relatorio.ver`): totais do período, agrupados por dia, estação, produto,
   embalagem, operador ou OP; lista dos envases; a OP com planejado × feito e consumido; CSV para o
   Excel em português (`;`, vírgula decimal).
 - Auditoria (`auditoria.ver`, dos administradores): logins, alterações e ações de supervisor, do
   gerenciamento e das estações (que sobem pelo sync), com o que mudou em cada registro.
+- Monitor MQTT (`monitor.ver`, dos administradores): as últimas 300 mensagens do broker da
+  unidade, em memória, ao vivo (SSE), com filtro por tipo, origem e texto, pausa, limpeza e
+  download em JSON; senha, PIN, hash, segredo e token aparecem mascarados. Mostra os conectores de
+  cada estação (status retido e a última mensagem). O tráfego que fica só na estação (balança, CLP,
+  leitor, tela) chega pelo espelho: o botão "Espelhar" publica `u/{u}/e/{e}/monitor/pedido` com
+  `{ ate }` (3 min, renovado enquanto a página está aberta, no máximo 10 min) e o sync da estação
+  copia o tráfego local para `u/{u}/e/{e}/monitor/espelho`, mascarado e limitado a 25 mensagens
+  por segundo. Fechou a página, ele para.
 
 ```bash
 npm run build -w @envase/gestao
@@ -390,7 +412,10 @@ Replica o banco entre a estação e a unidade pelo MQTT; o papel sai de `no_loca
   traz `ate_seq` (até onde leu) e só vai ao tópico do próprio nó, então uma estação não pede pela
   outra.
 
-Configuração: `UNIDADE`, `DATABASE_URL`, `MQTT_*`.
+- Na estação, com `ESTACAO` no ambiente (o `estacao.env`), uma segunda conexão atende o espelho do
+  monitor MQTT da gestão (ver acima); sem pedido, não assina nada além do tópico do pedido.
+
+Configuração: `UNIDADE`, `DATABASE_URL`, `MQTT_*`, `ESTACAO` (só na estação).
 
 ## Convenções
 

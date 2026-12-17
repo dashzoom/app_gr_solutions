@@ -20,8 +20,11 @@ topic sync/pull/@UNIDADE@ out 1
 topic u/@UNIDADE@/op/reserva out 1
 topic u/@UNIDADE@/e/@ESTACAO@/agente/hardware out 1
 topic u/@UNIDADE@/e/@ESTACAO@/+/status out 1
+# Monitor da gestão: a cópia do tráfego local, só enquanto a tela pede (sem garantia de entrega).
+topic u/@UNIDADE@/e/@ESTACAO@/monitor/espelho out 0
 # Desce: confirmações e cadastros do sync e as respostas da unidade.
 topic sync/ack/@NO_ID@ in 1
 topic sync/down/@UNIDADE@ in 1
 topic sync/resp/@NO_ID@ in 1
 topic u/@UNIDADE@/e/@ESTACAO@/core/resposta in 1
+topic u/@UNIDADE@/e/@ESTACAO@/monitor/pedido in 0

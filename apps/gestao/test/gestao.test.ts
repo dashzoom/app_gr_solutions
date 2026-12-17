@@ -13,6 +13,7 @@ import { garantirAdmin } from '../src/inicial.js';
 import { Monitor, resumirHardware } from '../src/monitor.js';
 import { criarServidor } from '../src/servidor.js';
 import { Sessoes } from '../src/sessao.js';
+import { Trafego, classificar } from '../src/trafego.js';
 
 // Postgres de desenvolvimento (npm run db:up). Sem ele, os testes de banco são pulados.
 const URL_ADMIN = process.env.TEST_DATABASE_URL ?? 'postgres://envase:envase@localhost:5433/envase';
@@ -42,6 +43,67 @@ describe('sessões', () => {
     expect(s.ler(`${corpo}`)).toBeNull();
     agora += 60_001;
     expect(s.ler(t)).toBeNull();
+  });
+});
+
+describe('monitor MQTT', () => {
+  it('classifica os tópicos', () => {
+    expect(classificar('sync/up/no1')).toEqual({ tipo: 'sync', estacao: '' });
+    expect(classificar('device/no1/cmd/reiniciar')).toEqual({ tipo: 'agente', estacao: '' });
+    expect(classificar('u/u1/e/acido/balanca/estado')).toEqual({
+      tipo: 'equipamento',
+      estacao: 'acido',
+    });
+    expect(classificar('u/u1/e/acido/core/status').tipo).toBe('status');
+    expect(classificar('u/u1/gestao/status')).toEqual({ tipo: 'status', estacao: '' });
+    expect(classificar('u/u1/e/acido/agente/hardware').tipo).toBe('hardware');
+    expect(classificar('u/u1/op/reserva').tipo).toBe('operacao');
+    expect(classificar('u/u1/e/acido/core/resposta').tipo).toBe('operacao');
+  });
+
+  it('guarda as últimas, mascara segredos, desembrulha o espelho e avisa quem ouve', () => {
+    let agora = 1000;
+    const t = new Trafego('u1', 3, () => agora);
+    const ouvidas: string[] = [];
+    const largar = t.ouvir((m) => ouvidas.push(m.topico));
+    t.receber(
+      'sync/down/u1',
+      Buffer.from(JSON.stringify({ linhas: [{ login: 'ana', senha_hash: 'x', pin_hash: null }] })),
+    );
+    expect(t.recentes()[0]!.dados).toEqual({
+      linhas: [{ login: 'ana', senha_hash: '•••', pin_hash: null }],
+    });
+    agora = 2000;
+    t.receber(
+      'u/u1/e/acido/monitor/espelho',
+      Buffer.from(
+        JSON.stringify({ topico: 'u/u1/e/acido/balanca/estado', dados: { peso: 5 }, tamanho: 12 }),
+      ),
+    );
+    const esp = t.recentes()[1]!;
+    expect(esp).toMatchObject({
+      topico: 'u/u1/e/acido/balanca/estado',
+      origem: 'espelho',
+      estacao: 'acido',
+      tipo: 'equipamento',
+      tamanho: 12,
+      dados: { peso: 5 },
+    });
+    expect(t.ultimasDe('acido')).toEqual({ balanca: 2000 });
+    t.receber('u/u1/e/acido/monitor/pedido', Buffer.from('{"ate":1}')); // o próprio pedido: fora
+    t.receber('u/u1/e/acido/leitor/leitura', Buffer.from('texto puro'));
+    t.receber('u/u1/e/acido/core/status', Buffer.from(''));
+    t.receber('u/u1/e/acido/clp/estado', Buffer.alloc(20_000, 'a'));
+    expect(t.recentes().map((m) => m.topico)).toEqual([
+      'u/u1/e/acido/leitor/leitura',
+      'u/u1/e/acido/core/status',
+      'u/u1/e/acido/clp/estado',
+    ]);
+    expect(t.recentes()[2]!.dados).toMatchObject({ cortado: true });
+    expect(ouvidas).toHaveLength(5);
+    largar();
+    t.limpar();
+    expect(t.recentes()).toEqual([]);
   });
 });
 
@@ -102,6 +164,10 @@ class Navegador {
   private cookies = new Map<string, string>();
   constructor(private readonly base: string) {}
 
+  get cookie(): string {
+    return [...this.cookies].map(([k, v]) => `${k}=${v}`).join('; ');
+  }
+
   async pedir(caminho: string, form?: Record<string, string | string[]>) {
     let body: string | undefined;
     if (form) {
@@ -137,6 +203,8 @@ describe.skipIf(!disponivel)('gerenciamento da unidade', () => {
   let dados: GestaoPg;
   let servidor: Server;
   let base: string;
+  const trafego = new Trafego('u1');
+  const pedidos: { estacao: string; ate: number }[] = [];
 
   beforeAll(async () => {
     nome = `envase_t_${Math.random().toString(36).slice(2, 10)}`;
@@ -159,6 +227,12 @@ describe.skipIf(!disponivel)('gerenciamento da unidade', () => {
       dados,
       sessoes: new Sessoes('s'.repeat(32), 3_600_000),
       monitor: new Monitor('u1'),
+      trafego: {
+        trafego,
+        pedirEspelho: async (estacao, ate) => {
+          pedidos.push({ estacao, ate });
+        },
+      },
       log: silencioso,
       operacaoUrl: 'http://127.0.0.1:8080/',
       versao: 'teste',
@@ -600,6 +674,8 @@ describe.skipIf(!disponivel)('gerenciamento da unidade', () => {
     expect(painel.html).not.toContain('href="/usuarios"');
     expect((await n.pedir('/usuarios')).status).toBe(403);
     expect((await n.pedir('/estacoes')).status).toBe(403);
+    expect((await n.pedir('/monitor')).status).toBe(403);
+    expect((await n.pedir('/monitor/espelho/acido', {})).status).toBe(403);
   });
 
   const permissoesDe = async (papel: string) =>
@@ -798,5 +874,51 @@ describe.skipIf(!disponivel)('gerenciamento da unidade', () => {
     expect(diferencas(null, { permissoes: ['a', 'b'] }, nomes)).toEqual([
       { campo: 'Permissões', antes: null, depois: 'a, b' },
     ]);
+  });
+
+  it('monitor MQTT: tela, conectores, fluxo ao vivo e pedido de espelho', async () => {
+    const n = await entrarAdmin();
+    trafego.receber('u/u1/e/acido/core/status', Buffer.from('{"estado":"online","ts":1}'));
+    const tela = await n.pedir('/monitor');
+    expect(tela.status).toBe(200);
+    expect(tela.html).toContain('Monitor MQTT');
+    expect(tela.html).toContain('/js/monitor.js');
+
+    const con = JSON.parse((await n.pedir('/monitor/conectores')).html) as {
+      estacoes: { codigo: string; servicos: { nome: string; ultima: number | null }[] }[];
+    };
+    const acido = con.estacoes.find((e) => e.codigo === 'acido')!;
+    expect(acido.servicos.find((s) => s.nome === 'core')?.ultima).toBeTypeOf('number');
+
+    // SSE: as guardadas no evento inicio, depois cada nova.
+    const ctl = new AbortController();
+    const r = await fetch(base + '/monitor/fluxo', {
+      headers: { cookie: n.cookie },
+      signal: ctl.signal,
+    });
+    expect(r.headers.get('content-type')).toContain('text/event-stream');
+    const leitor = r.body!.getReader();
+    let recebido = '';
+    const ler = async (ate: string) => {
+      while (!recebido.includes(ate))
+        recebido += new TextDecoder().decode((await leitor.read()).value);
+    };
+    await ler('event: inicio');
+    trafego.receber('u/u1/e/acido/clp/estado', Buffer.from('{"senha":"x","ok":true}'));
+    await ler('clp/estado');
+    expect(recebido).toContain('"senha":"•••"');
+    expect(recebido).not.toContain('"x"');
+    ctl.abort();
+
+    const esp = await n.pedir('/monitor/espelho/acido', {});
+    expect(esp.status).toBe(200);
+    expect(pedidos.at(-1)).toMatchObject({ estacao: 'acido' });
+    expect(pedidos.at(-1)!.ate).toBeGreaterThan(Date.now());
+    await n.pedir('/monitor/espelho/acido?parar=1', {});
+    expect(pedidos.at(-1)).toEqual({ estacao: 'acido', ate: 0 });
+    expect((await n.pedir('/monitor/espelho/nao-existe', {})).status).toBe(404);
+
+    expect((await n.pedir('/monitor/limpar', {})).status).toBe(204);
+    expect(trafego.recentes()).toEqual([]);
   });
 });

@@ -1,0 +1,39 @@
+{{#> cabecalho icone="monitor_heart" sobre="Outros" titulo="Monitor MQTT" descricao="Mensagens do broker da unidade ao vivo e o estado dos conectores de cada estação. Senhas, PINs e hashes aparecem mascarados."}}<span id="conexao" class="selo-neutro self-center px-3 py-1.5 text-sm"><span class="icone text-base">sync</span>Conectando…</span>{{/cabecalho}}
+
+<section class="mb-6">
+  <div class="mb-3 flex items-center justify-between gap-2">
+    <h2 class="subtitulo">Conectores das estações</h2>
+    <span class="text-xs apagado">atualiza a cada 5 s</span>
+  </div>
+  <div id="conectores" class="grid gap-4 md:grid-cols-2 xl:grid-cols-3"></div>
+  <p class="ajuda mt-3">O espelho copia para cá o tráfego que fica só na estação (balança, CLP, leitor, tela da operação) enquanto esta página estiver aberta, renovando a cada {{espelho_min}} minutos; ao fechar a página ele para sozinho.</p>
+</section>
+
+<section class="cartao">
+  <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+    <h2 class="subtitulo">Mensagens <span id="contagem" class="ml-1 normal-case tracking-normal apagado"></span></h2>
+    <div class="flex flex-wrap gap-2">
+      <button type="button" class="botao" data-acao="pausar"><span class="icone">pause</span><span>Pausar</span></button>
+      <button type="button" class="botao" data-acao="limpar"><span class="icone">delete_sweep</span>Limpar</button>
+      <button type="button" class="botao" data-acao="baixar"><span class="icone">download</span>Baixar JSON</button>
+    </div>
+  </div>
+  <div class="mb-3 flex flex-wrap items-center gap-2" id="tipos">
+    <button type="button" class="pilula-ativa" data-tipo="">Todos <span data-n=""></span></button>
+    {{#each tipos}}<button type="button" class="pilula" data-tipo="{{valor}}">{{rotulo}} <span data-n="{{valor}}"></span></button>{{/each}}
+  </div>
+  <div class="mb-3 grid gap-2 sm:grid-cols-[14rem_minmax(0,1fr)]">
+    <select class="campo" id="filtro-estacao">
+      <option value="*">Todas as origens</option>
+      <option value="">Só a unidade</option>
+      {{#each estacoes}}<option value="{{codigo}}">Estação {{codigo}}</option>{{/each}}
+    </select>
+    <input class="campo" id="filtro-texto" type="search" placeholder="Filtrar pelo tópico ou conteúdo">
+  </div>
+  <div id="pausado" class="aviso-info mb-3 hidden"><span class="icone">pause_circle</span><span>Pausado: <b id="pendentes">0</b> mensagem(ns) nova(s) esperando.</span></div>
+  <div id="mensagens" class="flex flex-col divide-y divide-gray-100 font-mono text-xs dark:divide-white/10"></div>
+  <p id="vazio" class="py-8 text-center text-sm suave">Nenhuma mensagem ainda.</p>
+</section>
+
+<script type="application/json" id="estacoes-iniciais">{{{estacoes_json}}}</script>
+<script src="/js/monitor.js?v={{versao_assets}}"></script>

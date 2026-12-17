@@ -10,6 +10,7 @@ import {
   lerVersao,
   logConsole as log,
 } from '@envase/conector';
+import { topicos } from '@envase/shared';
 import pg from 'pg';
 import { GestaoPg } from './banco.js';
 import { HorariosPg } from './horarios.js';
@@ -18,6 +19,7 @@ import { lerConfig } from './config.js';
 import { Monitor } from './monitor.js';
 import { criarServidor } from './servidor.js';
 import { Sessoes } from './sessao.js';
+import { Trafego } from './trafego.js';
 
 const versao = lerVersao(import.meta.url);
 
@@ -31,6 +33,7 @@ async function main(): Promise<void> {
   await dados.unidade(); // falha cedo se a unidade não estiver no banco
 
   const monitor = new Monitor(cfg.UNIDADE);
+  const trafego = new Trafego(cfg.UNIDADE);
   const topicoStatus = `u/${cfg.UNIDADE}/gestao/status`;
   const mqtt = conectarMqtt({
     url: cfg.MQTT_URL,
@@ -40,7 +43,8 @@ async function main(): Promise<void> {
   });
   mqtt.cliente.on('connect', () => {
     log.info(`MQTT conectado em ${cfg.MQTT_URL}`);
-    mqtt.cliente.subscribe(monitor.topicos, { qos: 0 });
+    // # alimenta o monitor MQTT; os status e o hardware também vão para o painel.
+    mqtt.cliente.subscribe('#', { qos: 0 });
     mqtt
       .publicar(
         topicoStatus,
@@ -51,6 +55,7 @@ async function main(): Promise<void> {
   });
   mqtt.cliente.on('message', (topico, payload) => {
     if (monitor.topicos.some((f) => casaTopico(f, topico))) monitor.receber(topico, payload);
+    if (!topico.startsWith('$')) trafego.receber(topico, payload);
   });
   mqtt.cliente.on('error', (e) => log.erro(`MQTT: ${e.message}`));
 
@@ -61,6 +66,15 @@ async function main(): Promise<void> {
     dados,
     sessoes,
     monitor,
+    trafego: {
+      trafego,
+      pedirEspelho: (estacao, ate) =>
+        mqtt.publicar(
+          topicos.monitorPedido({ unidade: cfg.UNIDADE, estacao }),
+          { ate },
+          { qos: 0 },
+        ),
+    },
     log,
     operacaoUrl: cfg.OPERACAO_URL,
     versao,

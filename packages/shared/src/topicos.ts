@@ -58,6 +58,10 @@ export const topicos = {
   status: (e: EstacaoRef, conector: Conector) => `${base(e)}/${conector}/status`,
   /** host-agent → unidade (retido, sobe pela bridge). */
   agenteHardware: (e: EstacaoRef) => `${base(e)}/agente/hardware`,
+  /** gestão → sync da estação: espelhar o tráfego local até { ate } (desce pela bridge). */
+  monitorPedido: (e: EstacaoRef) => `${base(e)}/monitor/pedido`,
+  /** sync da estação → gestão: cópia de uma mensagem local, já mascarada (sobe pela bridge). */
+  monitorEspelho: (e: EstacaoRef) => `${base(e)}/monitor/espelho`,
 
   /** core da estação → core da unidade: pedido de reserva da OP (MQTT 5, com resposta). */
   opReserva: (unidade: string) => `u/${segmento(unidade)}/op/reserva`,

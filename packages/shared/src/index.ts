@@ -5,3 +5,4 @@ export * from './mensagens.js';
 export * from './uuid.js';
 export * from './senha.js';
 export * from './parametros.js';
+export * from './redigir.js';
