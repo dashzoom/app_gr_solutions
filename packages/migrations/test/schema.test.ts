@@ -63,6 +63,7 @@ describe.skipIf(!disponivel)('schema no nó unidade', () => {
       '0005_embalagem_estacao.sql',
       '0006_auditoria_ver.sql',
       '0007_no_estacao.sql',
+      '0008_produtos.sql',
     ]);
   });
 
@@ -82,9 +83,9 @@ describe.skipIf(!disponivel)('schema no nó unidade', () => {
     expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab]/);
   });
 
-  it('a semente traz 5 papéis e 14 permissões, fora do outbox', async () => {
+  it('a semente traz 5 papéis e 15 permissões, fora do outbox', async () => {
     expect((await um<{ n: string }>('select count(*) n from papel')).n).toBe('5');
-    expect((await um<{ n: string }>('select count(*) n from permissao')).n).toBe('14');
+    expect((await um<{ n: string }>('select count(*) n from permissao')).n).toBe('15');
     const { n } = await um<{ n: string }>(
       `select count(*) n from sync_outbox where entidade in ('papel', 'permissao', 'papel_permissao')`,
     );
@@ -133,7 +134,7 @@ describe.skipIf(!disponivel)('schema no nó unidade', () => {
       `with clp as (insert into clp (unidade_id, nome, endereco) values ($1, 'CLP 1', '192.168.0.10') returning id),
             est as (insert into estacao (unidade_id, codigo, nome, clp_id, posicao_central)
                     select $1, 'est-01', 'Estação 1', id, 1 from clp returning id),
-            prod as (insert into produto (unidade_id, codigo, descricao, tipo) values ($1, 'P1', 'Produto', 'produto') returning id),
+            prod as (insert into produto (unidade_id, codigo, descricao, tipo) values ($1, 'P1', 'Produto', 'granel') returning id),
             emb as (insert into produto (unidade_id, codigo, descricao, tipo) values ($1, 'E1', 'Frasco 1 L', 'embalagem') returning id),
             op as (insert into ordem_producao (unidade_id, codigo, produto_final_id, quantidade, status)
                    select $1, 'OP-1', id, 100, 'liberada' from prod returning id),

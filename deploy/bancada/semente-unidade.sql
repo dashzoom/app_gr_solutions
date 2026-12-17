@@ -10,10 +10,10 @@ begin;
        '0190a000-0000-7000-8000-000000000002', 2);
 
     insert into usuario (id, codigo, nome, login, senha_hash) values
-      ('0190a000-0000-7000-8000-000000000010', 'C100', 'Ana', '1001', 'scrypt$16384$8$1$fAYbt7vgK+QhUmeRtPhB2Q==$TFgWDmj9RiC3Tu8Zt7P3HL1nJsWyWkVy4Pq0Bpe1dO4='),   -- operadora da estação
+      ('0190a000-0000-7000-8000-000000000010', 'C100', 'Ana', '1001', 'scrypt$16384$8$1$cum2T3NIcmnNmVfw6g/spQ==$z4HCFAmaOkfpRyI5FZGRcU2A/VY/8CD3gRiLQmGXmkc='),   -- operadora da estação
       ('0190a000-0000-7000-8000-000000000011', 'C200', 'Bia', null, null),          -- operadora de outra estação
       ('0190a000-0000-7000-8000-000000000012', 'C300', 'Caio', null, null),         -- supervisor da unidade (sem envase.operar)
-      ('0190a000-0000-7000-8000-000000000013', 'C400', 'Duda', '1004', 'scrypt$16384$8$1$fAYbt7vgK+QhUmeRtPhB2Q==$TFgWDmj9RiC3Tu8Zt7P3HL1nJsWyWkVy4Pq0Bpe1dO4='); -- operadora da unidade toda
+      ('0190a000-0000-7000-8000-000000000013', 'C400', 'Duda', '1004', 'scrypt$16384$8$1$cum2T3NIcmnNmVfw6g/spQ==$z4HCFAmaOkfpRyI5FZGRcU2A/VY/8CD3gRiLQmGXmkc='); -- operadora da unidade toda
     insert into atribuicao (usuario_id, papel_id, escopo_tipo, escopo_id) values
       ('0190a000-0000-7000-8000-000000000010', md5('envase:papel:Operador')::uuid, 'estacao', '0190a000-0000-7000-8000-000000000003'),
       ('0190a000-0000-7000-8000-000000000011', md5('envase:papel:Operador')::uuid, 'estacao', '0190a000-0000-7000-8000-000000000004'),
@@ -21,11 +21,11 @@ begin;
       ('0190a000-0000-7000-8000-000000000013', md5('envase:papel:Operador')::uuid, 'unidade', '0190a000-0000-7000-8000-000000000001');
 
     insert into produto (id, unidade_id, codigo, descricao, tipo, peso_nominal) values
-      ('0190a000-0000-7000-8000-000000000020', '0190a000-0000-7000-8000-000000000001', 'P-ACIDO', 'Ácido 30%', 'produto', null),
+      ('0190a000-0000-7000-8000-000000000020', '0190a000-0000-7000-8000-000000000001', 'P-ACIDO', 'Ácido 30%', 'granel', null),
       ('0190a000-0000-7000-8000-000000000021', '0190a000-0000-7000-8000-000000000001', 'E-5L', 'Bombona 5 L', 'embalagem', 5.000),
-      ('0190a000-0000-7000-8000-000000000022', '0190a000-0000-7000-8000-000000000001', 'P-FINAL', 'Ácido 30% 5 L', 'produto', null),
+      ('0190a000-0000-7000-8000-000000000022', '0190a000-0000-7000-8000-000000000001', 'P-FINAL', 'Ácido 30% 5 L', 'acabado', null),
       ('0190a000-0000-7000-8000-000000000023', '0190a000-0000-7000-8000-000000000001', 'E-20L', 'Bombona 20 L', 'embalagem', 20.000),
-      ('0190a000-0000-7000-8000-000000000024', '0190a000-0000-7000-8000-000000000001', 'P-FINAL20', 'Ácido 30% 20 L', 'produto', null);
+      ('0190a000-0000-7000-8000-000000000024', '0190a000-0000-7000-8000-000000000001', 'P-FINAL20', 'Ácido 30% 20 L', 'acabado', null);
     insert into ordem_producao (id, unidade_id, codigo, produto_final_id, quantidade, status, lote_codigo, data_prevista) values
       ('0190a000-0000-7000-8000-000000000030', '0190a000-0000-7000-8000-000000000001', 'OP1',
        '0190a000-0000-7000-8000-000000000022', 100, 'liberada', 'L-2612-01', date_trunc('day', now()) + interval '1 day'),
@@ -34,11 +34,11 @@ begin;
       ('0190a000-0000-7000-8000-000000000032', '0190a000-0000-7000-8000-000000000001', 'OP3',
        '0190a000-0000-7000-8000-000000000022', 4, 'liberada', 'L-2612-03', date_trunc('day', now()));
     insert into estrutura_ordem_producao (ordem_producao_id, produto_id, quantidade, produto_tipo) values
-      ('0190a000-0000-7000-8000-000000000030', '0190a000-0000-7000-8000-000000000020', 500, 'produto'),
+      ('0190a000-0000-7000-8000-000000000030', '0190a000-0000-7000-8000-000000000020', 500, 'granel'),
       ('0190a000-0000-7000-8000-000000000030', '0190a000-0000-7000-8000-000000000021', 100, 'embalagem'),
-      ('0190a000-0000-7000-8000-000000000031', '0190a000-0000-7000-8000-000000000020', 400, 'produto'),
+      ('0190a000-0000-7000-8000-000000000031', '0190a000-0000-7000-8000-000000000020', 400, 'granel'),
       ('0190a000-0000-7000-8000-000000000031', '0190a000-0000-7000-8000-000000000023', 20, 'embalagem'),
-      ('0190a000-0000-7000-8000-000000000032', '0190a000-0000-7000-8000-000000000020', 20, 'produto'),
+      ('0190a000-0000-7000-8000-000000000032', '0190a000-0000-7000-8000-000000000020', 20, 'granel'),
       ('0190a000-0000-7000-8000-000000000032', '0190a000-0000-7000-8000-000000000021', 4, 'embalagem');
     insert into estacao_embalagem (estacao_id, produto_id) values
       ('0190a000-0000-7000-8000-000000000003', '0190a000-0000-7000-8000-000000000021'),

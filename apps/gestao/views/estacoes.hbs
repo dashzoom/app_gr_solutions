@@ -1,22 +1,47 @@
 {{#> cabecalho icone="precision_manufacturing" titulo="Estações e válvulas" descricao="As IHMs da unidade, as válvulas de cada uma e o que cada estação pode envasar."}}<a href="/estacoes/nova" class="botao-primario"><span class="icone">add</span>Nova estação</a>{{/cabecalho}}
 <div class="cartao overflow-x-auto p-0">
   <table class="tabela">
-    <thead><tr><th>Código</th><th>Nome</th><th>Tipo</th><th>CLP · posição</th><th>Válvulas</th><th>Embalagens</th><th>Situação</th><th></th></tr></thead>
+    <thead><tr><th>Código</th><th>Nome</th><th>Tipo</th><th>CLP · posição</th><th class="text-right">Válvulas</th><th class="text-right">Acabados</th><th class="text-right">Embalagens</th><th>Situação</th><th></th></tr></thead>
     <tbody>
       {{#each estacoes}}
-      <tr>
-        <td class="font-mono font-semibold">{{codigo}}</td>
+      <tr class="{{#unless ativa}}opacity-60{{/unless}}">
+        <td class="font-mono font-semibold"><a href="/estacoes/{{id}}" class="link">{{codigo}}</a></td>
         <td>{{nome}}</td>
         <td>{{#if (eq tipo 'pequena')}}Pequena{{else}}Completa{{/if}}</td>
         <td>{{#if clp_nome}}{{clp_nome}} · Central[{{posicao_central}}]{{else}}<span class="apagado">—</span>{{/if}}</td>
-        <td>{{valvulas}}</td>
-        <td><a href="/estacoes/{{id}}/embalagens" class="link">{{embalagens}} liberadas</a></td>
-        <td>{{#if ativa}}<span class="selo-ok">Ativa</span>{{else}}<span class="selo-neutro">Inativa</span>{{/if}}</td>
-        <td class="text-right"><a href="/estacoes/{{id}}" class="botao h-9"><span class="icone">edit</span>Editar</a></td>
+        <td class="text-right tabular-nums">{{valvulas}}</td>
+        <td class="text-right tabular-nums">{{#if acabados}}{{acabados}}{{else}}<span class="apagado" title="Sem lista: aceita a OP de qualquer produto">todos</span>{{/if}}</td>
+        <td class="text-right tabular-nums">{{embalagens}}</td>
+        <td>{{#if ativa}}<span class="selo-ok">ativa</span>{{else}}<span class="selo-neutro">inativa</span>{{/if}}</td>
+        <td class="text-right"><a href="/estacoes/{{id}}" class="botao-icone" title="Abrir"><span class="icone text-[20px]">chevron_right</span></a></td>
       </tr>
       {{else}}
-      <tr><td colspan="8" class="py-6 text-center suave">Nenhuma estação cadastrada.</td></tr>
+      <tr><td colspan="9" class="py-6 text-center suave">Nenhuma estação cadastrada.</td></tr>
       {{/each}}
     </tbody>
   </table>
 </div>
+
+{{#if sem_estacao.length}}
+<div class="mb-2 mt-6 flex flex-wrap items-end justify-between gap-2">
+  <div>
+    <h2 class="text-lg font-bold">Válvulas sem estação</h2>
+    <p class="text-sm suave">Cadastradas no CLP, mas sem estação: nenhuma tela usa.</p>
+  </div>
+  <a href="/valvulas/nova" class="botao"><span class="icone">add</span>Nova válvula</a>
+</div>
+<div class="cartao overflow-x-auto p-0">
+  <table class="tabela">
+    <thead><tr><th>Nº</th><th>Nome</th><th>CLP</th><th>Produto a granel</th><th></th></tr></thead>
+    <tbody>
+      {{#each sem_estacao}}
+      <tr class="{{#unless ativa}}opacity-60{{/unless}}">
+        <td class="font-mono">{{id_global}}</td><td class="font-semibold">{{nome}}</td><td>{{clp_nome}}</td>
+        <td>{{#if produto_codigo}}<span class="font-mono">{{produto_codigo}}</span> {{produto_descricao}}{{else}}<span class="suave">sem produto</span>{{/if}}</td>
+        <td class="text-right"><a href="/valvulas/{{id}}" class="botao-icone" title="Editar"><span class="icone text-[20px]">edit</span></a></td>
+      </tr>
+      {{/each}}
+    </tbody>
+  </table>
+</div>
+{{/if}}

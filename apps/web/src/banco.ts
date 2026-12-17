@@ -18,7 +18,7 @@ const PRODUTOS_DA_ESTACAO = `
     from valvula v
     join valvula_produto vp on vp.valvula_id = v.id and vp.fim is null and vp.excluido_em is null
     join produto p on p.id = vp.produto_id and p.ativo and p.excluido_em is null
-   where v.estacao_id = $1 and v.ativa and v.excluido_em is null and p.tipo = 'produto'
+   where v.estacao_id = $1 and v.ativa and v.excluido_em is null and p.tipo = 'granel'
    order by p.id, v.id_global`;
 
 export function dadosPg(
@@ -66,7 +66,7 @@ export function dadosPg(
                 (select sum(eo.quantidade)
                    from estrutura_ordem_producao eo join produto p on p.id = eo.produto_id
                   where eo.ordem_producao_id = o.id and eo.excluido_em is null
-                    and p.tipo = 'produto') as kg_previsto,
+                    and p.tipo = 'granel') as kg_previsto,
                 (select count(*)::int from producao pr
                   where pr.estacao_id = $1 and pr.op_codigo = o.codigo
                     and pr.status = 'concluido' and pr.excluido_em is null) as envases_feitos
@@ -237,7 +237,7 @@ export function dadosPg(
                   (select sum(eo.quantidade)
                      from estrutura_ordem_producao eo join produto p on p.id = eo.produto_id
                     where eo.ordem_producao_id = o.id and eo.excluido_em is null
-                      and p.tipo = 'produto') as kg_previsto
+                      and p.tipo = 'granel') as kg_previsto
              from ordem_producao o
              join estacao e on e.id = $1 and e.unidade_id = o.unidade_id
              left join produto pf on pf.id = o.produto_final_id

@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { semear } from '../../core/test/semente.js';
 import { diferencas } from '../src/auditoria.js';
 import { GestaoPg } from '../src/banco.js';
+import { ProdutosPg } from '../src/produtos.js';
 import { garantirAdmin } from '../src/inicial.js';
 import { Monitor, resumirHardware } from '../src/monitor.js';
 import { criarServidor } from '../src/servidor.js';
@@ -152,6 +153,7 @@ describe.skipIf(!disponivel)('gerenciamento da unidade', () => {
     db = new pg.Pool({ connectionString: url.toString(), max: 4 });
     dados = new GestaoPg(db, 'u1');
     const app = criarServidor({
+      produtos: new ProdutosPg(db, dados),
       dados,
       sessoes: new Sessoes('s'.repeat(32), 3_600_000),
       monitor: new Monitor('u1'),
@@ -219,7 +221,7 @@ describe.skipIf(!disponivel)('gerenciamento da unidade', () => {
       posicao_central: '3',
       ativa: 'on',
     });
-    expect(r.local).toMatch(/^\/estacoes\?ok=/);
+    expect(r.local).toMatch(/^\/estacoes\/[0-9a-f-]{36}\?ok=/);
     const [e] = await linhas(
       `select id, posicao_central, ativa from estacao where codigo = 'peroxido'`,
     );
@@ -257,38 +259,141 @@ describe.skipIf(!disponivel)('gerenciamento da unidade', () => {
     expect(invalido.html).toContain('Código:');
   });
 
-  it('embalagens da estação: deixa exatamente as marcadas', async () => {
+  it('produtos e embalagens da estação: deixa exatamente os marcados', async () => {
     const n = await entrarAdmin();
-    await n.pedir(`/estacoes/${ESTACAO_ACIDO}/embalagens`, { embalagem: [E_20L] });
+    const antigo = await n.pedir(`/estacoes/${ESTACAO_ACIDO}/embalagens`);
+    expect(antigo.local).toBe(`/estacoes/${ESTACAO_ACIDO}/produtos`);
+    await n.pedir(`/estacoes/${ESTACAO_ACIDO}/produtos`, { embalagem: [E_20L], acabado: P_FINAL });
     const ativas = await linhas(
       `select produto_id from estacao_embalagem where estacao_id = $1 and excluido_em is null`,
       [ESTACAO_ACIDO],
     );
     expect(ativas.map((l) => l.produto_id)).toEqual([E_20L]);
-    await n.pedir(`/estacoes/${ESTACAO_ACIDO}/embalagens`, { embalagem: [E_5L, E_20L] });
+    const acabados = await linhas(
+      `select produto_id from estacao_produto where estacao_id = $1 and excluido_em is null`,
+      [ESTACAO_ACIDO],
+    );
+    expect(acabados.map((l) => l.produto_id)).toEqual([P_FINAL]);
+    const tela = await n.pedir(`/estacoes/${ESTACAO_ACIDO}`);
+    expect(tela.html).toContain('101-Y-003'); // a válvula da estação
+    expect(tela.html).toContain('Ácido 30% 5 L');
+    // embalagem no campo de acabado é recusada; nada muda
+    const errado = await n.pedir(`/estacoes/${ESTACAO_ACIDO}/produtos`, { acabado: E_5L });
+    expect(errado.status).toBe(400);
+    await n.pedir(`/estacoes/${ESTACAO_ACIDO}/produtos`, { embalagem: [E_5L, E_20L] });
     const depois = await linhas(
       `select produto_id from estacao_embalagem where estacao_id = $1 and excluido_em is null order by produto_id`,
       [ESTACAO_ACIDO],
     );
     expect(depois.map((l) => l.produto_id)).toEqual([E_5L, E_20L]);
+    expect(
+      await linhas(`select 1 from estacao_produto where estacao_id = $1 and excluido_em is null`, [
+        ESTACAO_ACIDO,
+      ]),
+    ).toHaveLength(0);
   });
 
-  it('válvulas: troca o produto fechando o vigente, com histórico', async () => {
+  it('produtos: cadastra, recusa código repetido, estrutura do acabado e exclusão', async () => {
     const n = await entrarAdmin();
-    const r = await n.pedir(`/valvulas/${VALVULA_3}/produto`, { produto_id: P_FINAL });
+    const lista = await n.pedir('/produtos?tipo=embalagem');
+    expect(lista.html).toContain('E-5L');
+    expect(lista.html).not.toContain('P-ACIDO');
+    const novo = await n.pedir('/produtos', {
+      codigo: 'P-BASE',
+      descricao: 'Base alcalina',
+      tipo: 'granel',
+      unidade_medida: '',
+      peso_nominal: '',
+      ativo: 'on',
+    });
+    expect(novo.local).toMatch(/^\/produtos\/[0-9a-f-]{36}\?ok=/);
+    const [base] = await linhas(
+      `select id, unidade_medida, origem from produto where codigo = 'P-BASE'`,
+    );
+    expect(base).toMatchObject({ unidade_medida: 'kg', origem: 'manual' });
+    const repetido = await n.pedir('/produtos', {
+      codigo: 'P-BASE',
+      descricao: 'Outra',
+      tipo: 'outro',
+    });
+    expect(repetido.status).toBe(400);
+    expect(repetido.html).toContain('Já existe um produto com esse código');
+
+    // estrutura do acabado: põe o granel e a embalagem; repetir troca a quantidade
+    await n.pedir(`/produtos/${P_FINAL}/estrutura`, { componente_id: base.id, quantidade: '5,2' });
+    await n.pedir(`/produtos/${P_FINAL}/estrutura`, { componente_id: E_5L, quantidade: '1' });
+    await n.pedir(`/produtos/${P_FINAL}/estrutura`, { componente_id: base.id, quantidade: '5' });
+    const estrutura = await linhas(
+      `select componente_id, quantidade::float as q from produto_estrutura
+        where produto_id = $1 and excluido_em is null order by quantidade`,
+      [P_FINAL],
+    );
+    expect(estrutura).toEqual([
+      { componente_id: E_5L, q: 1 },
+      { componente_id: base.id, q: 5 },
+    ]);
+    const acabadoNaEstrutura = await n.pedir(`/produtos/${P_FINAL}/estrutura`, {
+      componente_id: P_FINAL,
+      quantidade: '1',
+    });
+    expect(acabadoNaEstrutura.html).toContain('Um acabado não entra na estrutura de outro');
+
+    // em uso (na estrutura do P-FINAL): não troca o tipo nem exclui
+    const tipo = await n.pedir(`/produtos/${base.id}`, {
+      codigo: 'P-BASE',
+      descricao: 'Base alcalina',
+      tipo: 'embalagem',
+      ativo: 'on',
+    });
+    expect(tipo.html).toContain('O tipo não muda enquanto o produto está em uso');
+    const excluir = await n.pedir(`/produtos/${base.id}/excluir`, {});
+    expect(excluir.html).toContain('desative em vez de excluir');
+    const [linha] = await linhas(
+      `select id from produto_estrutura where produto_id = $1 and componente_id = $2 and excluido_em is null`,
+      [P_FINAL, base.id],
+    );
+    await n.pedir(`/produtos/${P_FINAL}/estrutura/${linha.id}/remover`, {});
+    const fora = await n.pedir(`/produtos/${base.id}/excluir`, {});
+    expect(fora.local).toMatch(/^\/produtos\?ok=/);
+    const [excluido] = await linhas(
+      `select excluido_em is not null as x from produto where id = $1`,
+      [base.id],
+    );
+    expect(excluido.x).toBe(true);
+    const aud = await linhas(
+      `select acao from auditoria where entidade = 'produto' order by ts, acao`,
+    );
+    expect(aud.map((a) => a.acao)).toEqual(
+      expect.arrayContaining(['produto.criar', 'produto.estrutura', 'produto.excluir']),
+    );
+  });
+
+  it('válvulas: troca o granel fechando o vigente, com histórico; acabado não entra', async () => {
+    const n = await entrarAdmin();
+    await n.pedir('/produtos', {
+      codigo: 'P-SODA',
+      descricao: 'Soda 50%',
+      tipo: 'granel',
+      ativo: 'on',
+    });
+    const [soda] = await linhas(`select id from produto where codigo = 'P-SODA'`);
+    const r = await n.pedir(`/valvulas/${VALVULA_3}/produto`, { produto_id: soda.id });
     expect(r.local).toMatch(new RegExp(`^/valvulas/${VALVULA_3}\\?ok=`));
     const vp = await linhas(
       `select produto_id, fim is null as atual, usuario_id is not null as com_usuario from valvula_produto
        where valvula_id = $1 order by inicio`,
       [VALVULA_3],
     );
-    expect(vp.at(-1)).toEqual({ produto_id: P_FINAL, atual: true, com_usuario: true });
+    expect(vp.at(-1)).toEqual({ produto_id: soda.id, atual: true, com_usuario: true });
     expect(vp.filter((l) => l.atual)).toHaveLength(1);
     const tela = await n.pedir(`/valvulas/${VALVULA_3}`);
     expect(tela.html).toContain('P-ACIDO'); // no histórico
+    expect(tela.html).toContain(`/estacoes/${ESTACAO_ACIDO}`); // volta para a estação
     await n.pedir(`/valvulas/${VALVULA_3}/produto`, { produto_id: P_ACIDO }); // volta para o teste do core
-    const embalagem = await n.pedir(`/valvulas/${VALVULA_3}/produto`, { produto_id: E_5L });
-    expect(embalagem.html).toContain('Produto não encontrado');
+    const acabado = await n.pedir(`/valvulas/${VALVULA_3}/produto`, { produto_id: P_FINAL });
+    expect(acabado.html).toContain('Produto não encontrado');
+    const nova = await n.pedir(`/valvulas/nova?estacao=${ESTACAO_ACIDO}`);
+    expect(nova.html).toContain(`value="${ESTACAO_ACIDO}" selected`);
   });
 
   it('parâmetros: valor da unidade, próprio da estação e volta ao padrão', async () => {

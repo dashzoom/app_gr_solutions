@@ -1,5 +1,5 @@
 <div class="mx-auto max-w-3xl">
-  <a href="/valvulas" class="voltar"><span class="icone">arrow_back</span>Válvulas</a>
+  {{#if valores.estacao_id}}<a href="/estacoes/{{valores.estacao_id}}" class="voltar"><span class="icone">arrow_back</span>Estação</a>{{else}}<a href="/estacoes" class="voltar"><span class="icone">arrow_back</span>Estações</a>{{/if}}
   <h1 class="titulo mb-4">{{#if id}}Válvula {{valores.id_global}} · {{valores.nome}}{{else}}Nova válvula{{/if}}</h1>
   {{#if erro}}<div class="aviso-erro mb-4">{{erro}}</div>{{/if}}
   <form method="post" action="/valvulas{{#if id}}/{{id}}{{/if}}" class="cartao grid gap-4 sm:grid-cols-2">
@@ -19,12 +19,12 @@
     <label class="flex items-center gap-3"><input type="checkbox" name="ativa" {{#if valores.ativa}}checked{{/if}}><span class="font-semibold">Válvula ativa</span></label>
     <div class="flex gap-2 sm:col-span-2">
       <button class="botao-primario"><span class="icone">save</span>Salvar</button>
-      <a href="/valvulas" class="botao">Cancelar</a>
+      <a href="{{#if valores.estacao_id}}/estacoes/{{valores.estacao_id}}{{else}}/estacoes{{/if}}" class="botao">Cancelar</a>
     </div>
   </form>
 
   {{#if id}}
-  <h2 class="mb-2 mt-6 text-lg font-bold">Produto na válvula</h2>
+  <h2 class="mb-2 mt-6 text-lg font-bold">Produto a granel na válvula</h2>
   <form method="post" action="/valvulas/{{id}}/produto" class="cartao flex flex-wrap items-end gap-3">
     <label class="min-w-[16rem] flex-1"><span class="rotulo">Produto</span>
       <select class="campo" name="produto_id">

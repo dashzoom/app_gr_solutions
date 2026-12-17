@@ -17,10 +17,14 @@ const RESTRICOES: Record<string, string> = {
   clp_posicoes_check: 'O CLP tem de 1 a 16 posições.',
   estacao_posicao_central_check: 'A posição na DB3 vai de 1 a 16.',
   valvula_id_global_check: 'O número da válvula começa em 1.',
+  produto_codigo: 'Já existe um produto com esse código.',
+  produto_estrutura_par: 'Esse componente já está na estrutura.',
+  produto_estrutura_quantidade_check: 'A quantidade precisa ser maior que zero.',
+  produto_estrutura_check: 'Um produto não entra na própria estrutura.',
 };
 
 /** Traduz violação de restrição do Postgres em mensagem; o resto segue como erro interno. */
-function traduzir(e: unknown): never {
+export function traduzir(e: unknown): never {
   const err = e as { code?: string; constraint?: string };
   if (
     (err.code === '23505' || err.code === '23514') &&
@@ -144,7 +148,22 @@ export const ENVASES_POR_PAGINA = 100;
 export type DadosPapel = { nome: string; descricao: string | null; permissoes: string[] };
 export type Papel = DadosPapel & { id: string; usuarios: number; global: boolean };
 
-type Consulta = Pick<pg.Pool, 'query'>;
+export type Consulta = Pick<pg.Pool, 'query'>;
+
+export async function emTransacao<T>(db: pg.Pool, f: (c: pg.PoolClient) => Promise<T>): Promise<T> {
+  const c = await db.connect();
+  try {
+    await c.query('begin');
+    const r = await f(c);
+    await c.query('commit');
+    return r;
+  } catch (e) {
+    await c.query('rollback');
+    throw e;
+  } finally {
+    c.release();
+  }
+}
 
 export class GestaoPg {
   private unidadeCache: Unidade | null = null;
@@ -166,19 +185,8 @@ export class GestaoPg {
     return u;
   }
 
-  private async transacao<T>(f: (c: pg.PoolClient) => Promise<T>): Promise<T> {
-    const c = await this.db.connect();
-    try {
-      await c.query('begin');
-      const r = await f(c);
-      await c.query('commit');
-      return r;
-    } catch (e) {
-      await c.query('rollback');
-      throw e;
-    } finally {
-      c.release();
-    }
+  private transacao<T>(f: (c: pg.PoolClient) => Promise<T>): Promise<T> {
+    return emTransacao(this.db, f);
   }
 
   // ---------- acesso ----------
@@ -272,7 +280,8 @@ export class GestaoPg {
     const r = await this.db.query(
       `select e.id, e.codigo, e.nome, e.tipo, e.ativa, e.posicao_central, c.nome as clp_nome,
               (select count(*)::int from valvula v where v.estacao_id = e.id and v.excluido_em is null) as valvulas,
-              (select count(*)::int from estacao_embalagem ee where ee.estacao_id = e.id and ee.excluido_em is null) as embalagens
+              (select count(*)::int from estacao_embalagem ee where ee.estacao_id = e.id and ee.excluido_em is null) as embalagens,
+              (select count(*)::int from estacao_produto ep where ep.estacao_id = e.id and ep.excluido_em is null) as acabados
        from estacao e left join clp c on c.id = e.clp_id
        where e.unidade_id = $1 and e.excluido_em is null order by e.codigo`,
       [u.id],
@@ -443,7 +452,7 @@ export class GestaoPg {
     const v = await this.valvula(valvulaId);
     if (!v) throw new ErroGestao('Válvula não encontrada.');
     if (v.produto_id === produtoId) return;
-    if (produtoId && !(await this.produtoDaUnidade(produtoId, 'produto'))) {
+    if (produtoId && !(await this.produtoDaUnidade(produtoId, 'granel'))) {
       throw new ErroGestao('Produto não encontrado.');
     }
     await this.transacao(async (c) => {
@@ -476,7 +485,7 @@ export class GestaoPg {
     return r.rowCount === 1;
   }
 
-  async produtos(tipo: 'produto' | 'embalagem') {
+  async produtos(tipo: 'granel' | 'acabado' | 'embalagem') {
     const u = await this.unidade();
     const r = await this.db.query(
       `select id, codigo, descricao, peso_nominal, ativo from produto
@@ -485,54 +494,6 @@ export class GestaoPg {
       [u.id, tipo],
     );
     return r.rows;
-  }
-
-  /** Embalagens da unidade, marcando as liberadas na estação. */
-  async embalagensDaEstacao(estacaoId: string) {
-    const u = await this.unidade();
-    const r = await this.db.query(
-      `select p.id, p.codigo, p.descricao, p.peso_nominal, p.ativo,
-              exists (select 1 from estacao_embalagem ee
-                      where ee.estacao_id = $2 and ee.produto_id = p.id and ee.excluido_em is null) as liberada
-       from produto p
-       where p.unidade_id = $1 and p.tipo = 'embalagem' and p.excluido_em is null
-       order by p.ativo desc, p.codigo`,
-      [u.id, estacaoId],
-    );
-    return r.rows;
-  }
-
-  /** Deixa liberadas na estação exatamente as embalagens dadas. */
-  async salvarEmbalagens(
-    estacaoId: string,
-    ids: string[],
-  ): Promise<{ antes: string[]; depois: string[] }> {
-    if (!(await this.estacao(estacaoId))) throw new ErroGestao('Estação não encontrada.');
-    for (const id of ids) {
-      if (!(await this.produtoDaUnidade(id, 'embalagem')))
-        throw new ErroGestao('Embalagem não encontrada.');
-    }
-    return this.transacao(async (c) => {
-      const atuais = await c.query<{ id: string; produto_id: string }>(
-        'select id, produto_id from estacao_embalagem where estacao_id = $1 and excluido_em is null',
-        [estacaoId],
-      );
-      const antes = atuais.rows.map((l) => l.produto_id);
-      for (const l of atuais.rows) {
-        if (!ids.includes(l.produto_id)) {
-          await c.query('update estacao_embalagem set excluido_em = now() where id = $1', [l.id]);
-        }
-      }
-      for (const id of ids) {
-        if (!antes.includes(id)) {
-          await c.query('insert into estacao_embalagem (estacao_id, produto_id) values ($1, $2)', [
-            estacaoId,
-            id,
-          ]);
-        }
-      }
-      return { antes, depois: ids };
-    });
   }
 
   // ---------- parâmetros ----------
@@ -786,7 +747,7 @@ export class GestaoPg {
                 (select sum(eo.quantidade)::float from estrutura_ordem_producao eo
                    join produto p on p.id = eo.produto_id
                   where eo.ordem_producao_id = o.id and eo.excluido_em is null
-                    and p.tipo = 'produto') as kg_previsto,
+                    and p.tipo = 'granel') as kg_previsto,
                 (select json_agg(json_build_object('codigo', p.codigo, 'descricao', p.descricao,
                                                    'tipo', p.tipo, 'quantidade', eo.quantidade)
                                  order by p.tipo desc, p.codigo)

@@ -1,7 +1,7 @@
 -- Estrutura do banco do envase (estação, unidade e global usam o mesmo schema).
 -- GERADO por "npm run db:schema" a partir das migrations: não edite à mão.
 -- Para mudar o banco, crie uma migration em packages/migrations/sql e gere de novo.
--- Migrations: 0001_fundacao.sql, 0002_modelo.sql, 0003_papeis_padrao.sql, 0004_parametros_consumo.sql, 0005_embalagem_estacao.sql, 0006_auditoria_ver.sql, 0007_no_estacao.sql
+-- Migrations: 0001_fundacao.sql, 0002_modelo.sql, 0003_papeis_padrao.sql, 0004_parametros_consumo.sql, 0005_embalagem_estacao.sql, 0006_auditoria_ver.sql, 0007_no_estacao.sql, 0008_produtos.sql
 
 --
 -- PostgreSQL database dump
@@ -315,6 +315,21 @@ CREATE TABLE public.estacao_embalagem (
 );
 
 --
+-- Name: estacao_produto; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.estacao_produto (
+    id uuid DEFAULT public.uuid_generate_v7() NOT NULL,
+    origem_no_id uuid DEFAULT public.envase_no_id() NOT NULL,
+    versao bigint DEFAULT 1 NOT NULL,
+    criado_em timestamp with time zone DEFAULT now() NOT NULL,
+    atualizado_em timestamp with time zone DEFAULT now() NOT NULL,
+    excluido_em timestamp with time zone,
+    estacao_id uuid NOT NULL,
+    produto_id uuid NOT NULL
+);
+
+--
 -- Name: estrutura_ordem_producao; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -610,7 +625,45 @@ CREATE TABLE public.produto (
     unidade_medida text,
     peso_nominal numeric(12,3),
     ativo boolean DEFAULT true NOT NULL,
-    CONSTRAINT produto_tipo_check CHECK ((tipo = ANY (ARRAY['produto'::text, 'embalagem'::text, 'outro'::text])))
+    origem text DEFAULT 'manual'::text NOT NULL,
+    CONSTRAINT produto_origem_check CHECK ((origem = ANY (ARRAY['erp'::text, 'manual'::text]))),
+    CONSTRAINT produto_tipo_check CHECK ((tipo = ANY (ARRAY['granel'::text, 'acabado'::text, 'embalagem'::text, 'outro'::text])))
+);
+
+--
+-- Name: COLUMN produto.tipo; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.produto.tipo IS 'granel (na válvula), acabado (produto final da OP), embalagem ou outro';
+
+--
+-- Name: COLUMN produto.peso_nominal; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.produto.peso_nominal IS 'kg: a capacidade da embalagem ou o peso do acabado por unidade';
+
+--
+-- Name: COLUMN produto.origem; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.produto.origem IS 'erp: lido do Totvs pelo conn-erp (que pode sobrescrever); manual: do gerenciamento';
+
+--
+-- Name: produto_estrutura; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.produto_estrutura (
+    id uuid DEFAULT public.uuid_generate_v7() NOT NULL,
+    origem_no_id uuid DEFAULT public.envase_no_id() NOT NULL,
+    versao bigint DEFAULT 1 NOT NULL,
+    criado_em timestamp with time zone DEFAULT now() NOT NULL,
+    atualizado_em timestamp with time zone DEFAULT now() NOT NULL,
+    excluido_em timestamp with time zone,
+    produto_id uuid NOT NULL,
+    componente_id uuid NOT NULL,
+    quantidade numeric(14,3) NOT NULL,
+    CONSTRAINT produto_estrutura_check CHECK ((produto_id <> componente_id)),
+    CONSTRAINT produto_estrutura_quantidade_check CHECK ((quantidade > (0)::numeric))
 );
 
 --
@@ -848,6 +901,13 @@ ALTER TABLE ONLY public.estacao
     ADD CONSTRAINT estacao_pkey PRIMARY KEY (id);
 
 --
+-- Name: estacao_produto estacao_produto_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.estacao_produto
+    ADD CONSTRAINT estacao_produto_pkey PRIMARY KEY (id);
+
+--
 -- Name: estrutura_ordem_producao estrutura_ordem_producao_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -951,6 +1011,13 @@ ALTER TABLE ONLY public.permissao
 
 ALTER TABLE ONLY public.producao
     ADD CONSTRAINT producao_pkey PRIMARY KEY (id);
+
+--
+-- Name: produto_estrutura produto_estrutura_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.produto_estrutura
+    ADD CONSTRAINT produto_estrutura_pkey PRIMARY KEY (id);
 
 --
 -- Name: produto produto_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -1059,6 +1126,12 @@ CREATE UNIQUE INDEX estacao_codigo ON public.estacao USING btree (unidade_id, co
 CREATE UNIQUE INDEX estacao_embalagem_unica ON public.estacao_embalagem USING btree (estacao_id, produto_id) WHERE (excluido_em IS NULL);
 
 --
+-- Name: estacao_produto_unico; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX estacao_produto_unico ON public.estacao_produto USING btree (estacao_id, produto_id) WHERE (excluido_em IS NULL);
+
+--
 -- Name: estrutura_op_produto; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1117,6 +1190,12 @@ CREATE INDEX producao_op ON public.producao USING btree (ordem_producao_id);
 --
 
 CREATE UNIQUE INDEX produto_codigo ON public.produto USING btree (unidade_id, codigo) WHERE (excluido_em IS NULL);
+
+--
+-- Name: produto_estrutura_par; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX produto_estrutura_par ON public.produto_estrutura USING btree (produto_id, componente_id) WHERE (excluido_em IS NULL);
 
 --
 -- Name: reserva_op_aberta; Type: INDEX; Schema: public; Owner: -
@@ -1215,6 +1294,12 @@ CREATE TRIGGER antes_gravar BEFORE INSERT OR UPDATE ON public.estacao FOR EACH R
 CREATE TRIGGER antes_gravar BEFORE INSERT OR UPDATE ON public.estacao_embalagem FOR EACH ROW EXECUTE FUNCTION public.envase_antes_gravar();
 
 --
+-- Name: estacao_produto antes_gravar; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER antes_gravar BEFORE INSERT OR UPDATE ON public.estacao_produto FOR EACH ROW EXECUTE FUNCTION public.envase_antes_gravar();
+
+--
 -- Name: estrutura_ordem_producao antes_gravar; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -1299,6 +1384,12 @@ CREATE TRIGGER antes_gravar BEFORE INSERT OR UPDATE ON public.producao FOR EACH 
 CREATE TRIGGER antes_gravar BEFORE INSERT OR UPDATE ON public.produto FOR EACH ROW EXECUTE FUNCTION public.envase_antes_gravar();
 
 --
+-- Name: produto_estrutura antes_gravar; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER antes_gravar BEFORE INSERT OR UPDATE ON public.produto_estrutura FOR EACH ROW EXECUTE FUNCTION public.envase_antes_gravar();
+
+--
 -- Name: reserva_op antes_gravar; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -1375,6 +1466,12 @@ CREATE TRIGGER bloquear_delete BEFORE DELETE ON public.estacao FOR EACH ROW EXEC
 --
 
 CREATE TRIGGER bloquear_delete BEFORE DELETE ON public.estacao_embalagem FOR EACH ROW EXECUTE FUNCTION public.envase_bloquear_delete();
+
+--
+-- Name: estacao_produto bloquear_delete; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER bloquear_delete BEFORE DELETE ON public.estacao_produto FOR EACH ROW EXECUTE FUNCTION public.envase_bloquear_delete();
 
 --
 -- Name: estrutura_ordem_producao bloquear_delete; Type: TRIGGER; Schema: public; Owner: -
@@ -1461,6 +1558,12 @@ CREATE TRIGGER bloquear_delete BEFORE DELETE ON public.producao FOR EACH ROW EXE
 CREATE TRIGGER bloquear_delete BEFORE DELETE ON public.produto FOR EACH ROW EXECUTE FUNCTION public.envase_bloquear_delete();
 
 --
+-- Name: produto_estrutura bloquear_delete; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER bloquear_delete BEFORE DELETE ON public.produto_estrutura FOR EACH ROW EXECUTE FUNCTION public.envase_bloquear_delete();
+
+--
 -- Name: reserva_op bloquear_delete; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -1537,6 +1640,12 @@ CREATE TRIGGER depois_gravar AFTER INSERT OR UPDATE ON public.estacao FOR EACH R
 --
 
 CREATE TRIGGER depois_gravar AFTER INSERT OR UPDATE ON public.estacao_embalagem FOR EACH ROW EXECUTE FUNCTION public.envase_depois_gravar();
+
+--
+-- Name: estacao_produto depois_gravar; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER depois_gravar AFTER INSERT OR UPDATE ON public.estacao_produto FOR EACH ROW EXECUTE FUNCTION public.envase_depois_gravar();
 
 --
 -- Name: estrutura_ordem_producao depois_gravar; Type: TRIGGER; Schema: public; Owner: -
@@ -1621,6 +1730,12 @@ CREATE TRIGGER depois_gravar AFTER INSERT OR UPDATE ON public.producao FOR EACH 
 --
 
 CREATE TRIGGER depois_gravar AFTER INSERT OR UPDATE ON public.produto FOR EACH ROW EXECUTE FUNCTION public.envase_depois_gravar();
+
+--
+-- Name: produto_estrutura depois_gravar; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER depois_gravar AFTER INSERT OR UPDATE ON public.produto_estrutura FOR EACH ROW EXECUTE FUNCTION public.envase_depois_gravar();
 
 --
 -- Name: reserva_op depois_gravar; Type: TRIGGER; Schema: public; Owner: -
@@ -1735,6 +1850,20 @@ ALTER TABLE ONLY public.estacao_embalagem
 
 ALTER TABLE ONLY public.estacao_embalagem
     ADD CONSTRAINT estacao_embalagem_produto_id_fkey FOREIGN KEY (produto_id) REFERENCES public.produto(id);
+
+--
+-- Name: estacao_produto estacao_produto_estacao_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.estacao_produto
+    ADD CONSTRAINT estacao_produto_estacao_id_fkey FOREIGN KEY (estacao_id) REFERENCES public.estacao(id);
+
+--
+-- Name: estacao_produto estacao_produto_produto_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.estacao_produto
+    ADD CONSTRAINT estacao_produto_produto_id_fkey FOREIGN KEY (produto_id) REFERENCES public.produto(id);
 
 --
 -- Name: estacao estacao_unidade_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -1917,6 +2046,20 @@ ALTER TABLE ONLY public.producao
 
 ALTER TABLE ONLY public.producao
     ADD CONSTRAINT producao_valvula_id_fkey FOREIGN KEY (valvula_id) REFERENCES public.valvula(id);
+
+--
+-- Name: produto_estrutura produto_estrutura_componente_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.produto_estrutura
+    ADD CONSTRAINT produto_estrutura_componente_id_fkey FOREIGN KEY (componente_id) REFERENCES public.produto(id);
+
+--
+-- Name: produto_estrutura produto_estrutura_produto_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.produto_estrutura
+    ADD CONSTRAINT produto_estrutura_produto_id_fkey FOREIGN KEY (produto_id) REFERENCES public.produto(id);
 
 --
 -- Name: produto produto_unidade_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -

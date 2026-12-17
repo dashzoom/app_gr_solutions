@@ -1,0 +1,94 @@
+<div class="mx-auto max-w-4xl">
+  <a href="/produtos" class="voltar"><span class="icone">arrow_back</span>Produtos</a>
+  <h1 class="titulo mb-4">{{#if id}}{{valores.codigo}} · {{valores.descricao}}{{else}}Novo produto{{/if}}</h1>
+  {{#if erro}}<div class="aviso-erro mb-4"><span class="icone">error</span>{{erro}}</div>{{/if}}
+  {{#if origem_erp}}<div class="aviso-info mb-4"><span class="icone">sync</span>Este produto vem do ERP: a próxima leitura do Totvs pode sobrescrever o que for alterado aqui.</div>{{/if}}
+
+  <form method="post" action="/produtos{{#if id}}/{{id}}{{/if}}" class="cartao grid gap-4 sm:grid-cols-2">
+    <label><span class="rotulo">Código</span>
+      <input class="campo font-mono" name="codigo" value="{{valores.codigo}}" required maxlength="64" autocapitalize="off" spellcheck="false">
+      <span class="ajuda block">O código lido na estação (etiqueta, código de barras) e o do ERP.</span></label>
+    <label><span class="rotulo">Descrição</span><input class="campo" name="descricao" value="{{valores.descricao}}" required maxlength="200"></label>
+    <fieldset class="sm:col-span-2" {{#if tipo_travado}}disabled{{/if}}>
+      <legend class="rotulo">Tipo</legend>
+      <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        {{#each tipos}}
+        <label class="caixa flex cursor-pointer items-start gap-2 p-3 has-[:checked]:ring-2 has-[:checked]:ring-blue-500">
+          <input type="radio" name="tipo" value="{{valor}}" class="mt-1" {{#if marcado}}checked{{/if}} required>
+          <span><span class="block text-sm font-bold">{{rotulo}}</span><span class="block text-xs suave">{{ajuda}}</span></span>
+        </label>
+        {{/each}}
+      </div>
+      {{#if tipo_travado}}<input type="hidden" name="tipo" value="{{valores.tipo}}"><span class="ajuda block">O tipo não muda enquanto o produto está em uso (veja abaixo onde ele está).</span>{{/if}}
+    </fieldset>
+    <label><span class="rotulo">Unidade de medida</span>
+      <input class="campo" name="unidade_medida" value="{{valores.unidade_medida}}" maxlength="16" placeholder="kg no granel, un nos outros">
+      <span class="ajuda block">Vazia: kg no granel, un nos demais.</span></label>
+    <label><span class="rotulo">Peso nominal (kg)</span>
+      <input class="campo" name="peso_nominal" value="{{kg valores.peso_nominal}}" inputmode="decimal" placeholder="0,000">
+      <span class="ajuda block">Na embalagem, a capacidade (vira o setpoint do envase). No acabado, o peso de uma unidade.</span></label>
+    <label class="flex items-center gap-3 sm:col-span-2"><input type="checkbox" name="ativo" {{#if valores.ativo}}checked{{/if}}><span class="font-semibold">Produto ativo</span><span class="text-sm suave">(inativo não aparece nas estações)</span></label>
+    <div class="flex flex-wrap gap-2 sm:col-span-2">
+      <button class="botao-primario"><span class="icone">save</span>Salvar</button>
+      <a href="/produtos" class="botao">Cancelar</a>
+    </div>
+  </form>
+
+  {{#if acabado}}
+  <h2 class="mb-1 mt-6 text-lg font-bold">Estrutura</h2>
+  <p class="mb-2 text-sm suave">O que entra em uma unidade deste produto: o granel (kg) e a embalagem (un). A OP do ERP traz a estrutura dela; esta é a do cadastro.</p>
+  <div class="cartao overflow-x-auto p-0">
+    <table class="tabela">
+      <thead><tr><th>Componente</th><th>Tipo</th><th class="text-right">Quantidade</th><th></th></tr></thead>
+      <tbody>
+        {{#each estrutura}}
+        <tr class="{{#unless ativo}}opacity-60{{/unless}}">
+          <td><a href="/produtos/{{componente_id}}" class="link font-mono">{{codigo}}</a> {{descricao}}</td>
+          <td><span class="selo-neutro">{{tipo_produto tipo}}</span></td>
+          <td class="whitespace-nowrap text-right tabular-nums">{{kg quantidade}} {{unidade_medida}}</td>
+          <td class="text-right">
+            <form method="post" action="/produtos/{{../id}}/estrutura/{{id}}/remover"><button class="botao-icone" title="Remover da estrutura"><span class="icone text-[20px]">delete</span></button></form>
+          </td>
+        </tr>
+        {{else}}
+        <tr><td colspan="4" class="py-6 text-center suave">Sem estrutura cadastrada.</td></tr>
+        {{/each}}
+      </tbody>
+    </table>
+    <form method="post" action="/produtos/{{id}}/estrutura" class="flex flex-wrap items-end gap-3 border-t border-gray-200 p-4 dark:border-white/10">
+      <label class="min-w-[16rem] flex-1"><span class="rotulo">Componente</span>
+        <select class="campo" name="componente_id" required>
+          <option value="">Escolha</option>
+          {{#each componentes}}<option value="{{id}}">{{tipo_rotulo}} · {{codigo}} · {{descricao}}</option>{{/each}}
+        </select></label>
+      <label class="w-40"><span class="rotulo">Quantidade</span><input class="campo" name="quantidade" inputmode="decimal" required placeholder="0,000"></label>
+      <button class="botao"><span class="icone">add</span>Pôr na estrutura</button>
+      <p class="ajuda w-full">Componente que já está na estrutura tem a quantidade trocada.</p>
+    </form>
+  </div>
+  {{/if}}
+
+  {{#if onde}}
+  <h2 class="mb-2 mt-6 text-lg font-bold">Onde está</h2>
+  <div class="grid gap-3 md:grid-cols-3">
+    <div class="cartao">
+      <div class="subtitulo mb-2">Válvulas</div>
+      {{#each onde.valvulas}}<div class="text-sm"><span class="font-semibold">{{id_global}} · {{nome}}</span>{{#if estacao_codigo}} <span class="suave">({{estacao_codigo}})</span>{{/if}}</div>{{else}}<div class="text-sm suave">Em nenhuma válvula.</div>{{/each}}
+    </div>
+    <div class="cartao">
+      <div class="subtitulo mb-2">Estações</div>
+      {{#each onde.estacoes}}<div class="text-sm"><a href="/estacoes/{{id}}" class="link">{{codigo}}</a> {{nome}}</div>{{else}}<div class="text-sm suave">Nenhuma estação vinculada.</div>{{/each}}
+    </div>
+    <div class="cartao">
+      <div class="subtitulo mb-2">OPs recentes</div>
+      {{#each onde.ops}}<div class="text-sm"><a href="/relatorios/op/{{codigo}}" class="link font-mono">{{codigo}}</a> <span class="suave">{{status}}</span></div>{{else}}<div class="text-sm suave">Em nenhuma OP.</div>{{/each}}
+    </div>
+  </div>
+  {{/if}}
+
+  {{#if pode_excluir}}
+  <form method="post" action="/produtos/{{id}}/excluir" class="mt-6" onsubmit="return confirm('Excluir este produto?')">
+    <button class="botao-perigo"><span class="icone">delete</span>Excluir produto</button>
+  </form>
+  {{/if}}
+</div>

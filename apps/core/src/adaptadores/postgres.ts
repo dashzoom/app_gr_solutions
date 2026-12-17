@@ -120,7 +120,7 @@ export class CadastroPg implements Cadastro {
   async op(codigo: string): Promise<OrdemProducao | null> {
     const r = await this.db.query<Omit<OrdemProducao, 'quantidade'> & { quantidade: string }>(
       `select o.id, o.codigo, o.status, o.data_conclusao, coalesce(p.descricao, '') as descricao,
-              o.quantidade, o.data_prevista, o.lote_codigo
+              o.produto_final_id, o.quantidade, o.data_prevista, o.lote_codigo
          from ordem_producao o left join produto p on p.id = o.produto_final_id
         where o.unidade_id = $1 and o.codigo = $2 and o.excluido_em is null`,
       [this.id.unidadeId, codigo],
@@ -189,7 +189,7 @@ export class CadastroPg implements Cadastro {
          from valvula v
          join valvula_produto vp on vp.valvula_id = v.id and vp.fim is null and vp.excluido_em is null
          join produto p on p.id = vp.produto_id and p.ativo and p.excluido_em is null
-        where v.estacao_id = $1 and v.ativa and v.excluido_em is null and p.tipo = 'produto'
+        where v.estacao_id = $1 and v.ativa and v.excluido_em is null and p.tipo = 'granel'
         order by p.id, v.id_global`,
       [this.id.estacaoId],
     );
@@ -211,6 +211,14 @@ export class CadastroPg implements Cadastro {
       [this.id.estacaoId],
     );
     return r.rows.map((p) => ({ ...p, peso_nominal: numero(p.peso_nominal) }));
+  }
+
+  async acabadosDaEstacao(): Promise<string[]> {
+    const r = await this.db.query<{ produto_id: string }>(
+      `select produto_id from estacao_produto where estacao_id = $1 and excluido_em is null`,
+      [this.id.estacaoId],
+    );
+    return r.rows.map((l) => l.produto_id);
   }
 
   async reservaLocal(opId: string): Promise<'minha' | 'outra' | null> {

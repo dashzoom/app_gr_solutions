@@ -35,6 +35,7 @@ const op = (id: string, codigo: string, extra: Partial<OrdemProducao> = {}): Ord
   status: 'liberada',
   data_conclusao: null,
   descricao: `Final ${codigo}`,
+  produto_final_id: `final-${id}`,
   quantidade: 10,
   data_prevista: new Date('2026-12-20T00:00:00Z'),
   lote_codigo: `L-${codigo}`,
@@ -54,9 +55,9 @@ const prod = (id: string, tipo: Produto['tipo'], peso: number | null = null): Pr
   peso_nominal: peso,
   ativo: true,
 });
-const ACIDO = prod('acido', 'produto');
-const OUTRO = prod('outro', 'produto');
-const SEM_VALVULA = prod('semv', 'produto');
+const ACIDO = prod('acido', 'granel');
+const OUTRO = prod('outro', 'granel');
+const SEM_VALVULA = prod('semv', 'granel');
 const BOMBONA = prod('bomb5', 'embalagem', 5);
 const BOMBONA_20 = prod('bomb20', 'embalagem', 20);
 const SEM_PESO = prod('sempeso', 'embalagem');
@@ -91,6 +92,10 @@ class CadastroFalso implements Cadastro {
   envase: Record<string, unknown> = { valor_frasco: 0.05 };
   params: Partial<Parametros> = {};
   embalagens: Produto[] = [];
+  acabados: string[] = [];
+  async acabadosDaEstacao() {
+    return this.acabados;
+  }
   async operador(c: string) {
     return this.operadores.find((u) => u.codigo === c) ?? null;
   }
@@ -560,6 +565,18 @@ describe('leituras', () => {
     );
     expect(t.pedidos).toEqual([]); // nem pede reserva
     expect(t.estado.op).toBeNull();
+  });
+
+  it('com acabados vinculados, a estação recusa a OP de outro produto', async () => {
+    const t = montar();
+    t.cadastro.acabados = ['final-op2'];
+    await t.ler('operador', 'C100');
+    await t.ler('op', 'OP1');
+    expect(t.estado.mensagem?.texto).toBe('Final OP1: não é produzido nesta estação');
+    expect(t.pedidos).toEqual([]);
+    expect(t.estado.op).toBeNull();
+    await t.ler('op', 'OP2');
+    expect(t.estado.op?.codigo).toBe('OP2');
   });
 
   it('produto e embalagem fora da estrutura são recusados e não desfazem o que valia', async () => {

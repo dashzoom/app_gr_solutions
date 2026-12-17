@@ -413,7 +413,7 @@ export class MotorEnvase {
     if (await this.cadastro.operador(valor)) candidatos.push('operador');
     if (await this.cadastro.op(valor)) candidatos.push('op');
     const p = await this.cadastro.produto(valor);
-    if (p?.tipo === 'produto') candidatos.push('produto');
+    if (p?.tipo === 'granel') candidatos.push('produto');
     if (p?.tipo === 'embalagem') candidatos.push('embalagem');
     if (esperado && candidatos.includes(esperado)) return esperado;
     if (candidatos[0]) return candidatos[0];
@@ -533,11 +533,20 @@ export class MotorEnvase {
       return this.recusar('op', codigo, `OP ${codigo} com status "${op.status}", não liberada`);
     }
 
+    const acabados = await this.cadastro.acabadosDaEstacao();
+    if (acabados.length && !acabados.includes(op.produto_final_id)) {
+      return this.recusar(
+        'op',
+        codigo,
+        `${op.descricao || `OP ${codigo}`}: não é produzido nesta estação`,
+      );
+    }
+
     // A estrutura diz o produto e a embalagem; o produto precisa estar numa válvula daqui.
     const estrutura = await this.cadastro.estrutura(op.id);
     const daEstacao = await this.cadastro.produtosDaEstacao();
     const candidatos = daEstacao.filter((pv) => estrutura.some((p) => p.id === pv.produto.id));
-    if (!estrutura.some((p) => p.tipo === 'produto')) {
+    if (!estrutura.some((p) => p.tipo === 'granel')) {
       return this.recusar('op', codigo, `OP ${codigo} sem produto na estrutura`);
     }
     if (!candidatos.length) {
@@ -650,8 +659,8 @@ export class MotorEnvase {
     const c = this.ctx;
     const p = await this.cadastro.produto(codigo);
     if (!p || !p.ativo) return this.recusar('produto', codigo, `Produto ${codigo} não encontrado`);
-    if (p.tipo !== 'produto') {
-      return this.recusar('produto', codigo, `O código ${codigo} não é de um produto`);
+    if (p.tipo !== 'granel') {
+      return this.recusar('produto', codigo, `O código ${codigo} não é de um produto a granel`);
     }
     if (c.estrutura && !c.estrutura.some((e) => e.id === p.id)) {
       return this.recusar('produto', codigo, `${p.descricao} não faz parte da OP ${c.op!.codigo}`);
@@ -800,7 +809,7 @@ export class MotorEnvase {
     op: { quantidade: number; data_prevista: Date | null; lote_codigo: string | null },
     estrutura: ItemEstrutura[],
   ): EstadoEstacao['op_plano'] {
-    const produtos = estrutura.filter((e) => e.tipo === 'produto');
+    const produtos = estrutura.filter((e) => e.tipo === 'granel');
     const embalagens = estrutura.filter((e) => e.tipo === 'embalagem');
     const soma = (l: ItemEstrutura[]) =>
       l.length ? l.reduce((t, e) => t + e.quantidade, 0) : null;

@@ -19,6 +19,8 @@ export interface OrdemProducao {
   data_conclusao: Date | null;
   /** Descrição do produto final, para a tela. */
   descricao: string;
+  /** O produto acabado da OP. */
+  produto_final_id: string;
   quantidade: number;
   data_prevista: Date | null;
   lote_codigo: string | null;
@@ -28,7 +30,7 @@ export interface Produto {
   id: string;
   codigo: string;
   descricao: string;
-  tipo: 'produto' | 'embalagem' | 'outro';
+  tipo: 'granel' | 'acabado' | 'embalagem' | 'outro';
   peso_nominal: number | null;
   ativo: boolean;
 }
@@ -64,6 +66,8 @@ export interface Cadastro {
   produtosDaEstacao(): Promise<ProdutoNaValvula[]>;
   /** Embalagens vinculadas a esta estação (estacao_embalagem). */
   embalagensDaEstacao(): Promise<Produto[]>;
+  /** Ids dos acabados que esta estação pode produzir (estacao_produto); vazio: qualquer um. */
+  acabadosDaEstacao(): Promise<string[]>;
   /** Reserva aberta da OP no banco local: desta estação, de outra, ou nenhuma. */
   reservaLocal(opId: string): Promise<'minha' | 'outra' | null>;
   /** equipamento_envase.parametros da estação. */

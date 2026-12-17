@@ -12,6 +12,7 @@ import {
 } from '@envase/conector';
 import pg from 'pg';
 import { GestaoPg } from './banco.js';
+import { ProdutosPg } from './produtos.js';
 import { lerConfig } from './config.js';
 import { Monitor } from './monitor.js';
 import { criarServidor } from './servidor.js';
@@ -24,6 +25,7 @@ async function main(): Promise<void> {
   const db = new pg.Pool({ connectionString: cfg.DATABASE_URL, max: 4 });
   db.on('error', (e) => log.erro(`Postgres: ${e.message}`));
   const dados = new GestaoPg(db, cfg.UNIDADE);
+  const produtos = new ProdutosPg(db, dados);
   await dados.unidade(); // falha cedo se a unidade não estiver no banco
 
   const monitor = new Monitor(cfg.UNIDADE);
@@ -52,6 +54,7 @@ async function main(): Promise<void> {
 
   const sessoes = new Sessoes(cfg.GESTAO_SEGREDO, cfg.GESTAO_SESSAO_MIN * 60_000);
   const app = criarServidor({
+    produtos,
     dados,
     sessoes,
     monitor,

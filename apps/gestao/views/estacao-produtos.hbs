@@ -1,0 +1,48 @@
+<div class="mx-auto max-w-4xl">
+  <a href="/estacoes/{{estacao.id}}" class="voltar"><span class="icone">arrow_back</span>Estação {{estacao.codigo}}</a>
+  <h1 class="titulo">O que a estação {{estacao.codigo}} envasa</h1>
+  <p class="mb-4 mt-1 text-sm suave">Com acabados marcados, a estação recusa a OP de um produto fora da lista. As embalagens marcadas aparecem na lista da tela de operação.</p>
+  <form method="post" action="/estacoes/{{estacao.id}}/produtos">
+    <div class="grid gap-4 lg:grid-cols-2">
+      <div class="cartao overflow-x-auto p-0">
+        <div class="subtitulo px-4 pt-4">Produtos acabados</div>
+        <table class="tabela">
+          <thead><tr><th class="w-10"></th><th>Código</th><th>Descrição</th></tr></thead>
+          <tbody>
+            {{#each acabados}}
+            <tr class="{{#unless ativo}}opacity-60{{/unless}}">
+              <td><input type="checkbox" name="acabado" value="{{id}}" {{#if marcado}}checked{{/if}} aria-label="{{codigo}}"></td>
+              <td class="font-mono">{{codigo}}</td>
+              <td>{{descricao}}{{#unless ativo}} <span class="selo-neutro">inativo</span>{{/unless}}</td>
+            </tr>
+            {{else}}
+            <tr><td colspan="3" class="py-6 text-center suave">Nenhum produto acabado cadastrado.</td></tr>
+            {{/each}}
+          </tbody>
+        </table>
+      </div>
+      <div class="cartao overflow-x-auto p-0">
+        <div class="subtitulo px-4 pt-4">Embalagens</div>
+        <table class="tabela">
+          <thead><tr><th class="w-10"></th><th>Código</th><th>Descrição</th><th class="text-right">Peso nominal</th></tr></thead>
+          <tbody>
+            {{#each embalagens}}
+            <tr class="{{#unless ativo}}opacity-60{{/unless}}">
+              <td><input type="checkbox" name="embalagem" value="{{id}}" {{#if marcado}}checked{{/if}} aria-label="{{codigo}}"></td>
+              <td class="font-mono">{{codigo}}</td>
+              <td>{{descricao}}{{#unless ativo}} <span class="selo-neutro">inativa</span>{{/unless}}</td>
+              <td class="whitespace-nowrap text-right tabular-nums">{{#if peso_nominal}}{{kg peso_nominal}} kg{{/if}}</td>
+            </tr>
+            {{else}}
+            <tr><td colspan="4" class="py-6 text-center suave">Nenhuma embalagem cadastrada.</td></tr>
+            {{/each}}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="mt-4 flex gap-2">
+      <button class="botao-primario"><span class="icone">save</span>Salvar</button>
+      <a href="/estacoes/{{estacao.id}}" class="botao">Cancelar</a>
+    </div>
+  </form>
+</div>

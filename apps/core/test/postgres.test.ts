@@ -104,7 +104,7 @@ describe.skipIf(!disponivel)('adaptadores Postgres da estação', () => {
     const estrutura = await cadastro.estrutura(op);
     expect(estrutura.map((p) => [p.codigo, p.tipo, p.peso_nominal, p.quantidade])).toEqual([
       ['E-5L', 'embalagem', 5, 100],
-      ['P-ACIDO', 'produto', null, 500],
+      ['P-ACIDO', 'granel', null, 500],
     ]);
     expect(estrutura.some((p) => p.id === acido)).toBe(true);
     expect(estrutura.some((p) => p.id === final)).toBe(false);

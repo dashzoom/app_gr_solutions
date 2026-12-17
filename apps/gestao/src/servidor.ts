@@ -20,7 +20,20 @@ import {
 } from './banco.js';
 import { SENHA_INICIAL } from './inicial.js';
 import type { Monitor } from './monitor.js';
+import {
+  UUID,
+  inteiro,
+  inteiroOuNulo,
+  lista,
+  marcado,
+  mensagemZod,
+  opcional,
+  texto,
+  uuidOuNulo,
+} from './formularios.js';
+import type { ProdutosPg } from './produtos.js';
 import { PASTA_PUBLIC, render } from './render.js';
+import { rotasProdutos } from './rotas-produtos.js';
 import { COOKIE, Sessoes, lerCookie } from './sessao.js';
 
 const COOKIE_QUIOSQUE = 'envase_quiosque';
@@ -48,6 +61,12 @@ const MENU: { grupo: string; itens: ItemMenu[] }[] = [
         rotulo: 'Estações e válvulas',
         icone: 'precision_manufacturing',
         permissao: 'config.estacao.editar',
+      },
+      {
+        caminho: '/produtos',
+        rotulo: 'Produtos',
+        icone: 'inventory_2',
+        permissao: 'config.produto.editar',
       },
       { caminho: '/clps', rotulo: 'CLP', icone: 'memory', permissao: 'config.clp.editar' },
       {
@@ -84,6 +103,7 @@ const PERMISSOES_GESTAO = new Set<string>([...AREAS.map((a) => a.permissao), 'pr
 
 export type OpcoesServidor = {
   dados: GestaoPg;
+  produtos: ProdutosPg;
   sessoes: Sessoes;
   monitor: Monitor;
   log: Registro;
@@ -93,34 +113,6 @@ export type OpcoesServidor = {
 
 type Sessao = { id: string; nome: string; permissoes: Set<string> };
 type Locais = { sessao: Sessao; quiosque: boolean };
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const texto = (max = 120) => z.string().trim().min(1, 'obrigatório').max(max);
-const opcional = (max = 120) =>
-  z
-    .string()
-    .trim()
-    .max(max)
-    .transform((v) => v || null);
-const uuidOuNulo = z
-  .string()
-  .trim()
-  .transform((v) => v || null)
-  .refine((v) => v === null || UUID.test(v), 'inválido');
-const marcado = z
-  .unknown()
-  .optional()
-  .transform((v) => v === 'on' || v === 'true' || v === '1');
-const inteiro = (min: number, max: number) => z.coerce.number().int().min(min).max(max);
-const inteiroOuNulo = (min: number, max: number) =>
-  z
-    .string()
-    .trim()
-    .transform((v) => (v === '' ? null : Number(v)))
-    .refine(
-      (v) => v === null || (Number.isInteger(v) && v >= min && v <= max),
-      `de ${min} a ${max}`,
-    );
 
 const formEstacao = z.object({
   codigo: texto(32).regex(
@@ -161,13 +153,6 @@ const formSenha = z
     message: 'a confirmação não confere',
     path: ['confirmacao'],
   });
-
-/** Primeira mensagem de um erro do zod, com o nome do campo. */
-function mensagemZod(e: z.ZodError, rotulos: Record<string, string>): string {
-  const i = e.issues[0];
-  const campo = String(i?.path[0] ?? '');
-  return `${rotulos[campo] ?? campo}: ${i?.message ?? 'inválido'}`;
-}
 
 /** Data AAAA-MM-DD no fuso local, deslocada em dias. */
 export function diaLocal(deslocamento = 0, agora = new Date()): string {
@@ -230,10 +215,6 @@ function csv(cabecalho: string[], linhas: unknown[][]): string {
   };
   return '\ufeff' + [cabecalho, ...linhas].map((l) => l.map(campo).join(';')).join('\r\n') + '\r\n';
 }
-
-/** Lista de um campo de formulário (checkbox repetido vem como string ou array). */
-const lista = (v: unknown): string[] =>
-  Array.isArray(v) ? v.map(String) : v === undefined ? [] : [String(v)];
 
 // ---------- papéis ----------
 
@@ -321,7 +302,7 @@ function lerValor(
 }
 
 export function criarServidor(o: OpcoesServidor): express.Express {
-  const { dados, sessoes, monitor, log } = o;
+  const { dados, produtos, sessoes, monitor, log } = o;
   const app = express();
   app.disable('x-powered-by');
   app.use(express.static(PASTA_PUBLIC, { maxAge: '1h' }));
@@ -505,10 +486,37 @@ export function criarServidor(o: OpcoesServidor): express.Express {
     valores: Record<string, unknown>,
     erro: string | null,
     id: string | null,
-  ) => pagina(res, 'estacao', { id, valores, erro, clps: await dados.clps() }, erro ? 400 : 200);
+  ) => {
+    const [clps, valvulas, acabados, embalagens] = await Promise.all([
+      dados.clps(),
+      id ? dados.valvulas() : Promise.resolve([]),
+      id ? produtos.vinculosEstacao(id, 'acabado') : Promise.resolve([]),
+      id ? produtos.vinculosEstacao(id, 'embalagem') : Promise.resolve([]),
+    ]);
+    const marcados = (l: { marcado: boolean }[]) => l.filter((p) => p.marcado);
+    pagina(
+      res,
+      'estacao',
+      {
+        id,
+        valores,
+        erro,
+        clps,
+        valvulas: valvulas.filter((v: { estacao_id: string | null }) => v.estacao_id === id),
+        acabados: marcados(acabados),
+        embalagens: marcados(embalagens),
+        pode_valvula: (res.locals as Locais).sessao.permissoes.has('config.valvula.editar'),
+      },
+      erro ? 400 : 200,
+    );
+  };
 
   app.get('/estacoes', exigir('config.estacao.editar'), async (_req, res) => {
-    pagina(res, 'estacoes', { estacoes: await dados.estacoes() });
+    const [estacoes, valvulas] = await Promise.all([dados.estacoes(), dados.valvulas()]);
+    pagina(res, 'estacoes', {
+      estacoes,
+      sem_estacao: valvulas.filter((v: { estacao_id: string | null }) => !v.estacao_id),
+    });
   });
   app.get('/estacoes/nova', exigir('config.estacao.editar'), (_req, res) =>
     formularioEstacao(res, { tipo: 'completa', ativa: true }, null, null),
@@ -527,7 +535,7 @@ export function criarServidor(o: OpcoesServidor): express.Express {
     try {
       const r = await dados.salvarEstacao(id, f.data);
       await auditar(res, id ? 'estacao.editar' : 'estacao.criar', 'estacao', r.id, r.antes, f.data);
-      voltar(res, '/estacoes', `Estação ${f.data.codigo} salva.`);
+      voltar(res, `/estacoes/${r.id}`, `Estação ${f.data.codigo} salva.`);
     } catch (e) {
       if (!(e instanceof ErroGestao)) throw e;
       formularioEstacao(res, req.body, e.message, id);
@@ -535,22 +543,6 @@ export function criarServidor(o: OpcoesServidor): express.Express {
   };
   app.post('/estacoes', exigir('config.estacao.editar'), salvarEstacao);
   app.post('/estacoes/:id', exigir('config.estacao.editar'), salvarEstacao);
-
-  app.get('/estacoes/:id/embalagens', exigir('config.estacao.editar'), async (req, res) => {
-    const id = String(req.params.id);
-    const e = UUID.test(id) ? await dados.estacao(id) : null;
-    if (!e) return pagina(res, 'erro', { titulo: 'Estação não encontrada' }, 404);
-    pagina(res, 'embalagens', { estacao: e, embalagens: await dados.embalagensDaEstacao(id) });
-  });
-  app.post('/estacoes/:id/embalagens', exigir('config.estacao.editar'), async (req, res) => {
-    const id = String(req.params.id);
-    const e = UUID.test(id) ? await dados.estacao(id) : null;
-    if (!e) return pagina(res, 'erro', { titulo: 'Estação não encontrada' }, 404);
-    const ids = lista(req.body?.embalagem).filter((x) => UUID.test(x));
-    const r = await dados.salvarEmbalagens(id, ids);
-    await auditar(res, 'estacao.embalagens', 'estacao', id, r.antes, r.depois);
-    voltar(res, '/estacoes', `Embalagens da estação ${e.codigo} salvas.`);
-  });
 
   // ---------- CLP ----------
 
@@ -612,7 +604,7 @@ export function criarServidor(o: OpcoesServidor): express.Express {
     const [clps, estacoes, produtos, historico] = await Promise.all([
       dados.clps(),
       dados.estacoes(),
-      dados.produtos('produto'),
+      dados.produtos('granel'),
       id ? dados.historicoValvula(id) : Promise.resolve([]),
     ]);
     pagina(
@@ -623,14 +615,21 @@ export function criarServidor(o: OpcoesServidor): express.Express {
     );
   };
 
-  app.get('/valvulas', exigir('config.valvula.editar'), async (_req, res) => {
-    pagina(res, 'valvulas', { valvulas: await dados.valvulas() });
-  });
-  app.get('/valvulas/nova', exigir('config.valvula.editar'), async (_req, res) => {
+  // As válvulas ficam na tela de cada estação (e as sem estação, na lista de estações).
+  app.get('/valvulas', exigir('config.valvula.editar'), (_req, res) =>
+    res.redirect(301, '/estacoes'),
+  );
+  app.get('/valvulas/nova', exigir('config.valvula.editar'), async (req, res) => {
     const clps = await dados.clps();
+    const id = String(req.query.estacao ?? '');
+    const e = UUID.test(id) ? await dados.estacao(id) : null;
     formularioValvula(
       res,
-      { ativa: true, clp_id: clps.length === 1 ? clps[0].id : '' },
+      {
+        ativa: true,
+        estacao_id: e?.id ?? '',
+        clp_id: e?.clp_id ?? (clps.length === 1 ? clps[0].id : ''),
+      },
       null,
       null,
     );
@@ -651,7 +650,8 @@ export function criarServidor(o: OpcoesServidor): express.Express {
     try {
       const r = await dados.salvarValvula(id, f.data);
       await auditar(res, id ? 'valvula.editar' : 'valvula.criar', 'valvula', r.id, r.antes, f.data);
-      voltar(res, id ? '/valvulas' : `/valvulas/${r.id}`, `Válvula ${f.data.nome} salva.`);
+      const destino = id && f.data.estacao_id ? `/estacoes/${f.data.estacao_id}` : '/estacoes';
+      voltar(res, id ? destino : `/valvulas/${r.id}`, `Válvula ${f.data.nome} salva.`);
     } catch (e) {
       if (!(e instanceof ErroGestao)) throw e;
       formularioValvula(res, valores, e.message, id);
@@ -939,7 +939,7 @@ export function criarServidor(o: OpcoesServidor): express.Express {
   const opcoesRelatorio = async () => {
     const [estacoes, produtos, operadores] = await Promise.all([
       dados.estacoes(),
-      dados.produtos('produto'),
+      dados.produtos('granel'),
       dados.operadores(),
     ]);
     return { estacoes, produtos, operadores };
@@ -1130,7 +1130,7 @@ export function criarServidor(o: OpcoesServidor): express.Express {
         ...e,
         planejado: Number(e.quantidade),
         consumido: null,
-        unidade: e.tipo === 'produto' ? 'kg' : 'un',
+        unidade: e.tipo === 'granel' ? 'kg' : 'un',
       });
     for (const c of r.consumo as {
       codigo: string;
@@ -1324,6 +1324,8 @@ export function criarServidor(o: OpcoesServidor): express.Express {
       formularioPapel(res, p, p.permissoes, e.message, p);
     }
   });
+
+  rotasProdutos(app, dados, produtos, { pagina, exigir, auditar, voltar });
 
   // ---------- erros ----------
 

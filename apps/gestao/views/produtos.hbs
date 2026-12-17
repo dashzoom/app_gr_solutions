@@ -1,0 +1,39 @@
+{{#> cabecalho icone="inventory_2" titulo="Produtos" descricao="Granel (na válvula), produtos acabados (os das OPs) e embalagens. Os que vêm do ERP ficam marcados."}}
+  <a href="{{novo}}" class="botao-primario"><span class="icone">add</span>Novo produto</a>
+{{/cabecalho}}
+
+<div class="mb-4 flex flex-wrap items-center gap-2">
+  {{#each filtros}}<a href="{{link}}" class="{{#if ativo}}pilula-ativa{{else}}pilula{{/if}}">{{rotulo}} <span class="opacity-70">{{n}}</span></a>{{/each}}
+  <span class="flex-1"></span>
+  <form method="get" action="/produtos" class="relative w-72 max-w-full">
+    {{#if tipo}}<input type="hidden" name="tipo" value="{{tipo}}">{{/if}}
+    <span class="icone pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[18px] apagado">search</span>
+    <input class="campo pl-9" type="search" name="busca" value="{{busca}}" placeholder="Buscar por código ou descrição" autocomplete="off">
+  </form>
+</div>
+
+<div class="cartao overflow-x-auto p-0">
+  <table class="tabela">
+    <thead><tr><th>Código</th><th>Descrição</th><th>Tipo</th><th class="text-right">Peso nominal</th><th>Uso</th><th>Origem</th><th>Situação</th><th></th></tr></thead>
+    <tbody>
+      {{#each produtos}}
+      <tr class="{{#unless ativo}}opacity-60{{/unless}}">
+        <td class="whitespace-nowrap font-mono"><a href="/produtos/{{id}}" class="link">{{codigo}}</a></td>
+        <td>{{descricao}}</td>
+        <td><span class="selo-neutro">{{tipo_rotulo}}</span></td>
+        <td class="whitespace-nowrap text-right tabular-nums">{{#if peso_nominal}}{{kg peso_nominal}} kg{{/if}}</td>
+        <td class="whitespace-nowrap text-xs suave">
+          {{#if valvulas}}<div>{{valvulas}} válvula(s)</div>{{/if}}
+          {{#if estacoes}}<div>{{estacoes}} estação(ões)</div>{{/if}}
+          {{#if componentes}}<div>{{componentes}} na estrutura</div>{{/if}}
+        </td>
+        <td>{{#if (eq origem 'erp')}}<span class="selo-aviso" title="Lido do Totvs: o conn-erp pode sobrescrever">ERP</span>{{else}}<span class="selo-neutro">manual</span>{{/if}}</td>
+        <td>{{#if ativo}}<span class="selo-ok">ativo</span>{{else}}<span class="selo-neutro">inativo</span>{{/if}}</td>
+        <td class="text-right"><a href="/produtos/{{id}}" class="botao-icone" title="Editar"><span class="icone text-[20px]">edit</span></a></td>
+      </tr>
+      {{else}}
+      <tr><td colspan="8" class="py-8 text-center suave">{{#if busca}}Nenhum produto com "{{busca}}".{{else}}Nenhum produto cadastrado.{{/if}}</td></tr>
+      {{/each}}
+    </tbody>
+  </table>
+</div>

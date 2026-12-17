@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import Handlebars from 'handlebars';
+import { TIPOS_PRODUTO, type TipoProduto } from './produtos.js';
 
 export const PASTA_VIEWS = fileURLToPath(new URL('../views/', import.meta.url));
 export const PASTA_PUBLIC = fileURLToPath(new URL('../public/', import.meta.url));
@@ -30,10 +31,16 @@ Handlebars.registerHelper(
   'contem',
   (lista: unknown, v: unknown) => Array.isArray(lista) && lista.includes(v),
 );
+// Texto que não é número (o que a pessoa digitou, de volta no formulário) fica como está.
 Handlebars.registerHelper('kg', (v: unknown) =>
   v === null || v === undefined || v === ''
     ? ''
-    : Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 3 }),
+    : Number.isNaN(Number(v))
+      ? String(v)
+      : Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 3 }),
+);
+Handlebars.registerHelper('tipo_produto', (v: unknown) =>
+  typeof v === 'string' && v in TIPOS_PRODUTO ? TIPOS_PRODUTO[v as TipoProduto] : v,
 );
 Handlebars.registerHelper('data', (v: unknown) =>
   v
