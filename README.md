@@ -363,13 +363,14 @@ unidade; o menu acrescenta `?quiosque=1`), `AGENTE_URL`
 
 ## Gerenciamento da unidade (apps/gestao)
 
-Telas web no IOT2050 (porta 8090) para configurar a unidade, com o menu em grupos
+Telas web no IOT2050 (`http://` e `https://` direto no endereço dele, portas 80 e 443) para configurar a unidade, com o menu em grupos
 (Gerenciamento: painel, programação, ordens de produção e relatórios; Configurações: estações e válvulas, produtos, CLP,
 parâmetros e grade de horários; Acesso: usuários e papéis; Outros: auditoria e monitor de dados e comunicação).
 Parâmetros: padrão, valor da unidade ou próprio da estação, catálogo em
 `packages/shared/src/parametros.ts`. Usuários com papéis por escopo. Grava no banco da unidade; o sync desce às estações. Abre na IHM pelo Menu > Gerenciamento
 (`GERENCIAMENTO_URL` do `estacao.env`) com `?quiosque=1`, que liga o teclado virtual e o "Voltar à
-operação"; no notebook, pela VPN, em `http://192.168.11.254:8090/`.
+operação"; no notebook, pela VPN, em `https://192.168.11.254/` (certificado próprio, gerado pelo `aplicar.sh` em
+`/etc/envase/gestao/`: o navegador pede para aceitar uma vez) ou `http://192.168.11.254/`.
 
 - Entra quem tem permissão de gestão (`config.*.editar`, `usuario.gerenciar`, `producao.ver` ou
   `relatorio.ver`); o menu mostra só as áreas permitidas. Login e falhas vão para a auditoria.
@@ -426,7 +427,8 @@ npm run build -w @envase/gestao
 npm run css -w @envase/gestao      # mudou classe numa view? commite o public/css/gestao.css
 ```
 
-Configuração: `UNIDADE`, `DATABASE_URL`, `MQTT_URL` (`mqtt://127.0.0.1:1883`), `PORTA` (8090),
+Configuração: `UNIDADE`, `DATABASE_URL`, `MQTT_URL` (`mqtt://127.0.0.1:1883`), `PORTA` (80), `PORTA_HTTPS` (443; 0 desliga), `GESTAO_CERT` e `GESTAO_CHAVE`
+(`/etc/envase/gestao/cert.pem` e `key.pem`),
 `HOST`, `GESTAO_SEGREDO` (32+ caracteres), `GESTAO_SESSAO_MIN` (60), `OPERACAO_URL`
 (`http://127.0.0.1:8080/`, o "Voltar à operação" do quiosque). `AGENTE_URL` (vazio: o menu
 "Agente da unidade" abre `https://<endereço da gestão>:8443/`; não aparece no quiosque da IHM).

@@ -6,7 +6,12 @@ const esquema = z.object({
   DATABASE_URL: z.string().min(1),
   /** Broker local da unidade: status e hardware das estações (chegam pela bridge). */
   MQTT_URL: z.string().default('mqtt://127.0.0.1:1883'),
-  PORTA: z.coerce.number().int().min(1).max(65535).default(8090),
+  /** HTTP: http://<IOT2050>/ (o menu da IHM abre por aqui, sem o aviso do certificado). */
+  PORTA: z.coerce.number().int().min(1).max(65535).default(80),
+  /** HTTPS: https://<IOT2050>/, com o certificado próprio do deploy; 0 desliga. */
+  PORTA_HTTPS: z.coerce.number().int().min(0).max(65535).default(443),
+  GESTAO_CERT: z.string().default('/etc/envase/gestao/cert.pem'),
+  GESTAO_CHAVE: z.string().default('/etc/envase/gestao/key.pem'),
   /** Na LAN e na VPN (o firewall do IOT2050 fecha a WAN). */
   HOST: z.string().default('0.0.0.0'),
   /** Chave das sessões (HMAC do cookie); o deploy gera em /etc/envase/gestao.env. */

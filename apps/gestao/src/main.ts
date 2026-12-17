@@ -2,6 +2,9 @@
 // Gerenciamento da unidade (no IOT2050): estações, CLP, válvulas, embalagens, parâmetros e
 // usuários, gravados no banco da unidade e descidos às estações pelo sync. Configuração por
 // variáveis de ambiente (ver config.ts).
+import { existsSync, readFileSync } from 'node:fs';
+import http from 'node:http';
+import https from 'node:https';
 import { hostname } from 'node:os';
 import {
   casaTopico,
@@ -83,13 +86,32 @@ async function main(): Promise<void> {
     agenteUrl: cfg.AGENTE_URL,
     versao,
   });
-  const servidor = app.listen(cfg.PORTA, cfg.HOST, () =>
-    log.info(`gestão ${versao}: unidade ${cfg.UNIDADE} em http://${cfg.HOST}:${cfg.PORTA}`),
-  );
+  // HTTP e HTTPS com a mesma aplicação: http://<IOT2050>/ e https://<IOT2050>/.
+  const servidores: http.Server[] = [
+    http
+      .createServer(app)
+      .listen(cfg.PORTA, cfg.HOST, () =>
+        log.info(`gestão ${versao}: unidade ${cfg.UNIDADE} em http://${cfg.HOST}:${cfg.PORTA}`),
+      ),
+  ];
+  if (cfg.PORTA_HTTPS) {
+    if (existsSync(cfg.GESTAO_CERT) && existsSync(cfg.GESTAO_CHAVE)) {
+      const tls = { cert: readFileSync(cfg.GESTAO_CERT), key: readFileSync(cfg.GESTAO_CHAVE) };
+      servidores.push(
+        https
+          .createServer(tls, app)
+          .listen(cfg.PORTA_HTTPS, cfg.HOST, () =>
+            log.info(`gestão em https://${cfg.HOST}:${cfg.PORTA_HTTPS}`),
+          ),
+      );
+    } else log.erro(`sem certificado (${cfg.GESTAO_CERT}): só HTTP`);
+  }
 
   encerrarAoSinal(async () => {
-    servidor.closeAllConnections();
-    servidor.close();
+    for (const s of servidores) {
+      s.closeAllConnections();
+      s.close();
+    }
     await mqtt.encerrar().catch(() => undefined);
     await db.end().catch(() => undefined);
   }, log);

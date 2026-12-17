@@ -18,6 +18,21 @@ migrar /etc/envase/db.env unidade
 
 agente_host iot2050 wlan0 eno1
 
+# Gerenciamento em https://<IOT2050>/: certificado próprio (uma vez), com o nome e os IPs da LAN
+# e da VPN (não o da internet, eno2). O navegador pede para aceitar uma vez por computador.
+if [ ! -f /etc/envase/gestao/cert.pem ]; then
+  install -d -m 700 /etc/envase/gestao
+  SAN="DNS:$(hostname),DNS:localhost,IP:127.0.0.1"
+  for ip in $(ip -4 -o addr show scope global | awk '$2 != "eno2" { split($4, a, "/"); print a[1] }'); do
+    SAN="$SAN,IP:$ip"
+  done
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 \
+    -subj "/CN=$(hostname)" -addext "subjectAltName=$SAN" \
+    -keyout /etc/envase/gestao/key.pem -out /etc/envase/gestao/cert.pem 2> /dev/null
+  chmod 600 /etc/envase/gestao/key.pem
+  echo "gestão: certificado próprio ($SAN)"
+fi
+
 # Gerenciamento: segredo das sessões (uma vez) e o admin inicial, se não houver administrador.
 [ -f /etc/envase/gestao.env ] ||
   ( umask 077; echo "GESTAO_SEGREDO=$(openssl rand -hex 32)" > /etc/envase/gestao.env )

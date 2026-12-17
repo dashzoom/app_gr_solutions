@@ -1,5 +1,5 @@
 [Unit]
-Description=Envase: gerenciamento da unidade (web, porta 8090)
+Description=Envase: gerenciamento da unidade (web, portas 80 e 443)
 After=network-online.target mosquitto.service postgresql.service
 Wants=network-online.target
 StartLimitIntervalSec=0
