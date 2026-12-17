@@ -43,14 +43,19 @@ export class ClienteMemoria implements Barramento, Requisitante, Respondedor {
     this.subs.set(filtro, (p) => fn(Buffer.from(p)));
   }
 
-  async atender(filtro: string, fn: (topico: string, pedido: unknown) => Promise<unknown>) {
+  async atender(
+    filtro: string,
+    fn: (topico: string, pedido: unknown, topicoResposta: string) => Promise<unknown>,
+  ) {
     this.subs.set(filtro, (p, topico, props) => {
       if (!props.responseTopic) return;
-      void fn(topico, JSON.parse(p)).then((r) =>
-        this.broker.entregar(props.responseTopic!, JSON.stringify(r), {
-          correlationData: props.correlationData,
-        }),
-      );
+      void fn(topico, JSON.parse(p), props.responseTopic)
+        .then((r) =>
+          this.broker.entregar(props.responseTopic!, JSON.stringify(r), {
+            correlationData: props.correlationData,
+          }),
+        )
+        .catch(() => undefined); // recusado: sem resposta, como no broker real
     });
   }
 

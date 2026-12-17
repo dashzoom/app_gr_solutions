@@ -62,6 +62,7 @@ describe.skipIf(!disponivel)('schema no nó unidade', () => {
       '0004_parametros_consumo.sql',
       '0005_embalagem_estacao.sql',
       '0006_auditoria_ver.sql',
+      '0007_no_estacao.sql',
     ]);
   });
 

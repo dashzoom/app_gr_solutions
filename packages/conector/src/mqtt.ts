@@ -25,8 +25,11 @@ export interface Requisitante {
 
 /** Atende requisições MQTT 5: a resposta vai ao response topic, com a mesma correlation data. */
 export interface Respondedor {
-  /** topico aceita + e #; fn recebe o tópico real e o JSON do pedido. */
-  atender(topico: string, fn: (topico: string, pedido: unknown) => Promise<unknown>): Promise<void>;
+  /** topico aceita + e #; fn recebe o tópico real, o JSON do pedido e o tópico da resposta. */
+  atender(
+    topico: string,
+    fn: (topico: string, pedido: unknown, topicoResposta: string) => Promise<unknown>,
+  ): Promise<void>;
 }
 
 export type ConexaoMqtt = Barramento &
@@ -114,7 +117,7 @@ export function conectarMqtt(o: OpcoesMqtt): ConexaoMqtt {
         } catch {
           return;
         }
-        fn(topico, pedido)
+        fn(topico, pedido, destino)
           .then((resposta) =>
             cliente.publishAsync(destino, JSON.stringify(resposta), {
               qos: 1,

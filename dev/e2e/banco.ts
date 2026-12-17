@@ -27,5 +27,23 @@ async function criar(nome: string, noId: string, tipo: 'unidade' | 'estacao'): P
   return url.toString();
 }
 
-console.log(await criar('envase_e2e_unidade', '0190a000-0000-7000-8000-0000000000a1', 'unidade'));
-console.log(await criar('envase_e2e_estacao', '0190a000-0000-7000-8000-0000000000e1', 'estacao'));
+const unidade = await criar(
+  'envase_e2e_unidade',
+  '0190a000-0000-7000-8000-0000000000a1',
+  'unidade',
+);
+const estacao = await criar(
+  'envase_e2e_estacao',
+  '0190a000-0000-7000-8000-0000000000e1',
+  'estacao',
+);
+// O nó da estação "acido" registrado na unidade, como faz o envase-estacao-mqtt na instalação.
+const u = new pg.Client({ connectionString: unidade });
+await u.connect();
+await u.query(
+  `insert into no_sistema (id, tipo, unidade_id, estacao_codigo)
+   select '0190a000-0000-7000-8000-0000000000e1', 'estacao', id, 'acido' from unidade where codigo = 'u1'`,
+);
+await u.end();
+console.log(unidade);
+console.log(estacao);

@@ -12,7 +12,9 @@ import { mensagens, topicos, uuidv7 } from '@envase/shared';
 import type pg from 'pg';
 import {
   aplicar,
+  avancarCursor,
   cursorDoPai,
+  destinoDoNo,
   itensDescida,
   marcarSubidos,
   pendentesSubida,
@@ -164,6 +166,8 @@ export interface OpcoesDescidaPai {
 /** Unidade: responde aos pedidos de descida e avisa os filhos quando há novidade. */
 export class DescidaPai {
   private ultimoAvisado = -1;
+  /** Nós sem registro já avisados no log (uma vez cada). */
+  private readonly semRegistro = new Set<string>();
   private timer: NodeJS.Timeout | null = null;
 
   constructor(
@@ -175,7 +179,9 @@ export class DescidaPai {
   ) {}
 
   async iniciar(): Promise<void> {
-    await this.mqtt.atender(topicos.syncPull(this.unidade), (_t, pedido) => this.responder(pedido));
+    await this.mqtt.atender(topicos.syncPull(this.unidade), (_t, pedido, resposta) =>
+      this.responder(pedido, resposta),
+    );
     this.timer = setInterval(() => void this.avisar(), this.o.avisoMs ?? 1000);
     await this.avisar();
   }
@@ -184,14 +190,37 @@ export class DescidaPai {
     if (this.timer) clearInterval(this.timer);
   }
 
-  async responder(pedido: unknown): Promise<unknown> {
+  /**
+   * Responde ao pedido de descida de uma estação. A resposta só vai ao tópico do próprio nó
+   * (a ACL do broker deixa cada estação ler só o seu): uma estação não pede pela outra.
+   */
+  async responder(pedido: unknown, topicoResposta?: string): Promise<unknown> {
     const p = mensagens.syncPullPedido.parse(pedido);
-    const { itens, ultimoSeq } = await itensDescida(this.db, p.desde_seq, p.limite);
+    if (topicoResposta !== undefined && topicoResposta !== topicos.syncResp(p.no_id)) {
+      (this.o.log ?? silencioso).erro(
+        `descida: pedido do nó ${p.no_id} com resposta em ${topicoResposta}: recusado`,
+      );
+      throw new Error('tópico de resposta não é o do nó');
+    }
+    const destino = (await destinoDoNo(this.db, p.no_id)) ?? 'desconhecido';
+    if (destino === 'desconhecido' && !this.semRegistro.has(p.no_id)) {
+      this.semRegistro.add(p.no_id);
+      (this.o.log ?? silencioso).erro(
+        `descida: nó ${p.no_id} sem estação registrada (envase-estacao-mqtt): desce sem usuários`,
+      );
+    }
+    const { itens, ultimoSeq, ateSeq } = await itensDescida(
+      this.db,
+      p.desde_seq,
+      p.limite,
+      destino,
+    );
     return mensagens.syncPullResposta.parse({
       ...envelope(),
       origem_no_id: this.noId,
       itens,
       ultimo_seq: ultimoSeq,
+      ate_seq: ateSeq,
     });
   }
 
@@ -273,12 +302,21 @@ export class DescidaFilho {
           });
           if (r === 'sem_resposta') return this.o.log.erro('descida: a unidade não respondeu');
           const resp = mensagens.syncPullResposta.parse(r);
-          if (!resp.itens.length) return;
-          const a = await aplicar(this.db, resp.origem_no_id, 'pai', resp.itens);
-          this.o.log.info(
-            `descida: ${a.aplicados} itens aplicados até o seq ${a.cursor} de ${resp.ultimo_seq}`,
-          );
-          if (a.cursor >= resp.ultimo_seq || a.cursor <= atual.seq) return;
+          // ate_seq: até onde a unidade leu (o filtro de escopo pode ter tirado os últimos).
+          const ate = resp.ate_seq ?? resp.itens.at(-1)?.seq ?? atual.seq;
+          let cursor = atual.seq;
+          if (resp.itens.length) {
+            const a = await aplicar(this.db, resp.origem_no_id, 'pai', resp.itens);
+            cursor = a.cursor;
+            this.o.log.info(
+              `descida: ${a.aplicados} itens aplicados até o seq ${a.cursor} de ${resp.ultimo_seq}`,
+            );
+          }
+          if (ate > cursor) {
+            await avancarCursor(this.db, resp.origem_no_id, ate);
+            cursor = ate;
+          }
+          if (cursor >= resp.ultimo_seq || cursor <= atual.seq) return;
         }
       } catch (e) {
         this.o.log.erro(`descida: ${(e as Error).message}`);

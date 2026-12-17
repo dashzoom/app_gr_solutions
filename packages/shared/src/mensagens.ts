@@ -279,6 +279,8 @@ export const mensagens = {
     itens: z.array(itemSync),
     /** Maior seq a descer no pai: se passar do último item, há mais. */
     ultimo_seq: z.number().int().nonnegative(),
+    /** Até onde o pai leu para esta resposta (o filtro de escopo pode tirar itens). */
+    ate_seq: z.number().int().nonnegative().optional(),
   }),
 
   /** Aviso do pai aos filhos: há itens a descer até ultimo_seq. */

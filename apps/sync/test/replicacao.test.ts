@@ -3,7 +3,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { semear } from '../../core/test/semente.js';
 import { DescidaFilho, DescidaPai, RecepcaoFilhos, Subida } from '../src/agente.js';
-import { aplicar, cursor, itensDescida } from '../src/banco.js';
+import { aplicar, cursor, destinoDoNo, itensDescida } from '../src/banco.js';
 import { BrokerMemoria } from './broker.js';
 
 // Dois bancos do Postgres de desenvolvimento (npm run db:up): uma unidade e uma estação.
@@ -63,6 +63,12 @@ describe.skipIf(!disponivel)('replicação estação ⇄ unidade', () => {
     unidade = await banco(NO_UNIDADE, 'unidade');
     estacao = await banco(NO_ESTACAO, 'estacao');
     await semear(unidade); // cadastro da unidade: gravação local, vai para o outbox a descer
+    // O nó da estação é a "acido" (como o envase-estacao-mqtt registra na instalação).
+    await unidade.query(
+      `insert into no_sistema (id, tipo, unidade_id, estacao_codigo)
+       select $1, 'estacao', id, 'acido' from unidade where codigo = 'u1'`,
+      [NO_ESTACAO],
+    );
   });
 
   afterAll(async () => {
@@ -83,13 +89,11 @@ describe.skipIf(!disponivel)('replicação estação ⇄ unidade', () => {
     const total = await conta(unidade, 'select count(*) as n from sync_outbox where desce');
     expect(total).toBeGreaterThan(20);
     expect(await cursor(estacao, NO_UNIDADE)).toBe(
-      Number((await um(unidade, 'select max(seq) as s from sync_outbox')).s),
+      Number((await um(unidade, 'select max(seq) as s from sync_outbox where desce')).s),
     );
     for (const t of [
       'unidade',
       'estacao',
-      'usuario',
-      'atribuicao',
       'produto',
       'ordem_producao',
       'valvula',
@@ -104,12 +108,76 @@ describe.skipIf(!disponivel)('replicação estação ⇄ unidade', () => {
       `select nome, versao, origem_no_id from usuario where codigo = 'C100'`,
     );
     expect(u).toEqual({ nome: 'Ana', versao: '1', origem_no_id: NO_UNIDADE });
+    // Usuários e atribuições só onde valem: a Bia opera na alcalinos e não desce para a acido.
+    const nomes = (await estacao.query('select nome from usuario order by nome')).rows;
+    expect(nomes.map((l) => l.nome)).toEqual(['Ana', 'Caio', 'Duda']);
+    expect(await conta(estacao, 'select count(*) as n from atribuicao')).toBe(3);
     // O que veio do pai não volta para ele, e a estação não tem filhos: outbox vazio.
     expect(await conta(estacao, 'select count(*) as n from sync_outbox')).toBe(0);
   });
 
+  it('escopo da descida: quem ganha acesso depois chega; nó sem registro não recebe usuários; ninguém pede pelo outro', async () => {
+    const BIA = '0190a000-0000-7000-8000-000000000011';
+    const ACIDO = '0190a000-0000-7000-8000-000000000003';
+    const broker = new BrokerMemoria();
+    const pai = new DescidaPai(unidade, broker.cliente(), NO_UNIDADE, 'u1');
+    await pai.iniciar();
+    const filho = new DescidaFilho(estacao, broker.cliente(), NO_ESTACAO, 'u1', { lote: 3 });
+    await filho.puxar();
+    expect(await conta(estacao, `select count(*) as n from usuario where id = $1`, [BIA])).toBe(0);
+
+    // Mudanças de quem não vale aqui não descem, mas o cursor anda.
+    await unidade.query(`update usuario set nome = 'Bia S.' where id = $1`, [BIA]);
+    await filho.puxar();
+    expect(await cursor(estacao, NO_UNIDADE)).toBe(
+      Number((await um(unidade, 'select max(seq) as s from sync_outbox where desce')).s),
+    );
+    expect(await conta(estacao, `select count(*) as n from usuario where id = $1`, [BIA])).toBe(0);
+
+    // A Bia ganha um papel na acido: desce a atribuição e o usuário (como está agora).
+    const papel = (await um(unidade, `select id from papel where nome = 'Operador'`)).id;
+    await unidade.query(
+      `insert into atribuicao (usuario_id, papel_id, escopo_tipo, escopo_id) values ($1, $2, 'estacao', $3)`,
+      [BIA, papel, ACIDO],
+    );
+    await filho.puxar();
+    expect((await um(estacao, `select nome from usuario where id = $1`, [BIA]))?.nome).toBe(
+      'Bia S.',
+    );
+    expect(
+      await conta(estacao, `select count(*) as n from atribuicao where usuario_id = $1`, [BIA]),
+    ).toBe(1);
+
+    // Nó sem registro: o resto desce, usuários e atribuições não.
+    const outro = '0190a000-0000-7000-8000-0000000000e9';
+    const pedido = (no: string) => ({
+      ts: Date.now(),
+      msg_id: crypto.randomUUID(),
+      no_id: no,
+      desde_seq: 0,
+      limite: 1000,
+    });
+    const r = (await pai.responder(pedido(outro), `sync/resp/${outro}`)) as {
+      itens: { entidade: string }[];
+      ate_seq: number;
+      ultimo_seq: number;
+    };
+    expect(r.itens.length).toBeGreaterThan(10);
+    expect(r.itens.some((i) => i.entidade === 'usuario' || i.entidade === 'atribuicao')).toBe(
+      false,
+    );
+    expect(r.ate_seq).toBe(r.ultimo_seq);
+    // Pedido em nome de outro nó, com a resposta no próprio tópico: recusado.
+    await expect(pai.responder(pedido(NO_ESTACAO), `sync/resp/${outro}`)).rejects.toThrow(
+      /tópico de resposta/,
+    );
+    pai.parar();
+  });
+
   it('aplicar de novo é inofensivo, e uma alteração na unidade desce com a versão nova', async () => {
-    const { itens } = await itensDescida(unidade, 0, 1000);
+    const destino = await destinoDoNo(unidade, NO_ESTACAO);
+    expect(destino).toMatchObject({ estacaoId: '0190a000-0000-7000-8000-000000000003' });
+    const { itens } = await itensDescida(unidade, 0, 1000, destino);
     const r = await aplicar(estacao, NO_UNIDADE, 'pai', itens);
     expect(r.aplicados).toBe(0);
     // Mesmo sem o cursor (reaplicação forçada), a versão igual não sobrescreve.

@@ -62,18 +62,133 @@ export async function marcarSubidos(db: Pick<pg.Pool, 'query'>, ateSeq: number):
   return r.rowCount ?? 0;
 }
 
-/** Itens a descer aos filhos depois de desdeSeq, e o maior seq a descer. */
+/** A estação de um nó filho (registrado por envase-estacao-mqtt), para filtrar a descida. */
+export type Destino = { estacaoId: string; unidadeId: string };
+
+/** A estação do nó, pelo código registrado; null se o nó não está registrado (ou a estação). */
+export async function destinoDoNo(
+  db: Pick<pg.Pool, 'query'>,
+  noId: string,
+): Promise<Destino | null> {
+  const r = await db.query<{ estacao_id: string; unidade_id: string }>(
+    `select e.id as estacao_id, e.unidade_id
+       from no_sistema n
+       join estacao e on e.unidade_id = n.unidade_id and e.codigo = n.estacao_codigo
+                     and e.excluido_em is null
+      where n.id = $1 and n.tipo = 'estacao' and n.excluido_em is null`,
+    [noId],
+  );
+  const l = r.rows[0];
+  return l ? { estacaoId: l.estacao_id, unidadeId: l.unidade_id } : null;
+}
+
+/** Entidades que descem só para as estações onde valem. */
+const SO_ONDE_VALE = new Set(['usuario', 'atribuicao']);
+
+/**
+ * Itens a descer depois de desdeSeq, o maior seq a descer e até onde o lote foi lido
+ * (ateSeq: o filho avança o cursor até ele, mesmo se o filtro tirou itens). Com destino,
+ * usuários e atribuições vão só para onde valem; 'desconhecido' (nó sem registro) não
+ * recebe nenhum.
+ */
 export async function itensDescida(
   db: Pick<pg.Pool, 'query'>,
   desdeSeq: number,
   limite: number,
-): Promise<{ itens: ItemSync[]; ultimoSeq: number }> {
+  destino: Destino | 'desconhecido' | null = null,
+): Promise<{ itens: ItemSync[]; ultimoSeq: number; ateSeq: number }> {
   const r = await db.query<LinhaOutbox>(
     `select seq, entidade, registro_id, operacao, versao, payload from sync_outbox
       where desce and seq > $1 order by seq limit $2`,
     [desdeSeq, limite],
   );
-  return { itens: r.rows.map(paraItem), ultimoSeq: await ultimoSeqDescida(db) };
+  const ultimoSeq = await ultimoSeqDescida(db);
+  const ateSeq = r.rows.length < limite ? ultimoSeq : Number(r.rows.at(-1)!.seq);
+  let itens = r.rows.map(paraItem);
+  if (destino === 'desconhecido') itens = itens.filter((i) => !SO_ONDE_VALE.has(i.entidade));
+  else if (destino) itens = await soOndeVale(db, itens, destino);
+  return { itens, ultimoSeq, ateSeq: Math.max(ateSeq, desdeSeq) };
+}
+
+/**
+ * Usuários com alguma atribuição que vale no destino, e as atribuições do destino. Antes de
+ * cada atribuição ativa vai o usuário como está agora (com o seq dela): quem ganha acesso
+ * depois chega à estação mesmo que os itens antigos dele já tenham passado.
+ */
+async function soOndeVale(
+  db: Pick<pg.Pool, 'query'>,
+  itens: ItemSync[],
+  d: Destino,
+): Promise<ItemSync[]> {
+  const vale = (tipo: unknown, escopo: unknown) =>
+    tipo === 'global' ||
+    (tipo === 'unidade' && escopo === d.unidadeId) ||
+    (tipo === 'estacao' && escopo === d.estacaoId);
+  const ids = new Set<string>();
+  for (const i of itens) {
+    if (i.entidade === 'usuario') ids.add(i.registro_id);
+    if (i.entidade === 'atribuicao') ids.add(String(i.payload.usuario_id));
+  }
+  if (!ids.size) return itens;
+  const validos = new Set(
+    (
+      await db.query<{ usuario_id: string }>(
+        `select distinct usuario_id from atribuicao
+          where usuario_id = any($1::uuid[]) and excluido_em is null
+            and (escopo_tipo = 'global' or (escopo_tipo = 'unidade' and escopo_id = $2)
+                 or (escopo_tipo = 'estacao' and escopo_id = $3))`,
+        [[...ids], d.unidadeId, d.estacaoId],
+      )
+    ).rows.map((l) => l.usuario_id),
+  );
+  const atuais = new Map(
+    (
+      await db.query<{ id: string; versao: string; payload: Record<string, unknown> }>(
+        'select id, versao, to_jsonb(u) as payload from usuario u where id = any($1::uuid[])',
+        [[...validos]],
+      )
+    ).rows.map((l) => [l.id, l]),
+  );
+  const saida: ItemSync[] = [];
+  const noLote = new Set<string>();
+  for (const i of itens) {
+    if (i.entidade === 'usuario') {
+      if (validos.has(i.registro_id)) {
+        saida.push(i);
+        noLote.add(i.registro_id);
+      }
+    } else if (i.entidade === 'atribuicao') {
+      if (!vale(i.payload.escopo_tipo, i.payload.escopo_id)) continue;
+      const u = atuais.get(String(i.payload.usuario_id));
+      if (!i.payload.excluido_em && u && !noLote.has(u.id)) {
+        saida.push({
+          seq: i.seq,
+          entidade: 'usuario',
+          registro_id: u.id,
+          operacao: 'UPDATE',
+          versao: Number(u.versao),
+          payload: u.payload,
+        });
+        noLote.add(u.id);
+      }
+      saida.push(i);
+    } else saida.push(i);
+  }
+  return saida;
+}
+
+/** Avança o cursor do remetente até seq (o lote filtrado que veio sem os últimos itens). */
+export async function avancarCursor(
+  db: Pick<pg.Pool, 'query'>,
+  remetente: string,
+  seq: number,
+): Promise<void> {
+  await db.query(
+    `insert into sync_cursor (origem_no_id, ultimo_seq) values ($1, $2)
+     on conflict (origem_no_id) do update set ultimo_seq = greatest(sync_cursor.ultimo_seq, $2),
+                                              atualizado_em = now()`,
+    [remetente, seq],
+  );
 }
 
 export async function ultimoSeqDescida(db: Pick<pg.Pool, 'query'>): Promise<number> {
@@ -151,13 +266,16 @@ export async function aplicar(
       'select ultimo_seq from sync_cursor where origem_no_id = $1 for update',
       [remetente],
     );
-    let atual = Number(r.rows[0]!.ultimo_seq);
+    // Pula o que veio antes do cursor; no mesmo lote, seq repetido (o usuário que vai junto
+    // da atribuição) é aplicado.
+    const inicio = Number(r.rows[0]!.ultimo_seq);
+    let atual = inicio;
     const regras = await c.query<{ entidade: string }>('select entidade from sync_entidade');
     const permitidas = new Set(regras.rows.map((l) => l.entidade));
     let aplicados = 0;
     let ignorados = 0;
     for (const it of itens) {
-      if (it.seq <= atual) {
+      if (it.seq <= inicio) {
         ignorados++;
         continue;
       }
@@ -174,7 +292,7 @@ export async function aplicar(
       );
       if (u.rowCount) aplicados++;
       else ignorados++;
-      atual = it.seq;
+      atual = Math.max(atual, it.seq);
     }
     await c.query(
       'update sync_cursor set ultimo_seq = $2, atualizado_em = now() where origem_no_id = $1',

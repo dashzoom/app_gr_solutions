@@ -44,3 +44,22 @@ if [ -z "${SEM_RELOAD:-}" ]; then
   systemctl reload mosquitto 2>/dev/null || systemctl restart mosquitto
 fi
 echo "estação $ESTACAO cadastrada no broker da unidade ($USUARIO)"
+
+# O nó da estação no banco da unidade: a descida do sync manda a ele só os usuários e as
+# atribuições que valem nessa estação.
+if [ -f $ETC_ENVASE/db.env ] && command -v psql > /dev/null; then
+  (
+    set -a
+    # shellcheck disable=SC1091
+    . $ETC_ENVASE/db.env
+    set +a
+    psql "$DATABASE_URL" -q -v ON_ERROR_STOP=1 -v no="$NO_ID" -v est="$ESTACAO" -v un="$UNIDADE" <<'SQL'
+insert into no_sistema (id, tipo, unidade_id, estacao_codigo)
+select :'no'::uuid, 'estacao', u.id, :'est' from unidade u where u.codigo = :'un' and u.excluido_em is null
+on conflict (id) do update
+  set tipo = 'estacao', unidade_id = excluded.unidade_id, estacao_codigo = excluded.estacao_codigo,
+      excluido_em = null;
+SQL
+  )
+  echo "nó $NO_ID registrado como a estação $ESTACAO"
+fi

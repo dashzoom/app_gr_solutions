@@ -318,6 +318,11 @@ Material Symbols servidos localmente: a IHM fica sem internet). O Chromium do qu
   de host (`AGENTE_URL`), e Gerenciamento, que abre
   `GERENCIAMENTO_URL` (a tela de administração da unidade, fases F3/F4) ou avisa que ainda não está
   instalada.
+- Cancelar envase (na consulta de envases): motivo, depois PIN e senha de quem tem `envase.cancelar`
+  na estação. A tela pede ao core por MQTT 5 com resposta (`.../core/supervisor`, só no broker
+  local); o core confere, marca a produção como cancelada, audita e volta o contador da OP. O
+  teclado tem ⇧ para minúsculas.
+- O core audita a entrada, a recusa e a saída do operador e a conclusão da OP.
 - O leitor USB também digita como teclado no Chromium: a página descarta as teclas, para um Enter do
   leitor não apertar um botão.
 - Do banco local: o nome da estação e os envases do dia. Com o core parado ou a conexão caída, uma
@@ -347,6 +352,14 @@ operação"; no notebook, pela VPN, em `http://192.168.11.254:8090/`.
   Administrador da unidade, que troca a senha no primeiro acesso. À mão:
   `node apps/gestao/dist/admin.js` com `UNIDADE` e `DATABASE_URL`.
 - Ninguém desativa a si mesmo, nem tira os próprios papéis ou a própria senha.
+- Papéis: criar, alterar e excluir (só sem usuários). Quem edita só marca ou desmarca as
+  permissões que tem, e só dá ou tira papéis cujas permissões tem; papel usado no escopo global
+  não se altera na unidade; ninguém tira de si o acesso aos usuários.
+- Relatórios (`relatorio.ver`): totais do período, agrupados por dia, estação, produto,
+  embalagem, operador ou OP; lista dos envases; a OP com planejado × feito e consumido; CSV para o
+  Excel em português (`;`, vírgula decimal).
+- Auditoria (`auditoria.ver`, dos administradores): logins, alterações e ações de supervisor, do
+  gerenciamento e das estações (que sobem pelo sync), com o que mudou em cada registro.
 
 ```bash
 npm run build -w @envase/gestao
@@ -370,6 +383,12 @@ Replica o banco entre a estação e a unidade pelo MQTT; o papel sai de `no_loca
   recebe a carga inteira, por isso o outbox da unidade não é podado.
 - Só entidades de `sync_entidade` são aceitas. O que a unidade recebe de uma estação entra no outbox
   dela para subir ao global, e não desce.
+- Usuários e atribuições descem só para onde valem: a unidade acha a estação do nó em
+  `no_sistema` (registrada pelo `envase-estacao-mqtt` na instalação) e manda os usuários com
+  atribuição global, da unidade ou daquela estação. Com cada atribuição vai o usuário como está
+  agora, para quem ganha acesso depois. Nó sem registro recebe o resto, sem usuários. A resposta
+  traz `ate_seq` (até onde leu) e só vai ao tópico do próprio nó, então uma estação não pede pela
+  outra.
 
 Configuração: `UNIDADE`, `DATABASE_URL`, `MQTT_*`.
 
