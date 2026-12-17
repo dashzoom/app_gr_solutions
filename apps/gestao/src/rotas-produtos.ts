@@ -50,7 +50,7 @@ const ROTULOS_PRODUTO = {
   descricao: 'Descrição',
   tipo: 'Tipo',
   unidade_medida: 'Unidade de medida',
-  peso_nominal: 'Peso nominal',
+  peso_nominal: 'Peso (kg)',
 };
 
 const formComponente = z.object({
@@ -61,8 +61,9 @@ const formComponente = z.object({
 /** Explicação de cada tipo, no formulário e na lista. */
 const AJUDA_TIPO: Record<TipoProduto, string> = {
   granel: 'Matéria-prima a granel: o que fica na válvula e é envasado (em kg).',
-  acabado: 'Produto final envasado: o produto da OP, com a estrutura de granel e embalagem.',
-  embalagem: 'Frasco, bombona ou balde; o peso nominal é a capacidade em kg.',
+  acabado:
+    'Produto final envasado: o produto da OP, com a estrutura de granel e embalagem. O peso é o peso alvo do envase (setpoint do DA-300); o código é o que o operador lê para validar o produto.',
+  embalagem: 'Frasco, bombona ou balde; o peso é o da embalagem vazia (frasco no DA-300).',
   outro: 'Outros itens (rótulo, tampa) que podem entrar na estrutura.',
 };
 

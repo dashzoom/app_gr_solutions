@@ -7,7 +7,6 @@ import type {
   EstadoEstacao,
   ItemEstrutura,
   Operador,
-  ProdutoNaValvula,
   Producoes,
   Produto,
   Reservas,
@@ -55,13 +54,14 @@ interface Contexto {
   /** O que o ERP planejou para a OP; null na OP manual. */
   plano: EstadoEstacao['op_plano'];
   kgNaOp: number;
+  /** O produto acabado (o da OP): é o que o operador confirma no campo Produto. */
+  acabado: Produto | null;
+  produtoConfirmado: boolean;
+  /** O granel da estrutura do acabado (ou da OP) e a válvula daqui que o tem. */
   produto: Produto | null;
   valvula: Valvula | null;
-  produtoConfirmado: boolean;
   embalagem: Produto | null;
   embalagemConfirmada: boolean;
-  /** Produtos para o operador escolher. */
-  opcoesProduto: ProdutoNaValvula[];
   opPendente: string | null;
   envasesNaOp: number;
   /** Campo que o operador tocou: a próxima leitura vai para ele. */
@@ -78,12 +78,12 @@ const contextoVazio = (): Contexto => ({
   estrutura: null,
   plano: null,
   kgNaOp: 0,
+  acabado: null,
+  produtoConfirmado: false,
   produto: null,
   valvula: null,
-  produtoConfirmado: false,
   embalagem: null,
   embalagemConfirmada: false,
-  opcoesProduto: [],
   opPendente: null,
   envasesNaOp: 0,
   selecionado: null,
@@ -127,13 +127,17 @@ const semChave = <T extends object>(o: T, k: keyof T): T => {
 
 /**
  * Ciclo de envase da estação (seção "Fluxos de dados" do doc):
- * crachá → OP (com reserva na unidade; produto e embalagem vêm da estrutura) → confirmação
- * do produto e da embalagem (conforme os parâmetros) → setpoint e frasco no DA-300 →
- * Comando = 1 no CLP. Liberada, a estação fica assim: o operador envasa no DA-300 quantas
- * vezes precisar, e cada envase é registrado (produção, consumos e etiqueta com o UUID).
+ * crachá → OP (com reserva na unidade; o produto acabado é o da OP, e o granel, a válvula e a
+ * embalagem vêm da estrutura) → confirmação do produto acabado (leitura do código dele) e da
+ * embalagem, conforme os parâmetros → no DA-300, setpoint = peso do acabado e frasco = peso da
+ * embalagem → Comando = 1 no CLP. Liberada, a estação fica assim: o operador envasa no DA-300
+ * quantas vezes precisar, e cada envase é registrado (produção, consumos e etiqueta com o UUID).
  *
- * OP fora da integração: o operador aceita como OP manual, escolhe um produto das válvulas
- * da estação e lê a embalagem.
+ * OP fora da integração: o operador aceita como OP manual e lê o produto acabado (da estação);
+ * a estrutura dele diz o granel (numa válvula daqui) e a embalagem.
+ *
+ * OP lida ou escolhida errada: o operador cancela a OP na estação (com a autorização de um
+ * supervisor, se o parâmetro mandar); a reserva é liberada para outra estação.
  *
  * Depois do operador, OP, produto e embalagem podem vir em qualquer ordem: o operador toca
  * no campo que vai ler (selecionar) e cada leitura é validada com o que já foi lido. Cada
@@ -237,6 +241,22 @@ export class MotorEnvase {
     return r;
   }
 
+  /**
+   * Cancela a OP desta estação (lida ou escolhida errada) e libera a reserva. Com
+   * op.cancelar_exige_supervisor, pede PIN e senha de quem tem op.cancelar aqui.
+   */
+  async cancelarOp(p: {
+    motivo: string;
+    pin?: string;
+    senha?: string;
+  }): Promise<{ ok: boolean; texto: string }> {
+    let r = { ok: false, texto: 'Não deu para cancelar a OP: erro interno' };
+    await this.executar(async () => {
+      r = await this.aoCancelarOp(p);
+    });
+    return r;
+  }
+
   /** O operador tocou num campo: a próxima leitura do leitor vai para ele. */
   selecionar(campo: CampoLeitura | null): Promise<void> {
     return this.executar(async () => {
@@ -320,15 +340,12 @@ export class MotorEnvase {
       op: c.op && { codigo: c.op.codigo, descricao: c.op.descricao },
       op_manual: c.op?.manual ?? false,
       op_pendente: c.opPendente,
-      produto: c.produto && { codigo: c.produto.codigo, descricao: c.produto.descricao },
+      produto: c.acabado && { codigo: c.acabado.codigo, descricao: c.acabado.descricao },
       produto_confirmado: c.produtoConfirmado,
+      granel: c.produto && { codigo: c.produto.codigo, descricao: c.produto.descricao },
       embalagem: c.embalagem && { codigo: c.embalagem.codigo, descricao: c.embalagem.descricao },
       embalagem_confirmada: c.embalagemConfirmada,
-      opcoes_produto: c.opcoesProduto.map((o) => ({
-        codigo: o.produto.codigo,
-        descricao: o.produto.descricao,
-        valvula: o.valvula.nome,
-      })),
+      opcoes_produto: [],
       valvula: c.valvula && { id_global: c.valvula.id_global, nome: c.valvula.nome },
       reserva_offline: c.reservaOffline,
       setpoint: e.tipo === 'leitura' ? (this.balanca?.setpoint ?? null) : e.setpoint,
@@ -346,6 +363,7 @@ export class MotorEnvase {
         campo,
         ...e,
       })),
+      cancelar_op_supervisor: this.params['op.cancelar_exige_supervisor'],
       entradas: {
         operador: this.params['entrada.operador'],
         op: this.params['entrada.op'],
@@ -390,7 +408,7 @@ export class MotorEnvase {
     const c = this.ctx;
     if (!c.operador) return 'operador';
     if (!c.op) return 'op';
-    if (!c.produto || !c.produtoConfirmado) return 'produto';
+    if (!c.acabado || !c.produtoConfirmado) return 'produto';
     if (!c.embalagem || !c.embalagemConfirmada) return 'embalagem';
     return null;
   }
@@ -406,7 +424,7 @@ export class MotorEnvase {
     if (await this.cadastro.operador(valor)) candidatos.push('operador');
     if (await this.cadastro.op(valor)) candidatos.push('op');
     const p = await this.cadastro.produto(valor);
-    if (p?.tipo === 'granel') candidatos.push('produto');
+    if (p?.tipo === 'acabado') candidatos.push('produto');
     if (p?.tipo === 'embalagem') candidatos.push('embalagem');
     if (esperado && candidatos.includes(esperado)) return esperado;
     if (candidatos[0]) return candidatos[0];
@@ -537,20 +555,17 @@ export class MotorEnvase {
     const outra = await this.cadastro.programadaParaOutra(op.id);
     if (outra) return this.recusar('op', codigo, `OP ${codigo} programada para a estação ${outra}`);
 
-    // A estrutura diz o produto e a embalagem; o produto precisa estar numa válvula daqui.
+    // O acabado é o da OP (vai como setpoint); a estrutura diz o granel (numa válvula daqui)
+    // e a embalagem.
+    const acabado = await this.cadastro.produtoPorId(op.produto_final_id);
+    if (!acabado || !acabado.ativo) {
+      return this.recusar('op', codigo, `OP ${codigo}: produto acabado fora do cadastro`);
+    }
+    const semPesoAcabado = this.semPesoAcabado(acabado);
+    if (semPesoAcabado) return this.recusar('op', codigo, semPesoAcabado);
     const estrutura = await this.cadastro.estrutura(op.id);
-    const daEstacao = await this.cadastro.produtosDaEstacao();
-    const candidatos = daEstacao.filter((pv) => estrutura.some((p) => p.id === pv.produto.id));
-    if (!estrutura.some((p) => p.tipo === 'granel')) {
-      return this.recusar('op', codigo, `OP ${codigo} sem produto na estrutura`);
-    }
-    if (!candidatos.length) {
-      return this.recusar(
-        'op',
-        codigo,
-        `Nenhum produto da OP ${codigo} está nas válvulas desta estação`,
-      );
-    }
+    const granel = await this.granelDaEstrutura(estrutura, `OP ${codigo}`);
+    if (typeof granel === 'string') return this.recusar('op', codigo, granel);
 
     let offline = false;
     const r = await this.reservas.pedir(op.id);
@@ -572,18 +587,18 @@ export class MotorEnvase {
     const base = c.op ? semOp(c) : c;
     const erros = semChave(base.erros, 'op');
     const naOp = (p: Produto | null) => !!p && estrutura.some((e) => e.id === p.id);
-    let { produto, valvula, produtoConfirmado, embalagem, embalagemConfirmada } = base;
-    if (produto && !naOp(produto)) {
-      erros.produto = { valor: produto.codigo, motivo: `Não faz parte da OP ${codigo}` };
-      produto = valvula = null;
+    let { produtoConfirmado, embalagem, embalagemConfirmada } = base;
+    // Acabado lido antes da OP: vale se for o dela.
+    if (base.acabado && base.acabado.id !== acabado.id) {
+      erros.produto = {
+        valor: base.acabado.codigo,
+        motivo: `Não é o produto da OP ${codigo} (${acabado.codigo})`,
+      };
       produtoConfirmado = false;
     }
-    const unico = candidatos.length === 1 ? candidatos[0]! : null;
-    if (!produto && unico) {
-      produto = unico.produto;
-      valvula = unico.valvula;
-      produtoConfirmado = !this.params['op.confirmar_produto'];
-    }
+    produtoConfirmado =
+      (base.acabado?.id === acabado.id && produtoConfirmado) ||
+      !this.params['op.confirmar_produto'];
     if (embalagem && !naOp(embalagem)) {
       erros.embalagem = { valor: embalagem.codigo, motivo: `Não é a embalagem da OP ${codigo}` };
       embalagem = null;
@@ -591,7 +606,7 @@ export class MotorEnvase {
     }
     const embalagens = estrutura.filter((p) => p.tipo === 'embalagem');
     const daOp = embalagens.length === 1 ? embalagens[0]! : null;
-    const erroEmbalagem = !embalagem && daOp ? this.semPeso(daOp) : null;
+    const erroEmbalagem = !embalagem && daOp ? this.semPesoEmbalagem(daOp) : null;
     if (!embalagem && daOp && !erroEmbalagem) {
       embalagem = daOp;
       embalagemConfirmada = !this.params['op.confirmar_embalagem'];
@@ -601,13 +616,13 @@ export class MotorEnvase {
       op: { id: op.id, codigo: op.codigo, descricao: op.descricao, manual: false },
       reservaOffline: offline,
       estrutura,
-      plano: this.plano(op, estrutura),
+      plano: this.plano(op, estrutura, acabado),
       envasesNaOp: feitos.envases,
       kgNaOp: feitos.kg,
-      produto,
-      valvula,
+      acabado,
       produtoConfirmado,
-      opcoesProduto: produto ? [] : candidatos,
+      produto: granel.produto,
+      valvula: granel.valvula,
       embalagem,
       embalagemConfirmada,
       erros,
@@ -631,7 +646,7 @@ export class MotorEnvase {
       this.ctx.opPendente = null;
       return this.avisar('erro', 'Nenhum produto nas válvulas desta estação');
     }
-    // Produto e embalagem lidos antes da OP continuam valendo (já foram validados na estação).
+    // Acabado e embalagem lidos antes da OP continuam valendo (já foram validados na estação).
     const base = this.ctx.op ? semOp(this.ctx) : this.ctx;
     const feitos = await this.cadastro.envasesDaOp(codigo);
     this.ctx = {
@@ -640,35 +655,95 @@ export class MotorEnvase {
       kgNaOp: feitos.kg,
       op: { id: null, codigo, descricao: 'OP manual (fora da integração)', manual: true },
       opPendente: null,
-      opcoesProduto: base.produto ? [] : daEstacao,
       erros: semChave(base.erros, 'op'),
     };
     this.voltarLeitura();
     this.avisar(
       'aviso',
-      base.produto ? `OP ${codigo} manual` : `OP ${codigo} manual: escolha o produto`,
+      base.acabado ? `OP ${codigo} manual` : `OP ${codigo} manual: leia o produto acabado`,
     );
   }
 
+  /** Campo Produto: o código do produto acabado (o da OP, ou um da estação na OP manual). */
   private async lerProduto(codigo: string): Promise<void> {
     const c = this.ctx;
     const p = await this.cadastro.produto(codigo);
     if (!p || !p.ativo) return this.recusar('produto', codigo, `Produto ${codigo} não encontrado`);
-    if (p.tipo !== 'granel') {
-      return this.recusar('produto', codigo, `O código ${codigo} não é de um produto a granel`);
+    if (p.tipo !== 'acabado') {
+      return this.recusar('produto', codigo, `O código ${codigo} não é de um produto acabado`);
     }
-    if (c.estrutura && !c.estrutura.some((e) => e.id === p.id)) {
-      return this.recusar('produto', codigo, `${p.descricao} não faz parte da OP ${c.op!.codigo}`);
+    const mudou = c.acabado?.id !== p.id || !c.produtoConfirmado;
+    if (c.op && !c.op.manual) {
+      // OP da integração: o acabado, o granel e a válvula já vieram dela; aqui só confere.
+      if (c.acabado?.id !== p.id) {
+        return this.recusar(
+          'produto',
+          codigo,
+          `${p.descricao} não é o produto da OP ${c.op.codigo}` +
+            (c.acabado ? ` (${c.acabado.codigo})` : ''),
+        );
+      }
+      this.ctx = { ...c, produtoConfirmado: true };
+    } else {
+      const acabados = await this.cadastro.acabadosDaEstacao();
+      if (acabados.length && !acabados.includes(p.id)) {
+        return this.recusar('produto', codigo, `${p.descricao} não é produzido nesta estação`);
+      }
+      const semPeso = this.semPesoAcabado(p);
+      if (semPeso) return this.recusar('produto', codigo, semPeso);
+      const estrutura = await this.cadastro.estruturaProduto(p.id);
+      const granel = await this.granelDaEstrutura(estrutura, p.descricao);
+      if (typeof granel === 'string') return this.recusar('produto', codigo, granel);
+      // Embalagem lida antes: precisa ser a da estrutura do acabado (quando ela diz qual).
+      const embalagens = estrutura.filter((e) => e.tipo === 'embalagem');
+      let { embalagem, embalagemConfirmada, erros } = c;
+      if (embalagem && embalagens.length && !embalagens.some((e) => e.id === embalagem!.id)) {
+        erros = {
+          ...erros,
+          embalagem: { valor: embalagem.codigo, motivo: `Não é a embalagem de ${p.descricao}` },
+        };
+        embalagem = null;
+        embalagemConfirmada = false;
+      }
+      this.ctx = {
+        ...c,
+        acabado: p,
+        produtoConfirmado: true,
+        produto: granel.produto,
+        valvula: granel.valvula,
+        embalagem,
+        embalagemConfirmada,
+        erros,
+      };
     }
-    const v = await this.cadastro.valvulaComProduto(p.id);
-    if (!v) {
-      return this.recusar('produto', codigo, `${p.descricao} não está em nenhuma válvula daqui`);
-    }
-    const mudou = c.produto?.id !== p.id || !c.produtoConfirmado;
-    this.ctx = { ...c, produto: p, valvula: v, produtoConfirmado: true, opcoesProduto: [] };
     this.aceito('produto');
     if (mudou) this.voltarLeitura();
-    this.avisar('info', `${p.descricao} na válvula ${v.nome}`);
+    this.avisar(
+      'info',
+      `${p.descricao}: ${this.ctx.produto!.descricao} na válvula ${this.ctx.valvula!.nome}`,
+    );
+  }
+
+  /**
+   * O granel de uma estrutura (da OP ou do acabado) e a válvula ativa daqui que o tem hoje.
+   * Devolve o motivo da recusa se não houver, ou se houver mais de um, nas válvulas daqui.
+   */
+  private async granelDaEstrutura(
+    estrutura: Produto[],
+    de: string,
+  ): Promise<{ produto: Produto; valvula: Valvula } | string> {
+    const graneis = estrutura.filter((p) => p.tipo === 'granel');
+    if (!graneis.length) return `${de}: sem produto a granel na estrutura`;
+    const aqui: { produto: Produto; valvula: Valvula }[] = [];
+    for (const g of graneis) {
+      const v = await this.cadastro.valvulaComProduto(g.id);
+      if (v) aqui.push({ produto: g, valvula: v });
+    }
+    if (!aqui.length) return `${de}: o produto a granel não está em nenhuma válvula desta estação`;
+    if (aqui.length > 1) {
+      return `${de}: mais de um produto a granel nas válvulas daqui (${aqui.map((a) => a.produto.codigo).join(', ')})`;
+    }
+    return aqui[0]!;
   }
 
   private async lerEmbalagem(codigo: string): Promise<void> {
@@ -689,13 +764,27 @@ export class MotorEnvase {
         );
       }
     } else {
-      // Sem a OP da integração: se a estação tem embalagens vinculadas, só elas.
-      const daEstacao = await this.cadastro.embalagensDaEstacao();
-      if (daEstacao.length && !daEstacao.some((e) => e.id === p.id)) {
-        return this.recusar('embalagem', codigo, `${p.descricao} não é usada nesta estação`);
+      // Sem a OP da integração: a da estrutura do acabado, se ela diz qual; senão, se a
+      // estação tem embalagens vinculadas, só elas.
+      const doAcabado = c.acabado
+        ? (await this.cadastro.estruturaProduto(c.acabado.id)).filter((e) => e.tipo === 'embalagem')
+        : [];
+      if (doAcabado.length) {
+        if (!doAcabado.some((e) => e.id === p.id)) {
+          return this.recusar(
+            'embalagem',
+            codigo,
+            `${p.descricao} não é a embalagem de ${c.acabado!.descricao}`,
+          );
+        }
+      } else {
+        const daEstacao = await this.cadastro.embalagensDaEstacao();
+        if (daEstacao.length && !daEstacao.some((e) => e.id === p.id)) {
+          return this.recusar('embalagem', codigo, `${p.descricao} não é usada nesta estação`);
+        }
       }
     }
-    const erro = this.semPeso(p);
+    const erro = this.semPesoEmbalagem(p);
     if (erro) return this.recusar('embalagem', codigo, erro);
     const mudou = c.embalagem?.id !== p.id || !c.embalagemConfirmada;
     this.ctx = { ...c, embalagem: p, embalagemConfirmada: true };
@@ -704,11 +793,18 @@ export class MotorEnvase {
     this.avisar('info', `Embalagem ${p.descricao}`);
   }
 
-  /** Provisório até definir a receita: o setpoint é o peso nominal da embalagem. */
-  private semPeso(p: Produto): string | null {
+  /** O peso do acabado vai como setpoint (peso alvo) ao DA-300. */
+  private semPesoAcabado(p: Produto): string | null {
     return p.peso_nominal !== null && p.peso_nominal > 0
       ? null
-      : `Embalagem ${p.codigo} sem peso nominal cadastrado`;
+      : `Produto ${p.codigo} sem peso cadastrado (o peso alvo do envase)`;
+  }
+
+  /** O peso da embalagem vazia vai como frasco ao DA-300. */
+  private semPesoEmbalagem(p: Produto): string | null {
+    return p.peso_nominal !== null && p.peso_nominal > 0
+      ? null
+      : `Embalagem ${p.codigo} sem peso cadastrado (o peso do frasco)`;
   }
 
   private async aoEncerrarOp(): Promise<void> {
@@ -746,6 +842,95 @@ export class MotorEnvase {
     const progresso = this.progresso();
     this.terminarOp();
     this.avisar('info', `OP ${c.op.codigo} concluída: ${progresso}`);
+  }
+
+  private async aoCancelarOp(p: {
+    motivo: string;
+    pin?: string;
+    senha?: string;
+  }): Promise<{ ok: boolean; texto: string }> {
+    await this.carregarParametros();
+    const c = this.ctx;
+    if (!c.op) return { ok: false, texto: 'Nenhuma OP em andamento' };
+    let quem: Operador | null = c.operador;
+    if (this.params['op.cancelar_exige_supervisor']) {
+      if (!p.pin || !p.senha)
+        return { ok: false, texto: 'Precisa do PIN e da senha de um supervisor' };
+      const a = await this.autorizar(p.pin, p.senha, 'op.cancelar', {
+        entidade: 'ordem_producao',
+        registro_id: c.op.id,
+      });
+      if ('erro' in a) return { ok: false, texto: a.erro };
+      if (!a.permitido) {
+        return {
+          ok: false,
+          texto: `${a.usuario.nome}: sem permissão para cancelar OP nesta estação`,
+        };
+      }
+      quem = a.usuario;
+    }
+    if (c.op.id) await this.producoes.liberarReserva(c.op.id, quem?.id ?? null);
+    this.auditar({
+      acao: 'op.cancelar',
+      usuario_id: quem?.id ?? null,
+      entidade: 'ordem_producao',
+      registro_id: c.op.id,
+      depois: {
+        op_codigo: c.op.codigo,
+        op_manual: c.op.manual,
+        motivo: p.motivo,
+        envases_na_op: c.envasesNaOp,
+        operador: c.operador?.nome ?? null,
+      },
+    });
+    await this.producoes.evento('op_cancelada', {
+      op_codigo: c.op.codigo,
+      op_manual: c.op.manual,
+      motivo: p.motivo,
+      envases: c.envasesNaOp,
+      autorizado_por: quem?.id ?? null,
+    });
+    this.terminarOp();
+    const resto = c.envasesNaOp
+      ? `; ${c.envasesNaOp} envase(s) dela continuam registrados (cancele-os na consulta, se preciso)`
+      : '';
+    const texto = `OP ${c.op.codigo} cancelada nesta estação${resto}`;
+    this.avisar(c.envasesNaOp ? 'aviso' : 'info', texto);
+    return { ok: true, texto };
+  }
+
+  /**
+   * Autorização por PIN e senha (supervisor). As tentativas erradas contam junto com as do PIN
+   * do operador e travam a identificação por PIN por um tempo.
+   */
+  private async autorizar(
+    pin: string,
+    senha: string,
+    permissao: string,
+    alvo: { entidade: string; registro_id: string | null },
+  ): Promise<{ erro: string } | { usuario: Operador; permitido: boolean }> {
+    const agora = this.o.agora();
+    if (agora < this.pinTravadoAte) {
+      const s = Math.ceil((this.pinTravadoAte - agora) / 1000);
+      return { erro: `Muitas tentativas erradas: tente de novo em ${s} s` };
+    }
+    const u = await this.cadastro.operadorPorPin(pin);
+    if (!u || !u.ativo || !(await conferirSenha(senha, u.senha_hash))) {
+      if (++this.pinFalhas >= PIN_TENTATIVAS) {
+        this.pinFalhas = 0;
+        this.pinTravadoAte = agora + PIN_ESPERA_MS;
+      }
+      this.auditar({
+        acao: 'supervisor.recusado',
+        usuario_id: u?.id ?? null,
+        ...alvo,
+        depois: { lido: `PIN ${pin}`, motivo: 'PIN ou senha inválidos' },
+      });
+      return { erro: 'PIN ou senha inválidos' };
+    }
+    this.pinFalhas = 0;
+    const { senha_hash: _, ...usuario } = u;
+    return { usuario, permitido: await this.cadastro.temPermissao(u.id, permissao) };
   }
 
   /** Sai da OP (no modo por_op, o operador sai junto). */
@@ -790,6 +975,7 @@ export class MotorEnvase {
     return !!(
       c.operador &&
       c.op &&
+      c.acabado &&
       c.produto &&
       c.valvula &&
       c.produtoConfirmado &&
@@ -803,13 +989,14 @@ export class MotorEnvase {
   private plano(
     op: { quantidade: number; data_prevista: Date | null; lote_codigo: string | null },
     estrutura: ItemEstrutura[],
+    acabado: Produto,
   ): EstadoEstacao['op_plano'] {
     const produtos = estrutura.filter((e) => e.tipo === 'granel');
     const embalagens = estrutura.filter((e) => e.tipo === 'embalagem');
     const soma = (l: ItemEstrutura[]) =>
       l.length ? l.reduce((t, e) => t + e.quantidade, 0) : null;
     const envases = soma(embalagens) ?? (op.quantidade > 0 ? op.quantidade : null);
-    const peso = embalagens.length === 1 ? embalagens[0]!.peso_nominal : null;
+    const peso = acabado.peso_nominal;
     return {
       envases_previstos: envases,
       kg_previsto: soma(produtos) ?? (envases !== null && peso ? envases * peso : null),
@@ -853,12 +1040,12 @@ export class MotorEnvase {
     }
     if (e.tipo === 'leitura') {
       if (this.preparoFalhou) return;
-      const setpoint = this.ctx.embalagem!.peso_nominal!;
-      // Provisório: frasco = equipamento_envase.parametros.valor_frasco (0 se ausente).
-      const frasco = Number((await this.cadastro.parametrosEnvase()).valor_frasco ?? 0);
+      // Peso alvo = o do produto acabado; frasco = o da embalagem vazia.
+      const setpoint = this.ctx.acabado!.peso_nominal!;
+      const frasco = this.ctx.embalagem!.peso_nominal!;
       this.etapa = { tipo: 'preparando', setpoint, frasco, desde: this.o.agora() };
       this.saidas.setpoint(setpoint, frasco);
-      this.avisar('info', `Preparando o DA-300: ${setpoint} kg`);
+      this.avisar('info', `Preparando o DA-300: ${setpoint} kg, frasco ${frasco} kg`);
     }
     const p = this.etapa;
     const b = this.balanca;
@@ -882,6 +1069,7 @@ export class MotorEnvase {
     const c = this.ctx;
     const op = c.op!;
     const produto = c.produto!;
+    const acabado = c.acabado!;
     const embalagem = c.embalagem!;
     const fora_tolerancia = r.peso_alto ? 'alto' : r.peso_baixo ? 'baixo' : null;
     const id = await this.producoes.registrar({
@@ -914,8 +1102,10 @@ export class MotorEnvase {
       producao_id: id,
       op: op.codigo,
       op_manual: op.manual ? 'sim' : 'não',
-      produto: produto.codigo,
-      produto_descricao: produto.descricao,
+      produto: acabado.codigo,
+      produto_descricao: acabado.descricao,
+      granel: produto.codigo,
+      granel_descricao: produto.descricao,
       embalagem: embalagem.codigo,
       embalagem_descricao: embalagem.descricao,
       peso_envasado: r.peso_envasado,
@@ -991,7 +1181,7 @@ export class MotorEnvase {
    */
   private comandoClp(): { sistema: Omit<Sistema, 'lifebit'> } {
     const c = this.ctx;
-    const produtoOk = !!(c.op && c.produto && c.valvula && c.produtoConfirmado);
+    const produtoOk = !!(c.op && c.acabado && c.produto && c.valvula && c.produtoConfirmado);
     return {
       sistema: {
         validacao_operador: c.operador !== null,
@@ -1013,28 +1203,13 @@ export class MotorEnvase {
     pin: string;
     senha: string;
   }): Promise<{ ok: boolean; texto: string }> {
-    const agora = this.o.agora();
-    if (agora < this.pinTravadoAte) {
-      const s = Math.ceil((this.pinTravadoAte - agora) / 1000);
-      return { ok: false, texto: `Muitas tentativas erradas: tente de novo em ${s} s` };
-    }
-    const u = await this.cadastro.operadorPorPin(p.pin);
-    if (!u || !u.ativo || !(await conferirSenha(p.senha, u.senha_hash))) {
-      if (++this.pinFalhas >= PIN_TENTATIVAS) {
-        this.pinFalhas = 0;
-        this.pinTravadoAte = agora + PIN_ESPERA_MS;
-      }
-      this.auditar({
-        acao: 'supervisor.recusado',
-        usuario_id: u?.id ?? null,
-        entidade: 'producao',
-        registro_id: p.producaoId,
-        depois: { lido: `PIN ${p.pin}`, motivo: 'PIN ou senha inválidos' },
-      });
-      return { ok: false, texto: 'PIN ou senha inválidos' };
-    }
-    this.pinFalhas = 0;
-    if (!(await this.cadastro.temPermissao(u.id, 'envase.cancelar'))) {
+    const a = await this.autorizar(p.pin, p.senha, 'envase.cancelar', {
+      entidade: 'producao',
+      registro_id: p.producaoId,
+    });
+    if ('erro' in a) return { ok: false, texto: a.erro };
+    const u = a.usuario;
+    if (!a.permitido) {
       return { ok: false, texto: `${u.nome}: sem permissão para cancelar envase nesta estação` };
     }
     const c = await this.producoes.cancelar(p.producaoId);

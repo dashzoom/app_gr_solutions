@@ -6,8 +6,8 @@ update usuario set login = '1001', senha_hash = 'scrypt$16384$8$1$39bYVBhf6yM3+X
 update usuario set login = '1004', senha_hash = 'scrypt$16384$8$1$39bYVBhf6yM3+XZvIocykQ==$EC+bc3ZMNy/r0PADz2oaynPAGbhJIo9uTEa8eyLFT0s='
  where id = '0190a000-0000-7000-8000-000000000013' and login is null;
 insert into produto (id, unidade_id, codigo, descricao, tipo, peso_nominal) values
-  ('0190a000-0000-7000-8000-000000000023', '0190a000-0000-7000-8000-000000000001', 'E-20L', 'Bombona 20 L', 'embalagem', 20.000),
-  ('0190a000-0000-7000-8000-000000000024', '0190a000-0000-7000-8000-000000000001', 'P-FINAL20', 'Ácido 30% 20 L', 'acabado', null)
+  ('0190a000-0000-7000-8000-000000000023', '0190a000-0000-7000-8000-000000000001', 'E-20L', 'Bombona 20 L', 'embalagem', 0.900),
+  ('0190a000-0000-7000-8000-000000000024', '0190a000-0000-7000-8000-000000000001', 'P-FINAL20', 'Ácido 30% 20 L', 'acabado', 20.000)
   on conflict do nothing;
 insert into ordem_producao (id, unidade_id, codigo, produto_final_id, quantidade, status) values
   ('0190a000-0000-7000-8000-000000000031', '0190a000-0000-7000-8000-000000000001', 'OP2',
@@ -37,10 +37,10 @@ insert into estacao_embalagem (estacao_id, produto_id) values
 -- de 100 g e 1,500 kg, o produto na válvula 4 da acido e uma OP para cada embalagem.
 insert into produto (id, unidade_id, codigo, descricao, tipo, peso_nominal) values
   ('0190a000-0000-7000-8000-000000000050', '0190a000-0000-7000-8000-000000000001', 'P-TESTE', 'Produto de teste (bancada)', 'granel', null),
-  ('0190a000-0000-7000-8000-000000000051', '0190a000-0000-7000-8000-000000000001', 'E-100G', 'Frasco 100 g', 'embalagem', 0.100),
-  ('0190a000-0000-7000-8000-000000000052', '0190a000-0000-7000-8000-000000000001', 'E-1500G', 'Frasco 1,5 kg', 'embalagem', 1.500),
-  ('0190a000-0000-7000-8000-000000000053', '0190a000-0000-7000-8000-000000000001', 'P-TESTE-100G', 'Produto de teste 100 g', 'acabado', null),
-  ('0190a000-0000-7000-8000-000000000054', '0190a000-0000-7000-8000-000000000001', 'P-TESTE-1500G', 'Produto de teste 1,5 kg', 'acabado', null)
+  ('0190a000-0000-7000-8000-000000000051', '0190a000-0000-7000-8000-000000000001', 'E-100G', 'Frasco 100 g', 'embalagem', 0.010),
+  ('0190a000-0000-7000-8000-000000000052', '0190a000-0000-7000-8000-000000000001', 'E-1500G', 'Frasco 1,5 kg', 'embalagem', 0.060),
+  ('0190a000-0000-7000-8000-000000000053', '0190a000-0000-7000-8000-000000000001', 'P-TESTE-100G', 'Produto de teste 100 g', 'acabado', 0.100),
+  ('0190a000-0000-7000-8000-000000000054', '0190a000-0000-7000-8000-000000000001', 'P-TESTE-1500G', 'Produto de teste 1,5 kg', 'acabado', 1.500)
   on conflict do nothing;
 insert into valvula (id, clp_id, id_global, nome, estacao_id) values
   ('0190a000-0000-7000-8000-000000000057', '0190a000-0000-7000-8000-000000000002', 4, '101-Y-004',

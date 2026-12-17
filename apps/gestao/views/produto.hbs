@@ -24,9 +24,9 @@
     <label><span class="rotulo">Unidade de medida</span>
       <input class="campo" name="unidade_medida" value="{{valores.unidade_medida}}" maxlength="16" placeholder="kg no granel, un nos outros">
       <span class="ajuda block">Vazia: kg no granel, un nos demais.</span></label>
-    <label><span class="rotulo">Peso nominal (kg)</span>
+    <label><span class="rotulo">Peso (kg)</span>
       <input class="campo" name="peso_nominal" value="{{kg valores.peso_nominal}}" inputmode="decimal" placeholder="0,000">
-      <span class="ajuda block">Na embalagem, a capacidade (vira o setpoint do envase). No acabado, o peso de uma unidade.</span></label>
+      <span class="ajuda block">No acabado, o peso alvo do envase (vai como setpoint ao DA-300). Na embalagem, o peso dela vazia (vai como frasco).</span></label>
     <label class="flex items-center gap-3 sm:col-span-2"><input type="checkbox" name="ativo" {{#if valores.ativo}}checked{{/if}}><span class="font-semibold">Produto ativo</span><span class="text-sm suave">(inativo não aparece nas estações)</span></label>
     <div class="flex flex-wrap gap-2 sm:col-span-2">
       <button class="botao-primario"><span class="icone">save</span>Salvar</button>

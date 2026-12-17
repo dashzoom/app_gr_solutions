@@ -149,12 +149,14 @@ export async function ligarEntradas(
     const r = mensagens.supervisorPedido.safeParse(pedido);
     const resposta = !r.success
       ? { ok: false, texto: 'pedido inválido' }
-      : await motor.cancelarEnvase({
-          producaoId: r.data.producao_id,
-          motivo: r.data.motivo,
-          pin: r.data.pin,
-          senha: r.data.senha,
-        });
+      : r.data.acao === 'cancelar_op'
+        ? await motor.cancelarOp({ motivo: r.data.motivo, pin: r.data.pin, senha: r.data.senha })
+        : await motor.cancelarEnvase({
+            producaoId: r.data.producao_id,
+            motivo: r.data.motivo,
+            pin: r.data.pin,
+            senha: r.data.senha,
+          });
     if (!r.success) log.erro(`supervisor: ${r.error.message}`);
     return mensagens.supervisorResposta.parse({ ...envelope(), ...resposta });
   });

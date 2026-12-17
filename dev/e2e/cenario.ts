@@ -96,7 +96,7 @@ try {
   const ops = await (await fetch(web + '/api/opcoes/op')).json();
   const op3 = ops.opcoes?.find((o: { codigo: string }) => o.codigo === 'OP3')?.op;
   log('tela: OP3 na lista', JSON.stringify(op3));
-  for (const valor of ['OP3', 'P-ACIDO']) {
+  for (const valor of ['OP3', 'P-FINAL']) {
     log(`leitor: ${valor}`);
     await publicar('leitor/leitura', { tipo: 'desconhecido', valor });
     await new Promise((r) => setTimeout(r, 300));

@@ -71,12 +71,16 @@ export const estacaoEstadoSchema = z.object({
   op_manual: z.boolean(),
   /** Código lido que não é OP da integração, esperando o operador aceitar como OP manual. */
   op_pendente: z.string().nullable(),
-  /** O produto (da estrutura da OP ou lido) e se já foi confirmado. */
+  /** O produto acabado (o da OP, ou lido na OP manual) e se já foi confirmado (código lido). */
   produto: itemValidado.nullable(),
   produto_confirmado: z.boolean(),
+  /** O granel da estrutura, que sai pela válvula. */
+  granel: itemValidado.nullable(),
+  /** Parâmetro op.cancelar_exige_supervisor: a tela pede PIN e senha ao cancelar a OP. */
+  cancelar_op_supervisor: z.boolean(),
   embalagem: itemValidado.nullable(),
   embalagem_confirmada: z.boolean(),
-  /** Produtos para escolher na tela: os das válvulas da estação que valem para a OP. */
+  /** Sem uso (o produto acabado é lido ou escolhido na lista); fica vazio. */
   opcoes_produto: z.array(
     z.object({ codigo: z.string(), descricao: z.string(), valvula: z.string() }),
   ),
@@ -224,14 +228,24 @@ export const mensagens = {
   }),
 
   /** tela → core (MQTT 5 com resposta, só no broker local): ação que pede um supervisor. */
-  supervisorPedido: z.object({
-    ...envelope,
-    acao: z.literal('cancelar_envase'),
-    producao_id: z.uuid(),
-    motivo: z.string().trim().min(1).max(200),
-    pin: z.string().min(1).max(32),
-    senha: z.string().min(1).max(128),
-  }),
+  supervisorPedido: z.discriminatedUnion('acao', [
+    z.object({
+      ...envelope,
+      acao: z.literal('cancelar_envase'),
+      producao_id: z.uuid(),
+      motivo: z.string().trim().min(1).max(200),
+      pin: z.string().min(1).max(32),
+      senha: z.string().min(1).max(128),
+    }),
+    /** OP lida ou escolhida errada; PIN e senha só se o parâmetro pedir supervisor. */
+    z.object({
+      ...envelope,
+      acao: z.literal('cancelar_op'),
+      motivo: z.string().trim().min(1).max(200),
+      pin: z.string().min(1).max(32).optional(),
+      senha: z.string().min(1).max(128).optional(),
+    }),
+  ]),
 
   supervisorResposta: z.object({
     ...envelope,

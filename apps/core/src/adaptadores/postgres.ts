@@ -140,6 +140,33 @@ export class CadastroPg implements Cadastro {
     return p ? { ...p, peso_nominal: numero(p.peso_nominal) } : null;
   }
 
+  async produtoPorId(id: string): Promise<Produto | null> {
+    const r = await this.db.query<LinhaProduto>(
+      `select id, codigo, descricao, tipo, peso_nominal, ativo
+         from produto
+        where unidade_id = $1 and id = $2 and excluido_em is null`,
+      [this.id.unidadeId, id],
+    );
+    const p = r.rows[0];
+    return p ? { ...p, peso_nominal: numero(p.peso_nominal) } : null;
+  }
+
+  async estruturaProduto(produtoId: string): Promise<ItemEstrutura[]> {
+    const r = await this.db.query<LinhaProduto & { quantidade: string }>(
+      `select p.id, p.codigo, p.descricao, p.tipo, p.peso_nominal, p.ativo, e.quantidade
+         from produto_estrutura e join produto p on p.id = e.componente_id
+        where e.produto_id = $1 and e.excluido_em is null
+          and p.ativo and p.excluido_em is null
+        order by p.codigo`,
+      [produtoId],
+    );
+    return r.rows.map((p) => ({
+      ...p,
+      peso_nominal: numero(p.peso_nominal),
+      quantidade: Number(p.quantidade),
+    }));
+  }
+
   async estrutura(opId: string): Promise<ItemEstrutura[]> {
     const r = await this.db.query<LinhaProduto & { quantidade: string }>(
       `select p.id, p.codigo, p.descricao, p.tipo, p.peso_nominal, p.ativo, e.quantidade
@@ -241,14 +268,6 @@ export class CadastroPg implements Cadastro {
     return linha.estacao_id === this.id.estacaoId ? 'minha' : 'outra';
   }
 
-  async parametrosEnvase(): Promise<Record<string, unknown>> {
-    const r = await this.db.query<{ parametros: Record<string, unknown> }>(
-      `select parametros from equipamento_envase where estacao_id = $1 and excluido_em is null`,
-      [this.id.estacaoId],
-    );
-    return r.rows[0]?.parametros ?? {};
-  }
-
   async parametros(): Promise<Parametros> {
     const r = await this.db.query<{ chave: string; valor: unknown; da_estacao: boolean }>(
       `select chave, valor, estacao_id is not null as da_estacao
@@ -317,6 +336,14 @@ export class ProducoesPg implements Producoes {
         [opId, this.id.estacaoId],
       );
     });
+  }
+
+  async liberarReserva(opId: string, usuarioId: string | null): Promise<void> {
+    await this.db.query(
+      `update reserva_op set fim = now(), liberada_por = $3
+        where ordem_producao_id = $1 and estacao_id = $2 and fim is null and excluido_em is null`,
+      [opId, this.id.estacaoId, usuarioId],
+    );
   }
 
   async auditar(a: Auditoria): Promise<void> {

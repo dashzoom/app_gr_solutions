@@ -17,6 +17,8 @@ const estadoCore = {
   op_pendente: null,
   produto: null,
   produto_confirmado: false,
+  granel: null,
+  cancelar_op_supervisor: true,
   embalagem: null,
   embalagem_confirmada: false,
   opcoes_produto: [],
@@ -389,6 +391,27 @@ describe('servidor da tela', () => {
     const ok = await postar('/api/supervisor/cancelar', corpo);
     expect(ok.status).toBe(200);
     expect(await ok.json()).toEqual({ ok: true, texto: 'Envase da OP OP1 cancelado por Caio' });
+  });
+
+  it('cancelar a OP: com ou sem PIN e senha, conforme o core decidir', async () => {
+    expect((await postar('/api/supervisor/cancelar-op', {})).status).toBe(400);
+    const envelope = () => ({ ts: Date.now(), msg_id: crypto.randomUUID() });
+    mqtt.responder = () => ({
+      ...envelope(),
+      ok: false,
+      texto: 'Precisa do PIN e da senha de um supervisor',
+    });
+    const r403 = await postar('/api/supervisor/cancelar-op', { motivo: 'OP lida errada' });
+    expect(r403.status).toBe(403);
+    expect(mqtt.requisicoes.at(-1)).toMatchObject({
+      topico: topicos.coreSupervisor(estacao),
+      payload: { acao: 'cancelar_op', motivo: 'OP lida errada' },
+    });
+    mqtt.responder = () => ({ ...envelope(), ok: true, texto: 'OP OP1 cancelada nesta estação' });
+    const corpo = { motivo: 'OP lida errada', pin: '1003', senha: '1234' };
+    const ok = await postar('/api/supervisor/cancelar-op', corpo);
+    expect(ok.status).toBe(200);
+    expect(mqtt.requisicoes.at(-1)).toMatchObject({ payload: { acao: 'cancelar_op', ...corpo } });
   });
 
   it('broker fora: 503', async () => {

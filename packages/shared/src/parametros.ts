@@ -92,8 +92,9 @@ export const CATALOGO_PARAMETROS: DefinicaoParametro[] = [
   {
     chave: 'op.confirmar_produto',
     grupo: 'OP',
-    rotulo: 'Confirmar o produto da OP',
-    explicacao: 'OP da integração: o produto da estrutura precisa ser lido ou escolhido.',
+    rotulo: 'Confirmar o produto acabado da OP',
+    explicacao:
+      'OP da integração: o código do produto acabado da OP precisa ser lido ou escolhido.',
     tipo: 'booleano',
     padrao: true,
   },
@@ -110,6 +111,15 @@ export const CATALOGO_PARAMETROS: DefinicaoParametro[] = [
     grupo: 'OP',
     rotulo: 'Permitir OP manual',
     explicacao: 'Uma OP fora da integração pode ser envasada como OP manual.',
+    tipo: 'booleano',
+    padrao: true,
+  },
+  {
+    chave: 'op.cancelar_exige_supervisor',
+    grupo: 'OP',
+    rotulo: 'Cancelar OP só com supervisor',
+    explicacao:
+      'Cancelar a OP na estação (lida ou escolhida errada) pede PIN e senha de quem tem a permissão de cancelar OP. Desligado, o próprio operador cancela.',
     tipo: 'booleano',
     padrao: true,
   },

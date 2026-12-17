@@ -109,6 +109,8 @@ export interface Painel {
     /** 0 a 100, com plano. */
     pct: number | null;
     completa: boolean;
+    /** Cancelar a OP (lida ou escolhida errada) pede PIN e senha de um supervisor. */
+    cancelarComSupervisor: boolean;
   } | null;
   registros: { n: number; hora: string; peso: string; tempo: string; nivel: Nivel; id: string }[];
   hoje: { envases: string; kg: string } | null;
@@ -162,7 +164,7 @@ function equipamento(chave: Conector, nome: string, s: Status | undefined): Equi
 const LEITURAS: { tipo: TipoLeitura; titulo: string; icone: string; dica: string }[] = [
   { tipo: 'operador', titulo: 'Operador', icone: 'badge', dica: 'o crachá' },
   { tipo: 'op', titulo: 'Ordem de produção', icone: 'assignment', dica: 'a OP' },
-  { tipo: 'produto', titulo: 'Produto', icone: 'science', dica: 'o produto' },
+  { tipo: 'produto', titulo: 'Produto acabado', icone: 'science', dica: 'o produto acabado' },
   { tipo: 'embalagem', titulo: 'Embalagem', icone: 'inventory_2', dica: 'a embalagem' },
 ];
 
@@ -210,8 +212,8 @@ export function montarPainel(e: Entrada): Painel {
       codigo: v?.codigo ?? null,
       descricao: v?.descricao ?? null,
       extra:
-        l.tipo === 'produto' && est?.valvula && confirmado.produto
-          ? `Válvula ${est.valvula.nome}`
+        l.tipo === 'produto' && est?.valvula && item.produto
+          ? `Válvula ${est.valvula.nome}${est.granel ? ` · ${est.granel.descricao}` : ''}`
           : l.tipo === 'op' && est?.op_manual
             ? 'OP manual (fora da integração)'
             : l.tipo === 'op' && est?.reserva_offline
@@ -273,6 +275,7 @@ export function montarPainel(e: Entrada): Painel {
         : `${kg3.format(est.kg_na_op)} kg`,
       pct: previstos ? Math.min(100, Math.round((est.envases_na_op / previstos) * 100)) : null,
       completa: est.op_completa,
+      cancelarComSupervisor: est.cancelar_op_supervisor,
     };
   }
   const total = e.registros.length;

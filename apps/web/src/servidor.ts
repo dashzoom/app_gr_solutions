@@ -65,6 +65,11 @@ const pedidoCancelar = z.object({
   pin: z.string().trim().min(1).max(32),
   senha: z.string().min(1).max(128),
 });
+const pedidoCancelarOp = z.object({
+  motivo: z.string().trim().min(1).max(200),
+  pin: z.string().trim().min(1).max(32).optional(),
+  senha: z.string().min(1).max(128).optional(),
+});
 const pedidoPin = z.object({
   pin: z.string().trim().min(1).max(32),
   senha: z.string().min(1).max(128),
@@ -152,6 +157,29 @@ export function criarServidor(o: OpcoesServidor): Express {
     if (!v.success) return void res.status(502).json({ erro: 'resposta inválida do core' });
     if (!v.data.ok) return void res.status(403).json({ erro: v.data.texto });
     await o.tela.atualizarCadastro(); // o total do dia muda
+    res.json({ ok: true, texto: v.data.texto });
+  });
+
+  // Cancelar a OP da estação (lida ou escolhida errada): o core confere o parâmetro e, se ele
+  // pedir supervisor, PIN, senha e a permissão op.cancelar.
+  app.post('/api/supervisor/cancelar-op', async (req, res) => {
+    const r = pedidoCancelarOp.safeParse(req.body);
+    if (!r.success) return void res.status(400).json({ erro: 'informe o motivo' });
+    const pedido = mensagens.supervisorPedido.parse({
+      ts: Date.now(),
+      msg_id: uuidv7(),
+      acao: 'cancelar_op',
+      ...r.data,
+    });
+    const resposta = await o.mqtt.requisitar(topicos.coreSupervisor(o.estacao), pedido, {
+      topicoResposta: topicos.webResposta(o.estacao),
+      timeoutMs: o.timeoutSupervisorMs ?? 8000,
+    });
+    if (resposta === 'sem_resposta')
+      return void res.status(504).json({ erro: 'O core da estação não respondeu' });
+    const v = mensagens.supervisorResposta.safeParse(resposta);
+    if (!v.success) return void res.status(502).json({ erro: 'resposta inválida do core' });
+    if (!v.data.ok) return void res.status(403).json({ erro: v.data.texto });
     res.json({ ok: true, texto: v.data.texto });
   });
 

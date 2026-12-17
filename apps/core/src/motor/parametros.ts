@@ -15,7 +15,7 @@ export const esquemaParametros = z.object({
   'operador.identificacao': z.enum(['por_op', 'por_turno']).catch('por_op'),
   /** No modo por_turno, depois de quantas horas o crachá é pedido de novo (até haver turnos). */
   'operador.turno_horas': z.number().positive().catch(8),
-  /** OP da integração: o produto da estrutura precisa ser confirmado (lido ou escolhido). */
+  /** OP da integração: o produto acabado da OP precisa ser confirmado (código lido ou escolhido). */
   'op.confirmar_produto': z.boolean().catch(true),
   /** OP da integração: a embalagem da estrutura precisa ser confirmada (lida ou digitada). */
   'op.confirmar_embalagem': z.boolean().catch(true),
@@ -23,6 +23,8 @@ export const esquemaParametros = z.object({
   'op.bloquear_ao_completar': z.boolean().catch(true),
   /** OP fora da integração pode ser lida ou digitada e envasada como OP manual. */
   'op.permitir_manual': z.boolean().catch(true),
+  /** Cancelar a OP na estação pede PIN e senha de quem tem op.cancelar; false: o operador cancela. */
+  'op.cancelar_exige_supervisor': z.boolean().catch(true),
   /**
    * Como cada campo pode ser preenchido. Ex.: só o leitor em tudo (["leitor"]), ou a OP só
    * escolhida na lista das OPs prontas para esta estação (entrada.op = ["lista"]).

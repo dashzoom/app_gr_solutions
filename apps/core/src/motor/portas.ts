@@ -56,6 +56,9 @@ export interface Cadastro {
   operadorPorPin(pin: string): Promise<(Operador & { senha_hash: string | null }) | null>;
   op(codigo: string): Promise<OrdemProducao | null>;
   produto(codigo: string): Promise<Produto | null>;
+  produtoPorId(id: string): Promise<Produto | null>;
+  /** Componentes ativos da estrutura de um produto (produto_estrutura: granel, embalagem...). */
+  estruturaProduto(produtoId: string): Promise<ItemEstrutura[]>;
   /** Itens da estrutura da OP (produtos ativos). */
   estrutura(opId: string): Promise<ItemEstrutura[]>;
   /** Envases concluídos desta OP (pelo código) nesta estação. */
@@ -72,8 +75,6 @@ export interface Cadastro {
   programadaParaOutra(opId: string): Promise<string | null>;
   /** Reserva aberta da OP no banco local: desta estação, de outra, ou nenhuma. */
   reservaLocal(opId: string): Promise<'minha' | 'outra' | null>;
-  /** equipamento_envase.parametros da estação. */
-  parametrosEnvase(): Promise<Record<string, unknown>>;
   /** Parâmetros do processo (tabela parametro, unidade e estação). */
   parametros(): Promise<Parametros>;
   /** O usuário tem a permissão num escopo que cobre esta estação. */
@@ -120,6 +121,8 @@ export interface Producoes {
   evento(tipo: string, dados: Record<string, unknown>): Promise<void>;
   /** Marca a OP da integração como concluída e fecha a reserva desta estação. */
   concluirOp(opId: string): Promise<void>;
+  /** Fecha a reserva desta estação para a OP (cancelada aqui), registrando quem liberou. */
+  liberarReserva(opId: string, usuarioId: string | null): Promise<void>;
   auditar(a: Auditoria): Promise<void>;
   /** Cancela um envase concluído desta estação; null se não há (ou já cancelado). */
   cancelar(producaoId: string): Promise<{ op_codigo: string; peso_envasado: number | null } | null>;

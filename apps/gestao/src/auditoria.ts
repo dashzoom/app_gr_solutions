@@ -45,6 +45,7 @@ const ROTULOS_ACAO: Record<string, string> = {
   'operador.recusado': 'Operador recusado na estação',
   'op.concluir': 'Concluiu OP na estação',
   'envase.cancelar': 'Cancelou envase',
+  'op.cancelar': 'Cancelou OP na estação',
 };
 
 const ROTULOS_CAMPO: Record<string, string> = {

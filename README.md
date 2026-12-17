@@ -251,16 +251,19 @@ estação (com `op.confirmar_*` desligados, produto e embalagem vêm da estrutur
    `por_turno`, vale por `operador.turno_horas` e várias OPs seguem sem novo crachá.
 2. OP: na integração (existe, sem conclusão, status em `OP_STATUS_LIBERADOS`) e com a reserva
    concedida pela unidade (`u/{unidade}/op/reserva`, MQTT 5 com resposta; sem resposta, só OP já
-   reservada para esta estação). Produto e embalagem vêm da estrutura: os produtos da OP que estão nas
-   válvulas da estação (um só: já preenchido; vários: o operador escolhe na tela). Com
-   `op.confirmar_produto` / `op.confirmar_embalagem`, o operador confirma lendo, digitando ou
-   escolhendo o mesmo código.
+   reservada para esta estação). O **produto acabado** é o da OP (`produto_final_id`), e o granel e a
+   embalagem vêm da estrutura: o granel precisa estar numa válvula da estação (só um; dois graneis da
+   OP nas válvulas daqui recusam a OP). Com `op.confirmar_produto`, o operador **valida o produto lendo
+   o código do produto acabado** (o granel não é lido); com `op.confirmar_embalagem`, lê a embalagem.
+   Também dá para digitar ou escolher na lista, conforme `entrada.*`.
 3. OP fora da integração (`op.permitir_manual`): a tela pergunta; confirmada, vira OP manual (sem
-   reserva), o produto sai da lista dos produtos da estação e a embalagem é lida, digitada ou
-   escolhida (sem a OP da integração, só as embalagens vinculadas à estação em `estacao_embalagem`,
-   se houver).
-4. Tudo confirmado e sem bloqueio: o core manda setpoint e frasco ao DA-300 e, quando o DA-300 os
-   mostra, libera (Comando = 1). Cada `balanca/envase` vira uma `producao` concluída com os
+   reserva), o operador lê o produto acabado (um dos da estação, `estacao_produto`, ou qualquer um se
+   não houver vínculo); a estrutura dele (`produto_estrutura`) diz o granel (numa válvula daqui) e a
+   embalagem, que é lida, digitada ou escolhida (sem embalagem na estrutura, só as vinculadas à
+   estação em `estacao_embalagem`, se houver).
+4. Tudo confirmado e sem bloqueio: o core manda ao DA-300 **setpoint = peso do produto acabado** e
+   **frasco = peso da embalagem** (o campo Peso do cadastro de produtos; sem ele, a OP ou a leitura é
+   recusada) e, quando o DA-300 os mostra, libera (Comando = 1). Cada `balanca/envase` vira uma `producao` concluída com os
    `consumo`s (produto em kg, embalagem 1 un) numa transação, e a etiqueta é pedida com o UUID da
    produção. A estação segue liberada para o próximo envase até encerrar a OP; `envase.reler` lista
    as leituras a confirmar de novo a cada envase.
@@ -277,6 +280,12 @@ estação (com `op.confirmar_*` desligados, produto e embalagem vêm da estrutur
    de um envase, o próximo só conta quando a balança tiver descido abaixo desse peso (a embalagem
    cheia saiu). No conn-envase, o mesmo envase relido (peso e tempo iguais em até 3 s, quando o DA-300
    levanta o flag de novo) não é publicado.
+7. **Cancelar a OP** (lida ou escolhida errada): botão "Cancelar OP" no cartão da OP, com o motivo.
+   Com `op.cancelar_exige_supervisor` (true), pede PIN e senha de quem tem a permissão `op.cancelar`
+   na estação (Supervisor e administradores, migration 0012); desligado, o próprio operador cancela.
+   A reserva da OP é liberada (`reserva_op.fim` e `liberada_por`) para outra estação, a válvula fecha e
+   ficam o evento `op_cancelada` e a auditoria `op.cancelar`. Os envases já feitos continuam
+   registrados (cancele-os na consulta, se preciso).
 
 Cada validação liga o seu bit na Central[n] na hora. DA-300 ou CLP sem resposta, alarme do DA-300 ou
 LifeBit parado bloqueiam: o Comando volta a 0 e a estação libera de novo sozinha quando o bloqueio
@@ -285,12 +294,10 @@ estado da estação sai retido em `.../core/estado`, para as telas.
 
 Parâmetros na tabela `parametro` (valor da unidade, sobrescrito pelo da estação): `operador.identificacao`
 (`por_op`), `operador.turno_horas` (8), `op.confirmar_produto` (true), `op.confirmar_embalagem` (true),
-`op.permitir_manual` (true), `op.bloquear_ao_completar` (true), `envase.reler` ([]),
+`op.permitir_manual` (true), `op.cancelar_exige_supervisor` (true), `op.bloquear_ao_completar` (true),
+`envase.reler` ([]),
 `envase.intervalo_minimo_s` (2), `envase.peso_rearme` (null), `entrada.operador` (`["leitor","pin"]`),
 `entrada.op`, `entrada.produto` e `entrada.embalagem` (`["leitor","digitado","lista"]`).
-
-Provisório até definir a receita: setpoint = peso nominal da embalagem e frasco =
-`equipamento_envase.parametros.valor_frasco`.
 
 Numa IHM nova o core espera o cadastro da estação chegar pelo sync antes de começar.
 
@@ -342,7 +349,8 @@ Material Symbols servidos localmente: a IHM fica sem internet). O Chromium do qu
   data, quantidade, embalagem e envases feitos/previstos). As listas saem do banco local: OPs liberadas com
   produto numa válvula daqui e embalagem com peso na estrutura, sem reserva em outra estação; os
   produtos das válvulas (da OP, se houver); as embalagens da OP ou as vinculadas à estação.
-- Botões: Encerrar OP (com confirmação), Tentar de novo quando o DA-300 não confirma o setpoint
+- Botões: Encerrar OP (com confirmação), Cancelar OP (no cartão da OP, com motivo e, se o parâmetro
+  pedir, PIN e senha do supervisor), Tentar de novo quando o DA-300 não confirma o setpoint
   (`core/cmd liberar`) e Trocar operador (`sair`). OP fora da integração abre a pergunta (usar como OP
   manual ou descartar).
 - Os IDs curtos na tela são os 8 últimos caracteres do UUID (o começo de um UUIDv7 é o relógio e se

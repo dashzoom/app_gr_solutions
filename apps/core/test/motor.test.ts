@@ -58,9 +58,18 @@ const prod = (id: string, tipo: Produto['tipo'], peso: number | null = null): Pr
 const ACIDO = prod('acido', 'granel');
 const OUTRO = prod('outro', 'granel');
 const SEM_VALVULA = prod('semv', 'granel');
-const BOMBONA = prod('bomb5', 'embalagem', 5);
-const BOMBONA_20 = prod('bomb20', 'embalagem', 20);
+// O peso da embalagem é o dela vazia (frasco no DA-300).
+const BOMBONA = prod('bomb5', 'embalagem', 0.05);
+const BOMBONA_20 = prod('bomb20', 'embalagem', 0.05);
 const SEM_PESO = prod('sempeso', 'embalagem');
+// Os acabados das OPs (produto_final_id = final-<id>): o peso é o alvo (setpoint).
+const FINAL1 = prod('final-op1', 'acabado', 5);
+const FINAL2 = prod('final-op2', 'acabado', 20);
+const FINAL5 = prod('final-op5', 'acabado', 5);
+const FINAL6 = prod('final-op6', 'acabado', 5);
+// Acabado da estação para a OP manual (estrutura: ácido e bombona de 5 kg).
+const MANUAL = prod('final-m', 'acabado', 5);
+const ACABADO_SEM_PESO = prod('final-sp', 'acabado');
 /** Item da estrutura com a quantidade planejada. */
 const q = (p: Produto, quantidade: number): ItemEstrutura => ({ ...p, quantidade });
 const V7: Valvula = { id: 'v7', id_global: 7, nome: '101-Y-007' };
@@ -75,7 +84,31 @@ beforeAll(async () => {
 class CadastroFalso implements Cadastro {
   operadores = [ANA, BIA, SEM_PERMISSAO];
   ops = [OP1, OP2, OP_DOIS, OP_FORA, OP_CONCLUIDA, OP_SUSPENSA];
-  produtos = [ACIDO, OUTRO, SEM_VALVULA, BOMBONA, BOMBONA_20, SEM_PESO];
+  produtos = [
+    ACIDO,
+    OUTRO,
+    SEM_VALVULA,
+    BOMBONA,
+    BOMBONA_20,
+    SEM_PESO,
+    FINAL1,
+    FINAL2,
+    FINAL5,
+    FINAL6,
+    MANUAL,
+    ACABADO_SEM_PESO,
+  ];
+  estruturasProduto = new Map<string, ItemEstrutura[]>([
+    ['final-op1', [q(ACIDO, 5), q(BOMBONA, 1)]],
+    ['final-m', [q(ACIDO, 5), q(BOMBONA, 1)]],
+    ['final-sp', [q(ACIDO, 5), q(BOMBONA, 1)]],
+  ]);
+  async produtoPorId(id: string) {
+    return this.produtos.find((p) => p.id === id) ?? null;
+  }
+  async estruturaProduto(id: string) {
+    return this.estruturasProduto.get(id) ?? [];
+  }
   // OP1: 20 kg de ácido em 4 bombonas de 5 kg.
   estruturas = new Map<string, ItemEstrutura[]>([
     ['op1', [q(ACIDO, 20), q(BOMBONA, 4)]],
@@ -89,7 +122,6 @@ class CadastroFalso implements Cadastro {
     { produto: OUTRO, valvula: V8 },
   ];
   reservas = new Map<string, 'minha' | 'outra'>();
-  envase: Record<string, unknown> = { valor_frasco: 0.05 };
   params: Partial<Parametros> = {};
   embalagens: Produto[] = [];
   acabados: string[] = [];
@@ -137,9 +169,6 @@ class CadastroFalso implements Cadastro {
   async reservaLocal(opId: string) {
     return this.reservas.get(opId) ?? null;
   }
-  async parametrosEnvase() {
-    return this.envase;
-  }
   async parametros() {
     return { ...PARAMETROS_PADRAO, ...this.params };
   }
@@ -159,6 +188,10 @@ class ProducoesFalsas implements Producoes {
   concluidas: string[] = [];
   async concluirOp(opId: string) {
     this.concluidas.push(opId);
+  }
+  liberadas: { opId: string; usuarioId: string | null }[] = [];
+  async liberarReserva(opId: string, usuarioId: string | null) {
+    this.liberadas.push({ opId, usuarioId });
   }
   auditorias: Auditoria[] = [];
   async auditar(a: Auditoria) {
@@ -241,7 +274,7 @@ function montar(params: Partial<Parametros> = {}, opcoes: Partial<OpcoesMotor> =
   const lerTudo = async () => {
     await ler('operador', 'C100');
     await ler('op', 'OP1');
-    await ler('produto', 'ACIDO');
+    await ler('produto', 'FINAL-OP1');
     await ler('embalagem', 'BOMB5');
   };
   /** Até a estação liberada (Comando = 1). */
@@ -336,11 +369,12 @@ describe('ciclo de envase', () => {
     await t.ler('operador', 'C100');
     expect(t.saidas.bits).toBe('1000');
     await t.ler('op', 'OP1');
-    // Produto e embalagem vêm da estrutura, ainda sem confirmação.
+    // O acabado é o da OP; granel e embalagem vêm da estrutura; tudo ainda sem confirmação.
     expect(t.estado).toMatchObject({
       fase: 'lendo',
       op: { codigo: 'OP1', descricao: 'Final OP1' },
-      produto: { codigo: 'ACIDO' },
+      produto: { codigo: 'FINAL-OP1' },
+      granel: { codigo: 'ACIDO' },
       produto_confirmado: false,
       embalagem: { codigo: 'BOMB5' },
       embalagem_confirmada: false,
@@ -348,11 +382,16 @@ describe('ciclo de envase', () => {
     expect(t.saidas.bits).toBe('1000');
     expect(t.saidas.ultimoClp.valvula_ativa).toBe(0);
 
+    // O operador confirma o produto lendo o código do acabado (o granel não é lido).
     await t.ler('produto', 'ACIDO');
+    expect(t.estado.mensagem?.texto).toBe('O código ACIDO não é de um produto acabado');
+    expect(t.saidas.bits).toBe('1000');
+    await t.ler('produto', 'FINAL-OP1');
     expect(t.saidas.bits).toBe('1100');
     expect(t.saidas.ultimoClp.valvula_ativa).toBe(7);
 
-    // Com a embalagem, o setpoint vai sozinho ao DA-300; o Comando espera ele mostrar.
+    // Com a embalagem, vão sozinhos ao DA-300 o peso do acabado (setpoint) e o da embalagem
+    // (frasco); o Comando espera ele mostrar.
     await t.ler('embalagem', 'BOMB5');
     expect(t.saidas.setpoints).toEqual([[5, 0.05]]);
     expect(t.estado.fase).toBe('preparando');
@@ -388,6 +427,8 @@ describe('ciclo de envase', () => {
     expect(et!.dados).toMatchObject({
       producao_id: et!.producaoId,
       op: 'OP1',
+      produto: 'FINAL-OP1',
+      granel: 'ACIDO',
       peso_envasado: 5.002,
     });
     expect(t.estado).toMatchObject({
@@ -465,7 +506,7 @@ describe('leituras', () => {
     await t.ler('operador', 'C100');
     expect(t.estado.erros).toEqual([]);
     await t.ler('embalagem', 'BOMB5');
-    await t.ler('produto', 'ACIDO');
+    await t.ler('produto', 'FINAL-OP1');
     expect(t.estado).toMatchObject({ produto_confirmado: true, embalagem_confirmada: true });
     expect(t.saidas.setpoints).toEqual([]); // sem OP não prepara
     await t.ler('op', 'OP1');
@@ -479,21 +520,22 @@ describe('leituras', () => {
   it('o que foi lido antes da OP e não é dela fica marcado como erro', async () => {
     const t = montar();
     await t.ler('operador', 'C100');
-    await t.ler('produto', 'OUTRO');
     await t.ler('embalagem', 'BOMB20');
+    await t.ler('produto', 'FINAL-M'); // a estrutura dele pede a bombona de 5 L
+    expect(t.estado).toMatchObject({ produto: { codigo: 'FINAL-M' }, embalagem: null });
     await t.ler('op', 'OP1');
-    // OP1: só o ácido está na estrutura; a bombona de 5 L entra no lugar, a confirmar.
+    // OP1 é do FINAL-OP1: ele entra no lugar, a confirmar, e a bombona de 5 L também.
     expect(t.estado).toMatchObject({
-      produto: { codigo: 'ACIDO' },
+      produto: { codigo: 'FINAL-OP1' },
       produto_confirmado: false,
       embalagem: { codigo: 'BOMB5' },
       embalagem_confirmada: false,
     });
     expect(t.estado.erros).toEqual([
-      { campo: 'produto', valor: 'OUTRO', motivo: 'Não faz parte da OP OP1' },
-      { campo: 'embalagem', valor: 'BOMB20', motivo: 'Não é a embalagem da OP OP1' },
+      { campo: 'embalagem', valor: 'BOMB20', motivo: 'Não é a embalagem de Item final-m' },
+      { campo: 'produto', valor: 'FINAL-M', motivo: 'Não é o produto da OP OP1 (FINAL-OP1)' },
     ]);
-    await t.ler('produto', 'ACIDO');
+    await t.ler('produto', 'FINAL-OP1');
     expect(t.estado.erros.map((e) => e.campo)).toEqual(['embalagem']);
   });
 
@@ -540,9 +582,9 @@ describe('leituras', () => {
     expect(t.estado).toMatchObject({ op: null, op_pendente: null });
     await t.motor.ler({ tipo: 'op', valor: 'OP1', origem: 'lista' });
     expect(t.estado.op?.codigo).toBe('OP1');
-    await t.motor.ler({ tipo: 'produto', valor: 'ACIDO', origem: 'lista' });
+    await t.motor.ler({ tipo: 'produto', valor: 'FINAL-OP1', origem: 'lista' });
     expect(t.estado.produto_confirmado).toBe(false);
-    await t.ler('produto', 'ACIDO');
+    await t.ler('produto', 'FINAL-OP1');
     expect(t.estado.produto_confirmado).toBe(true);
   });
 
@@ -565,7 +607,7 @@ describe('leituras', () => {
     expect(t.estado.mensagem?.texto).toMatch(/não liberada/);
     await t.ler('op', 'OP6');
     expect(t.estado.mensagem?.texto).toBe(
-      'Nenhum produto da OP OP6 está nas válvulas desta estação',
+      'OP OP6: o produto a granel não está em nenhuma válvula desta estação',
     );
     expect(t.pedidos).toEqual([]); // nem pede reserva
     expect(t.estado.op).toBeNull();
@@ -598,28 +640,45 @@ describe('leituras', () => {
     const t = montar();
     await t.ler('operador', 'C100');
     await t.ler('op', 'OP1');
-    await t.ler('produto', 'OUTRO');
-    expect(t.estado.mensagem?.texto).toBe('Item outro não faz parte da OP OP1');
+    await t.ler('produto', 'FINAL-OP2');
+    expect(t.estado.mensagem?.texto).toBe('Item final-op2 não é o produto da OP OP1 (FINAL-OP1)');
     await t.ler('embalagem', 'BOMB20');
     expect(t.estado.mensagem?.texto).toBe('Item bomb20 não é a embalagem da OP OP1');
     expect(t.estado).toMatchObject({
-      produto: { codigo: 'ACIDO' },
+      produto: { codigo: 'FINAL-OP1' },
+      produto_confirmado: false,
       embalagem: { codigo: 'BOMB5' },
     });
   });
 
-  it('OP com dois produtos nas válvulas daqui: o operador escolhe', async () => {
+  it('OP com dois produtos a granel nas válvulas daqui é recusada (não dá para saber a válvula)', async () => {
     const t = montar();
     await t.ler('operador', 'C100');
     await t.ler('op', 'OP5');
-    expect(t.estado.produto).toBeNull();
-    expect(t.estado.opcoes_produto).toEqual([
-      { codigo: 'ACIDO', descricao: 'Item acido', valvula: '101-Y-007' },
-      { codigo: 'OUTRO', descricao: 'Item outro', valvula: '101-Y-008' },
-    ]);
-    await t.ler('produto', 'OUTRO');
-    expect(t.estado).toMatchObject({ produto: { codigo: 'OUTRO' }, opcoes_produto: [] });
-    expect(t.saidas.ultimoClp.valvula_ativa).toBe(8);
+    expect(t.estado.op).toBeNull();
+    expect(t.estado.mensagem?.texto).toBe(
+      'OP OP5: mais de um produto a granel nas válvulas daqui (ACIDO, OUTRO)',
+    );
+    expect(t.pedidos).toEqual([]);
+  });
+
+  it('acabado sem peso (o alvo do envase) é recusado, na OP e na leitura', async () => {
+    const t = montar();
+    t.cadastro.produtos = t.cadastro.produtos.map((p) =>
+      p.id === 'final-op1' ? { ...p, peso_nominal: null } : p,
+    );
+    await t.ler('operador', 'C100');
+    await t.ler('op', 'OP1');
+    expect(t.estado.op).toBeNull();
+    expect(t.estado.mensagem?.texto).toBe(
+      'Produto FINAL-OP1 sem peso cadastrado (o peso alvo do envase)',
+    );
+    await t.ler('produto', 'FINAL-SP');
+    expect(t.estado.erros).toContainEqual({
+      campo: 'produto',
+      valor: 'FINAL-SP',
+      motivo: 'Produto FINAL-SP sem peso cadastrado (o peso alvo do envase)',
+    });
   });
 
   it('leitura sem tipo: o crachá, a OP e o produto são reconhecidos pelo cadastro', async () => {
@@ -628,7 +687,7 @@ describe('leituras', () => {
     expect(t.estado.operador?.codigo).toBe('C100');
     await t.ler('desconhecido', 'OP1');
     expect(t.estado.op?.codigo).toBe('OP1');
-    await t.ler('desconhecido', 'ACIDO');
+    await t.ler('desconhecido', 'FINAL-OP1');
     await t.ler('desconhecido', 'BOMB5');
     expect(t.estado).toMatchObject({ produto_confirmado: true, embalagem_confirmada: true });
     // Fora do cadastro, sem esperar a OP: não reconhecido.
@@ -642,7 +701,7 @@ describe('leituras', () => {
     await t.ler('op', 'OP2'); // por turno: troca de OP direto
     expect(t.estado.fase).toBe('lendo');
     expect(t.saidas.bits).toBe('1000');
-    await t.ler('produto', 'ACIDO');
+    await t.ler('produto', 'FINAL-OP2');
     await t.ler('embalagem', 'BOMB20');
     expect(t.saidas.setpoints.at(-1)).toEqual([20, 0.05]);
     expect(t.estado.fase).toBe('preparando');
@@ -811,7 +870,7 @@ describe('PIN e senha', () => {
 });
 
 describe('OP fora da integração', () => {
-  it('confirmada como manual: escolhe o produto da estação, lê a embalagem e registra', async () => {
+  it('confirmada como manual: lê o acabado da estação, a embalagem dele e registra', async () => {
     const t = montar();
     await t.equipamentosOk();
     await t.ler('operador', 'C100');
@@ -825,19 +884,29 @@ describe('OP fora da integração', () => {
       op_pendente: null,
       produto: null,
     });
-    expect(t.estado.opcoes_produto.map((o) => o.codigo)).toEqual(['ACIDO', 'OUTRO']);
+    expect(t.estado.mensagem?.texto).toBe('OP OP-999 manual: leia o produto acabado');
     expect(t.pedidos).toEqual([]); // OP manual não tem reserva na unidade
-    await t.ler('produto', 'OUTRO');
-    await t.ler('embalagem', 'BOMB20'); // qualquer embalagem cadastrada
-    await t.balanca(20, 0.05);
+    t.cadastro.acabados = ['final-op1'];
+    await t.ler('produto', 'FINAL-M');
+    expect(t.estado.mensagem?.texto).toBe('Item final-m não é produzido nesta estação');
+    t.cadastro.acabados = [];
+    await t.ler('produto', 'FINAL-M');
+    expect(t.estado).toMatchObject({ produto: { codigo: 'FINAL-M' }, granel: { codigo: 'ACIDO' } });
+    await t.ler('embalagem', 'BOMB20'); // a estrutura do acabado diz qual
+    expect(t.estado.mensagem?.texto).toBe('Item bomb20 não é a embalagem de Item final-m');
+    await t.ler('embalagem', 'BOMB5');
+    expect(t.saidas.setpoints.at(-1)).toEqual([5, 0.05]);
+    await t.balanca(5, 0.05);
     expect(t.estado.fase).toBe('liberado');
     await t.motor.envaseConcluido(t.envase);
     expect(t.producoes.registradas[0]).toMatchObject({
       ordem_producao_id: null,
       op_codigo: 'OP-999',
       op_manual: true,
-      produto_id: 'outro',
-      valvula_id: 'v8',
+      produto_id: 'acido',
+      valvula_id: 'v7',
+      peso_alvo: 5,
+      peso_frasco: 0.05,
     });
     expect(t.saidas.etiquetas[0]!.dados.op_manual).toBe('sim');
   });
@@ -929,7 +998,9 @@ describe('falhas', () => {
     await t.ler('op', 'OP1');
     t.cadastro.estruturas.get('op1')!.push(q(SEM_PESO, 1));
     await t.ler('embalagem', 'SEMPESO');
-    expect(t.estado.mensagem?.texto).toBe('Embalagem SEMPESO sem peso nominal cadastrado');
+    expect(t.estado.mensagem?.texto).toBe(
+      'Embalagem SEMPESO sem peso cadastrado (o peso do frasco)',
+    );
   });
 
   it('envase que o sistema não liberou vira evento', async () => {
@@ -938,6 +1009,76 @@ describe('falhas', () => {
     await t.motor.envaseConcluido(t.envase);
     expect(t.producoes.registradas).toEqual([]);
     expect(t.producoes.eventos.at(-1)?.tipo).toBe('envase_fora_do_ciclo');
+  });
+});
+
+describe('cancelar a OP na estação', () => {
+  it('com supervisor (padrão): PIN e senha de quem tem op.cancelar; libera a reserva', async () => {
+    const t = montar();
+    await t.liberar();
+    expect(t.saidas.bits).toBe('1111');
+    expect(t.estado.cancelar_op_supervisor).toBe(true);
+    expect(await t.motor.cancelarOp({ motivo: 'OP lida errada' })).toEqual({
+      ok: false,
+      texto: 'Precisa do PIN e da senha de um supervisor',
+    });
+    expect(await t.motor.cancelarOp({ motivo: 'x', pin: '1003', senha: 'errada' })).toEqual({
+      ok: false,
+      texto: 'PIN ou senha inválidos',
+    });
+    // A Ana (operadora) não tem op.cancelar.
+    expect(await t.motor.cancelarOp({ motivo: 'x', pin: '1001', senha: '1234' })).toEqual({
+      ok: false,
+      texto: 'Ana: sem permissão para cancelar OP nesta estação',
+    });
+    expect(t.estado.op?.codigo).toBe('OP1');
+    t.cadastro.permissoes.set('u3', ['op.cancelar']);
+    const r = await t.motor.cancelarOp({ motivo: 'OP lida errada', pin: '1003', senha: '1234' });
+    expect(r).toEqual({ ok: true, texto: 'OP OP1 cancelada nesta estação' });
+    expect(t.producoes.liberadas).toEqual([{ opId: 'op1', usuarioId: 'u3' }]);
+    expect(t.producoes.eventos.at(-1)).toMatchObject({
+      tipo: 'op_cancelada',
+      dados: { op_codigo: 'OP1', motivo: 'OP lida errada', autorizado_por: 'u3' },
+    });
+    expect(t.producoes.auditorias.at(-1)).toMatchObject({
+      acao: 'op.cancelar',
+      usuario_id: 'u3',
+      registro_id: 'op1',
+      depois: { op_codigo: 'OP1', motivo: 'OP lida errada', operador: 'Ana' },
+    });
+    // Por OP (padrão): o operador sai junto, e a válvula fecha.
+    expect(t.estado).toMatchObject({ op: null, produto: null, operador: null });
+    expect(t.saidas.bits).toBe('0000');
+  });
+
+  it('sem supervisor nos parâmetros: o operador cancela; avisa dos envases que ficam', async () => {
+    const t = montar({
+      'op.cancelar_exige_supervisor': false,
+      'operador.identificacao': 'por_turno',
+    });
+    await t.liberar();
+    await t.motor.envaseConcluido(t.envase);
+    const r = await t.motor.cancelarOp({ motivo: 'OP escolhida errada' });
+    expect(r.ok).toBe(true);
+    expect(r.texto).toMatch(
+      /^OP OP1 cancelada nesta estação; 1 envase\(s\) dela continuam registrados/,
+    );
+    expect(t.producoes.liberadas).toEqual([{ opId: 'op1', usuarioId: 'u1' }]);
+    expect(t.estado).toMatchObject({ op: null, operador: { codigo: 'C100' } });
+    expect(await t.motor.cancelarOp({ motivo: 'x' })).toEqual({
+      ok: false,
+      texto: 'Nenhuma OP em andamento',
+    });
+  });
+
+  it('OP manual: cancela sem reserva para liberar', async () => {
+    const t = montar({ 'op.cancelar_exige_supervisor': false });
+    await t.ler('operador', 'C100');
+    await t.ler('op', 'OP-999');
+    await t.motor.confirmarOpManual();
+    expect((await t.motor.cancelarOp({ motivo: 'Outro' })).ok).toBe(true);
+    expect(t.producoes.liberadas).toEqual([]);
+    expect(t.estado.op).toBeNull();
   });
 });
 

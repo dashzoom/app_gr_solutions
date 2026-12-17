@@ -10,6 +10,8 @@ const estado = (e: Partial<EstadoCore> = {}): EstadoCore => ({
   op_pendente: null,
   produto: null,
   produto_confirmado: false,
+  granel: null,
+  cancelar_op_supervisor: true,
   embalagem: null,
   embalagem_confirmada: false,
   opcoes_produto: [],
@@ -132,7 +134,7 @@ describe('painel da estação', () => {
       produto: 'confirmar',
       embalagem: 'confirmar',
     });
-    expect(p.fase.texto).toBe('Confirme o produto');
+    expect(p.fase.texto).toBe('Confirme o produto acabado');
     expect(p.leituras.find((l) => l.proxima)?.tipo).toBe('produto');
     expect(p.principal).toMatchObject({ acao: 'encerrar_op', estilo: 'perigo' });
     expect(p.principal?.confirmar).toBe('Encerrar a OP OP1? 0 envases nesta OP.');
@@ -243,6 +245,7 @@ describe('painel da estação', () => {
       kg: '99,804 / 200 kg',
       pct: 50,
       completa: false,
+      cancelarComSupervisor: true,
     });
     expect(p.registros.map((r) => [r.n, r.peso, r.nivel])).toEqual([
       [2, '50,004 kg', 'aviso'],

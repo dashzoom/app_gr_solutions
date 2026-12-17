@@ -152,6 +152,21 @@
   </div>
 </div>
 
+<!-- Cancelar a OP (lida ou escolhida errada): o motivo; PIN e senha se o parâmetro pedir -->
+<div id="cancelar-op" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60">
+  <div class="w-[640px] rounded-3xl bg-dz-slate p-6 shadow-2xl">
+    <div class="mb-1 flex items-center gap-3">
+      <span class="icone text-4xl text-red-400">cancel</span>
+      <div class="text-2xl font-bold">Cancelar a OP <span id="cancelar-op-codigo"></span></div>
+    </div>
+    <div class="mb-4 text-dz-cinza">A OP sai desta estação e fica livre para outra. Os envases já feitos continuam registrados.</div>
+    <div class="mb-2 text-sm font-semibold uppercase tracking-wider text-dz-cinza">Motivo</div>
+    <div id="cancelar-op-motivos" class="mb-4 grid grid-cols-2 gap-2"></div>
+    <div id="cancelar-op-aviso" class="text-sm text-dz-cinza"></div>
+    <button type="button" data-motivo-op="" class="mt-4 h-14 w-full rounded-2xl border border-white/15 text-lg font-semibold active:bg-white/10">Voltar</button>
+  </div>
+</div>
+
 <!-- OP fora da integração -->
 <div id="op-manual" class="fixed inset-0 z-40 hidden items-center justify-center bg-black/60">
   <div class="w-[600px] rounded-3xl bg-dz-slate p-6 shadow-2xl">

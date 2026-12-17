@@ -127,14 +127,14 @@ describe.skipIf(!disponivel)('adaptadores Postgres da estação', () => {
       lote_codigo: 'L-2612-01',
     });
     expect((await cadastro.op('OP1'))!.data_prevista).toBeInstanceOf(Date);
-    expect(await cadastro.produto('E-5L')).toMatchObject({ tipo: 'embalagem', peso_nominal: 5 });
+    expect(await cadastro.produto('E-5L')).toMatchObject({ tipo: 'embalagem', peso_nominal: 0.25 });
     expect((await cadastro.produto('P-ACIDO'))!.peso_nominal).toBeNull();
     const op = (await cadastro.op('OP1'))!.id;
     const acido = (await cadastro.produto('P-ACIDO'))!.id;
     const final = (await cadastro.produto('P-FINAL'))!.id;
     const estrutura = await cadastro.estrutura(op);
     expect(estrutura.map((p) => [p.codigo, p.tipo, p.peso_nominal, p.quantidade])).toEqual([
-      ['E-5L', 'embalagem', 5, 100],
+      ['E-5L', 'embalagem', 0.25, 100],
       ['P-ACIDO', 'granel', null, 500],
     ]);
     expect(estrutura.some((p) => p.id === acido)).toBe(true);
@@ -180,13 +180,28 @@ describe.skipIf(!disponivel)('adaptadores Postgres da estação', () => {
     expect((await outra.valvulaComProduto(acido))!.id_global).toBe(9);
   });
 
-  it('reserva local e parâmetros do DA-300', async () => {
-    const op = (await cadastro.op('OP1'))!.id;
-    expect(await cadastro.reservaLocal(op)).toBe('minha');
+  it('reserva local, liberar a reserva e o acabado da OP', async () => {
+    const op = (await cadastro.op('OP1'))!;
+    expect(await cadastro.reservaLocal(op.id)).toBe('minha');
     const outra = new CadastroPg(c, { ...id, estacaoId: '0190a000-0000-7000-8000-000000000004' });
-    expect(await outra.reservaLocal(op)).toBe('outra');
-    expect(await outra.parametrosEnvase()).toEqual({});
-    expect(await cadastro.parametrosEnvase()).toEqual({ valor_frasco: 0.05 });
+    expect(await outra.reservaLocal(op.id)).toBe('outra');
+    // OP cancelada na estação: a reserva fecha, com quem liberou.
+    await producoes.liberarReserva(op.id, '0190a000-0000-7000-8000-000000000010');
+    expect(await cadastro.reservaLocal(op.id)).toBeNull();
+    const r = await c.query(`select liberada_por from reserva_op where ordem_producao_id = $1`, [
+      op.id,
+    ]);
+    expect(r.rows[0].liberada_por).toBe('0190a000-0000-7000-8000-000000000010');
+    await c.query(
+      `update reserva_op set fim = null, liberada_por = null where ordem_producao_id = $1`,
+      [op.id],
+    );
+    expect(await cadastro.produtoPorId(op.produto_final_id)).toMatchObject({
+      codigo: 'P-FINAL',
+      tipo: 'acabado',
+      peso_nominal: 5,
+    });
+    expect(await cadastro.estruturaProduto(op.produto_final_id)).toEqual([]);
   });
 
   it('registra o envase com os consumos numa transação, e tudo entra no outbox', async () => {

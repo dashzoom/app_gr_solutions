@@ -260,6 +260,7 @@
       (o.completa
         ? '<span class="rounded-full bg-emerald-500/25 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-200">completa</span>'
         : '') +
+      `<button type="button" id="cancelar-op-abrir" class="ml-auto flex h-9 shrink-0 items-center gap-1 rounded-full bg-white/5 px-3 text-sm font-semibold text-red-300 active:bg-red-500/30"><span class="icone text-xl">cancel</span>Cancelar OP</button>` +
       `</div>` +
       `<div class="truncate text-sm text-white/80">${esc(o.descricao)}</div>` +
       (info ? `<div class="truncate text-xs font-semibold text-dz-cinza">${esc(info)}</div>` : '') +
@@ -790,6 +791,56 @@
         carregarEnvasesOp(codigo);
       }
     }
+  });
+
+  // ---------- cancelar a OP (lida ou escolhida errada) ----------
+
+  const MOTIVOS_OP = ['OP lida errada', 'OP escolhida errada', 'OP não é desta estação', 'Outro'];
+  let opCancelando = null; // { codigo, supervisor }
+  $('cancelar-op-motivos').innerHTML = MOTIVOS_OP.map(
+    (m) =>
+      `<button type="button" data-motivo-op="${esc(m)}" class="h-14 rounded-2xl bg-dz-grafite px-3 text-left text-base font-semibold active:bg-dz-ciano active:text-dz-grafite">${esc(m)}</button>`,
+  ).join('');
+
+  $('op').addEventListener('click', (ev) => {
+    if (!ev.target.closest('#cancelar-op-abrir') || !painel || !painel.op) return;
+    const o = painel.op;
+    opCancelando = { codigo: o.codigo, supervisor: o.cancelarComSupervisor };
+    $('cancelar-op-codigo').textContent = o.codigo;
+    $('cancelar-op-aviso').textContent = o.cancelarComSupervisor
+      ? 'Precisa de um supervisor (permissão para cancelar OP), com PIN e senha.'
+      : '';
+    mostrar('cancelar-op', true);
+  });
+
+  async function pedirCancelarOp(corpo) {
+    try {
+      const r = await fetch('/api/supervisor/cancelar-op', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(corpo),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) abrirInfo('Cancelar a OP', j.erro || `falha (${r.status})`);
+    } catch {
+      abrirInfo('Cancelar a OP', 'Sem conexão com o servidor da tela');
+    }
+  }
+
+  $('cancelar-op').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-motivo-op]');
+    if (!b) return;
+    mostrar('cancelar-op', false);
+    const motivo = b.dataset.motivoOp;
+    const alvo = opCancelando;
+    if (!motivo || !alvo) return;
+    if (!alvo.supervisor) return void pedirCancelarOp({ motivo });
+    abrirTeclado(
+      'shield_person',
+      'Autorização do supervisor',
+      [{ rotulo: 'PIN' }, { rotulo: 'Senha', mascarar: true }],
+      ([pin, senha]) => pedirCancelarOp({ motivo, pin, senha }),
+    );
   });
 
   // ---------- cancelar envase (supervisor) ----------

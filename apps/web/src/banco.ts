@@ -87,6 +87,7 @@ export function dadosPg(
                where eo.ordem_producao_id = o.id and eo.excluido_em is null
                  and p.tipo = 'embalagem' and p.ativo and p.excluido_em is null
                  and p.peso_nominal > 0)
+            and pf.ativo and pf.peso_nominal > 0
             and not exists (
               select 1 from reserva_op r
                where r.ordem_producao_id = o.id and r.fim is null and r.excluido_em is null
@@ -110,23 +111,35 @@ export function dadosPg(
         return { codigo: l.codigo, descricao: l.descricao, detalhe: l.lote ?? '', op };
       });
     },
-    // Produtos das válvulas daqui; com a OP da integração, só os da estrutura.
+    // Produtos acabados: com a OP da integração, o dela; sem ela, os da estação (estacao_produto,
+    // ou todos) com peso e com o granel da estrutura numa válvula daqui.
     async produto(estacaoId, op) {
       const opId = await idDaOp(estacaoId, op);
-      const r = await db.query<{ codigo: string; descricao: string; valvula: string }>(
-        `select pe.codigo, pe.descricao, pe.valvula
-           from (${PRODUTOS_DA_ESTACAO}) pe
-          where $2::uuid is null or exists (
-                  select 1 from estrutura_ordem_producao eo
-                   where eo.ordem_producao_id = $2 and eo.produto_id = pe.id
-                     and eo.excluido_em is null)
-          order by pe.id_global`,
+      const r = await db.query<{ codigo: string; descricao: string; peso: string | null }>(
+        opId
+          ? `select p.codigo, p.descricao, p.peso_nominal as peso
+               from ordem_producao o join produto p on p.id = o.produto_final_id
+              where o.id = $2 and p.ativo and p.excluido_em is null`
+          : `select p.codigo, p.descricao, p.peso_nominal as peso
+               from produto p
+               join estacao e on e.id = $1 and e.unidade_id = p.unidade_id
+              where p.tipo = 'acabado' and p.ativo and p.excluido_em is null
+                and p.peso_nominal > 0
+                and (not exists (select 1 from estacao_produto ep
+                                  where ep.estacao_id = $1 and ep.excluido_em is null)
+                     or exists (select 1 from estacao_produto ep
+                                 where ep.estacao_id = $1 and ep.produto_id = p.id
+                                   and ep.excluido_em is null))
+                and exists (select 1 from produto_estrutura pe
+                              join (${PRODUTOS_DA_ESTACAO}) g on g.id = pe.componente_id
+                             where pe.produto_id = p.id and pe.excluido_em is null)
+              order by p.codigo`,
         [estacaoId, opId],
       );
       return r.rows.map((l) => ({
         codigo: l.codigo,
         descricao: l.descricao,
-        detalhe: `Válvula ${l.valvula}`,
+        detalhe: l.peso === null ? 'sem peso' : `${kg.format(Number(l.peso))} kg`,
       }));
     },
     // Embalagens da estrutura da OP da integração; sem ela, as vinculadas à estação.
