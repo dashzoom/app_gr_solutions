@@ -1,6 +1,7 @@
 // Rotas do gerenciamento: páginas renderizadas no servidor e formulários comuns (funciona no
 // navegador do notebook e no quiosque da IHM). Cada área exige uma permissão do modelo de
 // papéis; alterações vão para a auditoria.
+import { randomBytes } from 'node:crypto';
 import type { Registro } from '@envase/conector';
 import {
   CATALOGO_PARAMETROS,
@@ -9,6 +10,7 @@ import {
   type DefinicaoParametro,
 } from '@envase/shared';
 import express, { type NextFunction, type Request, type Response } from 'express';
+import QRCode from 'qrcode';
 import { z } from 'zod';
 import { diferencas, idsCitados, rotuloAcao } from './auditoria.js';
 import {
@@ -37,6 +39,12 @@ import { rotasProdutos } from './rotas-produtos.js';
 import { COOKIE, Sessoes, lerCookie } from './sessao.js';
 
 const COOKIE_QUIOSQUE = 'envase_quiosque';
+
+/** Código de crachá aleatório: DZ e 16 caracteres base32 (80 bits), fácil para o leitor. */
+export function codigoCracha(): string {
+  const alfabeto = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  return 'DZ' + [...randomBytes(16)].map((b) => alfabeto[b % 32]).join('');
+}
 
 // Menu lateral em grupos, como na plataforma OEE Box. Item sem permissão: todo usuário da gestão.
 type ItemMenu = { caminho: string; rotulo: string; icone: string; permissao?: string };
@@ -844,6 +852,43 @@ export function criarServidor(o: OpcoesServidor): express.Express {
   };
   app.post('/usuarios', exigir('usuario.gerenciar'), salvarUsuario);
   app.post('/usuarios/:id', exigir('usuario.gerenciar'), salvarUsuario);
+
+  // Crachá com QR: o QR traz o código do crachá (o que o leitor da estação lê). Gerar um
+  // código novo invalida o crachá impresso antes (perdido ou levado por outra pessoa).
+  app.get('/usuarios/:id/cracha', exigir('usuario.gerenciar'), async (req, res) => {
+    const id = String(req.params.id);
+    const u = UUID.test(id) ? await dados.usuario(id) : null;
+    if (!u) return pagina(res, 'erro', { titulo: 'Usuário não encontrado' }, 404);
+    const qr = await QRCode.toString(u.codigo, {
+      type: 'svg',
+      margin: 0,
+      errorCorrectionLevel: 'M',
+    });
+    pagina(res, 'cracha', { pessoa: u, qr, unidade: await dados.unidade() });
+  });
+  app.post('/usuarios/:id/cracha', exigir('usuario.gerenciar'), async (req, res) => {
+    const id = String(req.params.id);
+    const u = UUID.test(id) ? await dados.usuario(id) : null;
+    if (!u) return pagina(res, 'erro', { titulo: 'Usuário não encontrado' }, 404);
+    const codigo = codigoCracha();
+    await dados.trocarCodigo(id, codigo);
+    // O código é credencial: a auditoria guarda só o final.
+    await auditar(
+      res,
+      'usuario.cracha',
+      'usuario',
+      id,
+      { codigo: `…${u.codigo.slice(-4)}` },
+      {
+        codigo: `…${codigo.slice(-4)}`,
+      },
+    );
+    voltar(
+      res,
+      `/usuarios/${id}/cracha`,
+      'Código novo gerado: imprima o crachá; o anterior não entra mais.',
+    );
+  });
 
   app.post('/usuarios/:id/senha', exigir('usuario.gerenciar'), async (req, res) => {
     const id = String(req.params.id);

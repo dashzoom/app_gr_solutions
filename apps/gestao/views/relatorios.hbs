@@ -43,7 +43,7 @@
         <td class="text-right tabular-nums">{{dec kg_medio 3}}</td>
         <td class="text-right tabular-nums">{{#if fora_alto}}<span class="selo-aviso"><span class="icone text-sm">arrow_upward</span>{{fora_alto}}</span>{{/if}} {{#if fora_baixo}}<span class="selo-aviso"><span class="icone text-sm">arrow_downward</span>{{fora_baixo}}</span>{{/if}}{{#unless fora_alto}}{{#unless fora_baixo}}<span class="apagado">—</span>{{/unless}}{{/unless}}</td>
         <td class="text-right tabular-nums">{{#if tempo_medio}}{{dec tempo_medio 1}} s{{/if}}</td>
-        <td class="text-right"><a href="{{link}}" class="botao h-9"><span class="icone">chevron_right</span></a></td>
+        <td class="text-right"><a href="{{link}}" class="botao-icone" title="Abrir"><span class="icone text-[20px]">chevron_right</span></a></td>
       </tr>
       {{else}}
       <tr><td colspan="7" class="py-6 text-center suave">Nenhum envase no período com esses filtros.</td></tr>

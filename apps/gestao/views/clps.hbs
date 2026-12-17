@@ -8,7 +8,7 @@
         <td class="font-semibold">{{nome}}</td><td>{{modelo}}</td><td class="font-mono">{{endereco}}</td>
         <td>DB{{db_interface}}</td><td>{{posicoes}}</td><td>{{estacoes}}</td><td>{{valvulas}}</td>
         <td>{{#if ativo}}<span class="selo-ok">Ativo</span>{{else}}<span class="selo-neutro">Inativo</span>{{/if}}</td>
-        <td class="text-right"><a href="/clps/{{id}}" class="botao h-9"><span class="icone">edit</span>Editar</a></td>
+        <td class="text-right"><a href="/clps/{{id}}" class="botao-icone" title="Editar"><span class="icone text-[20px]">edit</span></a></td>
       </tr>
       {{else}}
       <tr><td colspan="9" class="py-6 text-center suave">Nenhum CLP cadastrado.</td></tr>

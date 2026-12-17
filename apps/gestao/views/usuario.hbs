@@ -12,6 +12,7 @@
     <div class="flex gap-2 sm:col-span-2">
       <button class="botao-primario"><span class="icone">save</span>Salvar</button>
       <a href="/usuarios" class="botao">Cancelar</a>
+      {{#if id}}<a href="/usuarios/{{id}}/cracha" class="botao ml-auto"><span class="icone">qr_code_2</span>Crachá com QR</a>{{/if}}
     </div>
   </form>
 

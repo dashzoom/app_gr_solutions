@@ -23,6 +23,7 @@ const ROTULOS_ACAO: Record<string, string> = {
   'usuario.criar': 'Criou usuário',
   'usuario.editar': 'Alterou usuário',
   'usuario.senha.definir': 'Definiu a senha de um usuário',
+  'usuario.cracha': 'Gerou um crachá novo (o anterior deixou de valer)',
   'usuario.senha.remover': 'Removeu a senha de um usuário',
   'atribuicao.criar': 'Deu um papel',
   'atribuicao.remover': 'Tirou um papel',

@@ -12,7 +12,7 @@
             <td><div class="font-semibold">{{rotulo}}</div>{{#if explicacao}}<div class="text-xs suave">{{explicacao}}</div>{{/if}}</td>
             <td>{{unidade}}{{#if padrao}} <span class="selo-neutro">padrão</span>{{/if}}</td>
             <td>{{#each estacoes}}<span class="selo-aviso mr-1">{{codigo}}: {{valor}}</span>{{else}}<span class="apagado">—</span>{{/each}}</td>
-            <td class="text-right"><a href="/parametros/{{chave}}" class="botao h-9"><span class="icone">edit</span>Editar</a></td>
+            <td class="text-right"><a href="/parametros/{{chave}}" class="botao-icone" title="Editar"><span class="icone text-[20px]">edit</span></a></td>
           </tr>
           {{/each}}
         </tbody>

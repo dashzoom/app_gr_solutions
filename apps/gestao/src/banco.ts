@@ -589,6 +589,15 @@ export class GestaoPg {
     }
   }
 
+  /** Troca o código do crachá (o impresso antes deixa de valer). */
+  async trocarCodigo(id: string, codigo: string): Promise<void> {
+    try {
+      await this.db.query('update usuario set codigo = $2 where id = $1', [id, codigo]);
+    } catch (e) {
+      traduzir(e);
+    }
+  }
+
   async papeis(): Promise<{ id: string; nome: string; descricao: string | null }[]> {
     const r = await this.db.query(
       `select id, nome, descricao from papel where excluido_em is null

@@ -396,6 +396,27 @@ describe.skipIf(!disponivel)('gerenciamento da unidade', () => {
     expect(nova.html).toContain(`value="${ESTACAO_ACIDO}" selected`);
   });
 
+  it('crachá: QR com o código e código novo que invalida o anterior', async () => {
+    const n = await entrarAdmin();
+    const [bia] = await linhas(`select id, codigo from usuario where nome = 'Bia'`);
+    const tela = await n.pedir(`/usuarios/${bia.id}/cracha`);
+    expect(tela.status).toBe(200);
+    expect(tela.html).toContain('<svg');
+    expect(tela.html).toContain(bia.codigo);
+    const r = await n.pedir(`/usuarios/${bia.id}/cracha`, {});
+    expect(r.local).toMatch(new RegExp(`^/usuarios/${bia.id}/cracha\\?ok=`));
+    const [depois] = await linhas(`select codigo from usuario where id = $1`, [bia.id]);
+    expect(depois.codigo).toMatch(/^DZ[A-Z2-7]{16}$/);
+    const [aud] = await linhas(
+      `select antes, depois from auditoria where acao = 'usuario.cracha' and registro_id = $1`,
+      [bia.id],
+    );
+    expect(aud).toEqual({
+      antes: { codigo: `…${bia.codigo.slice(-4)}` },
+      depois: { codigo: `…${depois.codigo.slice(-4)}` },
+    });
+  });
+
   it('parâmetros: valor da unidade, próprio da estação e volta ao padrão', async () => {
     const n = await entrarAdmin();
     const r = await n.pedir('/parametros/envase.intervalo_minimo_s', {

@@ -11,7 +11,7 @@
         <td>{{#if tem_senha}}<span class="selo-ok">definida</span>{{else}}<span class="selo-neutro">sem senha</span>{{/if}}</td>
         <td>{{#if papeis}}{{papeis}}{{else}}<span class="selo-aviso">nenhum</span>{{/if}}</td>
         <td>{{#if ativo}}<span class="selo-ok">Ativo</span>{{else}}<span class="selo-neutro">Inativo</span>{{/if}}</td>
-        <td class="text-right"><a href="/usuarios/{{id}}" class="botao h-9"><span class="icone">edit</span>Editar</a></td>
+        <td class="whitespace-nowrap text-right"><a href="/usuarios/{{id}}/cracha" class="botao-icone" title="Crachá com QR"><span class="icone text-[20px]">qr_code_2</span></a><a href="/usuarios/{{id}}" class="botao-icone" title="Editar"><span class="icone text-[20px]">edit</span></a></td>
       </tr>
       {{/each}}
     </tbody>
