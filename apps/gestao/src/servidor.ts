@@ -46,6 +46,18 @@ import { COOKIE, Sessoes, lerCookie } from './sessao.js';
 
 const COOKIE_QUIOSQUE = 'envase_quiosque';
 
+/**
+ * Grava (ou apaga) o cookie da sessão trocando só ele: o do quiosque pode ir na mesma resposta
+ * (o ?quiosque=1 que a IHM abre cai no redirecionamento para o login).
+ */
+function cookieSessao(res: Response, valor: string): void {
+  const atual = res.getHeader('Set-Cookie');
+  const outros = (Array.isArray(atual) ? atual : atual ? [String(atual)] : []).filter(
+    (c) => !c.startsWith(`${COOKIE}=`),
+  );
+  res.setHeader('Set-Cookie', [...outros, valor]);
+}
+
 /** Código de crachá aleatório: DZ e 16 caracteres base32 (80 bits), fácil para o leitor. */
 export function codigoCracha(): string {
   const alfabeto = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -129,7 +141,7 @@ const MENU: { grupo: string; itens: ItemMenu[] }[] = [
       { caminho: '/auditoria', rotulo: 'Auditoria', icone: 'history', permissao: 'auditoria.ver' },
       {
         caminho: '/monitor',
-        rotulo: 'Monitor MQTT',
+        rotulo: 'Monitor de dados e comunicação',
         icone: 'monitor_heart',
         permissao: 'monitor.ver',
       },
@@ -160,7 +172,7 @@ export type OpcoesServidor = {
   ops: OpsPg;
   sessoes: Sessoes;
   monitor: Monitor;
-  /** Monitor MQTT (tráfego e espelho); sem ele a tela não é montada. */
+  /** Monitor de dados e comunicação (tráfego MQTT e espelho); sem ele a tela não é montada. */
   trafego?: Pick<OpcoesMonitor, 'trafego' | 'pedirEspelho'>;
   log: Registro;
   operacaoUrl: string;
@@ -422,7 +434,7 @@ export function criarServidor(o: OpcoesServidor): express.Express {
     }
     await dados.auditar(u.id, 'login', 'usuario', u.id);
     const trocar = senha === SENHA_INICIAL;
-    res.setHeader('Set-Cookie', sessoes.cabecalho(sessoes.criar(u.id, trocar), req.secure));
+    cookieSessao(res, sessoes.cabecalho(sessoes.criar(u.id, trocar), req.secure));
     res.redirect(303, trocar ? '/senha' : '/');
   });
 
@@ -433,13 +445,13 @@ export function criarServidor(o: OpcoesServidor): express.Express {
     const u = d ? await dados.usuarioAtivo(d.usuarioId) : null;
     const permissoes = u ? await dados.permissoes(u.id) : new Set<string>();
     if (!d || !u || ![...permissoes].some((p) => PERMISSOES_GESTAO.has(p))) {
-      res.setHeader('Set-Cookie', Sessoes.apagar());
+      cookieSessao(res, Sessoes.apagar());
       if (req.method === 'GET') return res.redirect(303, '/login');
       return res.status(401).send('sessão expirada');
     }
     if (d.trocarSenha && req.path !== '/senha' && req.path !== '/sair')
       return res.redirect(303, '/senha');
-    res.setHeader('Set-Cookie', sessoes.cabecalho(sessoes.renovar(d), req.secure));
+    cookieSessao(res, sessoes.cabecalho(sessoes.renovar(d), req.secure));
     (res.locals as Locais).sessao = { id: u.id, nome: u.nome, permissoes };
     next();
   });
@@ -467,7 +479,7 @@ export function criarServidor(o: OpcoesServidor): express.Express {
       .catch((e: Error) => log.erro(`auditoria: ${e.message}`));
 
   app.post('/sair', (_req, res) => {
-    res.setHeader('Set-Cookie', Sessoes.apagar());
+    cookieSessao(res, Sessoes.apagar());
     res.redirect(303, '/login');
   });
 
@@ -492,10 +504,7 @@ export function criarServidor(o: OpcoesServidor): express.Express {
     if (erro || !f.success) return pagina(res, 'senha', { erro, obrigatoria: d.trocarSenha }, 400);
     await dados.definirSenha(sessao(res).id, await hashSenha(f.data.nova));
     await auditar(res, 'senha.trocar', 'usuario', sessao(res).id, null, null);
-    res.setHeader(
-      'Set-Cookie',
-      sessoes.cabecalho(sessoes.criar(sessao(res).id, false), req.secure),
-    );
+    cookieSessao(res, sessoes.cabecalho(sessoes.criar(sessao(res).id, false), req.secure));
     voltar(res, '/', 'Senha alterada.');
   });
 

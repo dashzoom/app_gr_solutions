@@ -493,6 +493,8 @@
 
   // ---------- menu e consultas ----------
 
+  // Recarregar a tela (ex.: depois de uma atualização, ou se algo parou de responder).
+  $('recarregar').addEventListener('click', () => location.reload());
   $('menu-abrir').addEventListener('click', () => {
     $('menu-info').textContent = painel ? `Versão ${painel.versao}` : '';
     mostrar('menu', true);

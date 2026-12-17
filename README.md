@@ -157,8 +157,9 @@ Envia só o que roda (os `files` de cada workspace, `deploy/comum/pacote.sh`) pa
 (a versão anterior fica em `app.anterior`), roda `npm ci --omit=dev`, as migrations, instala as units
 `envase-*`, o agente de host e o quiosque (autostart do usuário `dashzoom`,
 `/usr/local/bin/envase-quiosque.sh`). Configuração em `/etc/envase/estacao.env` (modelo em
-`deploy/estacao/estacao.env.exemplo`) e o `DATABASE_URL` em `/etc/envase/db.env` (600). Sem `--bancada`,
-o conn-clp só sobe com o CLP simulado, até o teste com o CLP real.
+`deploy/estacao/estacao.env.exemplo`) e o `DATABASE_URL` em `/etc/envase/db.env` (600). Sem modo, o
+conn-clp fala com o CLP real do `CLP_HOST` (testado em 17/12/2026: 192.168.10.1, uma conexão por IHM;
+o CLP aceita só 3 simultâneas).
 
 **Preparação (`--preparar`, `deploy/estacao/preparar.sh`):** tira o OEE Box da imagem da IXHUB, acerta o
 fuso, instala o Postgres com o cluster em `/userdata/postgresql` (a raiz tem só 2 GB), deixa o Mosquitto
@@ -363,7 +364,7 @@ unidade; o menu acrescenta `?quiosque=1`), `AGENTE_URL`
 
 Telas web no IOT2050 (porta 8090) para configurar a unidade, com o menu em grupos
 (Gerenciamento: painel, programação, ordens de produção e relatórios; Configurações: estações e válvulas, produtos, CLP,
-parâmetros e grade de horários; Acesso: usuários e papéis; Outros: auditoria e monitor MQTT).
+parâmetros e grade de horários; Acesso: usuários e papéis; Outros: auditoria e monitor de dados e comunicação).
 Parâmetros: padrão, valor da unidade ou próprio da estação, catálogo em
 `packages/shared/src/parametros.ts`. Usuários com papéis por escopo. Grava no banco da unidade; o sync desce às estações. Abre na IHM pelo Menu > Gerenciamento
 (`GERENCIAMENTO_URL` do `estacao.env`) com `?quiosque=1`, que liga o teclado virtual e o "Voltar à
@@ -410,7 +411,7 @@ operação"; no notebook, pela VPN, em `http://192.168.11.254:8090/`.
   Excel em português (`;`, vírgula decimal).
 - Auditoria (`auditoria.ver`, dos administradores): logins, alterações e ações de supervisor, do
   gerenciamento e das estações (que sobem pelo sync), com o que mudou em cada registro.
-- Monitor MQTT (`monitor.ver`, dos administradores): as últimas 300 mensagens do broker da
+- Monitor de dados e comunicação (`monitor.ver`, dos administradores): as últimas 300 mensagens do broker da
   unidade, em memória, ao vivo (SSE), com filtro por tipo, origem e texto, pausa, limpeza e
   download em JSON; senha, PIN, hash, segredo e token aparecem mascarados. Mostra os conectores de
   cada estação (status retido e a última mensagem). O tráfego que fica só na estação (balança, CLP,
@@ -450,7 +451,7 @@ Replica o banco entre a estação e a unidade pelo MQTT; o papel sai de `no_loca
   outra.
 
 - Na estação, com `ESTACAO` no ambiente (o `estacao.env`), uma segunda conexão atende o espelho do
-  monitor MQTT da gestão (ver acima); sem pedido, não assina nada além do tópico do pedido.
+  monitor de dados e comunicação da gestão (ver acima); sem pedido, não assina nada além do tópico do pedido.
 
 Configuração: `UNIDADE`, `DATABASE_URL`, `MQTT_*`, `ESTACAO` (só na estação).
 

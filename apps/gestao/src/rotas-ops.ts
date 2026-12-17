@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { ErroGestao } from './banco.js';
 import { csv, dataCsv, lerCsv, numeroCsv } from './csv.js';
 import { UUID, mensagemZod, opcional, texto, uuidOuNulo } from './formularios.js';
+import { TAMANHO_PADRAO, lerPagina, paginacao, paramsPagina } from './paginacao.js';
 import {
   type DadosOp,
   type DadosProgramacao,
@@ -17,6 +18,9 @@ import {
   type StatusManual,
 } from './ops.js';
 import type { Ferramentas } from './rotas-produtos.js';
+
+/** Data do filtro de período (input type=date). */
+const DIA = /^\d{4}-\d{2}-\d{2}$/;
 
 const quandoForm = (campo: string) =>
   z
@@ -138,21 +142,33 @@ export function rotasOps(app: express.Express, ops: OpsPg, f: Ferramentas): void
         : 'abertas',
       origem: q.origem === 'erp' || q.origem === 'manual' ? q.origem : '',
       estacao: q.estacao === '-' || UUID.test(q.estacao ?? '') ? q.estacao! : '',
+      de: DIA.test(q.de ?? '') ? q.de! : '',
+      ate: DIA.test(q.ate ?? '') ? q.ate! : '',
     };
-    const [linhas, contagem, estacoes] = await Promise.all([
-      ops.lista(filtro),
+    const pg = lerPagina(q);
+    const [linhas, total, contagem, estacoes] = await Promise.all([
+      ops.lista(filtro, pg.porPagina, pg.offset),
+      ops.total(filtro),
       ops.contagem(),
       ops.estacoes(),
     ]);
-    const link = (mudar: Partial<FiltroOps>) => {
+    const link = (mudar: Partial<FiltroOps>, pagina = 1, porPagina = pg.porPagina) => {
       const x = { ...filtro, ...mudar };
       const p = new URLSearchParams();
       if (x.situacao !== 'abertas') p.set('situacao', x.situacao);
       if (x.origem) p.set('origem', x.origem);
       if (x.estacao) p.set('estacao', x.estacao);
+      if (x.de) p.set('de', x.de);
+      if (x.ate) p.set('ate', x.ate);
       if (x.busca) p.set('busca', x.busca);
+      paramsPagina(p, pagina, porPagina);
       return `/ops${p.size ? `?${p}` : ''}`;
     };
+    // Página além do fim (o filtro encolheu a lista): vai para a última.
+    if (total && pg.offset >= total) {
+      res.redirect(303, link({}, Math.ceil(total / pg.porPagina)));
+      return;
+    }
     const ROT = {
       abertas: 'Abertas',
       concluidas: 'Concluídas',
@@ -170,6 +186,10 @@ export function rotasOps(app: express.Express, ops: OpsPg, f: Ferramentas): void
       estacoes: estacoes.map((e) => ({ ...e, sel: e.id === filtro.estacao })),
       sem_estacao: filtro.estacao === '-',
       ops: linhas.map(paraTela),
+      p: paginacao(pg, total, (n, por) => link({}, n, por)),
+      com_periodo: !!(filtro.de || filtro.ate),
+      por_pagina: pg.porPagina === TAMANHO_PADRAO ? null : pg.porPagina,
+      sem_periodo: link({ de: '', ate: '' }),
       pode_editar: pode(res),
     });
   });

@@ -1,0 +1,18 @@
+{{#if p.total}}
+<div class="mt-3 flex flex-wrap items-center gap-3 text-sm">
+  <span class="suave tabular-nums">{{p.de}}–{{p.ate}} de {{p.total}}</span>
+  <span class="flex items-center gap-1 suave">por página
+    {{#each p.tamanhos}}<a href="{{link}}" class="{{#if ativo}}pilula-ativa{{else}}pilula{{/if}}">{{n}}</a>{{/each}}
+  </span>
+  <span class="flex-1"></span>
+  {{#if (ou p.anterior p.proxima)}}
+  <span class="flex items-center gap-1">
+    {{#if p.primeira}}<a href="{{p.primeira}}" class="botao-icone" title="Primeira página"><span class="icone">first_page</span></a>{{/if}}
+    {{#if p.anterior}}<a href="{{p.anterior}}" class="botao"><span class="icone">chevron_left</span>Anterior</a>{{/if}}
+    <span class="px-2 tabular-nums suave">página {{p.pagina}} de {{p.paginas}}</span>
+    {{#if p.proxima}}<a href="{{p.proxima}}" class="botao">Próxima<span class="icone">chevron_right</span></a>{{/if}}
+    {{#if p.ultima}}<a href="{{p.ultima}}" class="botao-icone" title="Última página"><span class="icone">last_page</span></a>{{/if}}
+  </span>
+  {{/if}}
+</div>
+{{/if}}

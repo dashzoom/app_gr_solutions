@@ -27,6 +27,9 @@ export type FiltroOps = {
   origem: '' | 'erp' | 'manual';
   /** '' = todas, '-' = sem estação, ou o id da estação programada. */
   estacao: string;
+  /** Período (AAAA-MM-DD, '' = aberto) na data de conclusão ou, sem ela, na entrega prevista. */
+  de?: string;
+  ate?: string;
 };
 
 export type LinhaOp = {
@@ -120,7 +123,8 @@ export class OpsPg {
     return (await this.gestao.unidade()).id;
   }
 
-  async lista(f: FiltroOps, limite = 500): Promise<LinhaOp[]> {
+  /** O where da lista (e da contagem), com os parâmetros a partir de $1 = unidade. */
+  private async filtroSql(f: FiltroOps): Promise<{ onde: string; p: unknown[] }> {
     const p: unknown[] = [await this.unidadeId()];
     const onde = ['o.unidade_id = $1', 'o.excluido_em is null'];
     if (f.situacao === 'abertas') onde.push(ABERTA);
@@ -143,15 +147,43 @@ export class OpsPg {
           or pf.codigo ilike $${p.length} or pf.descricao ilike $${p.length})`,
       );
     }
-    p.push(limite);
+    // A data do dia no fuso do banco (o da unidade).
+    if (f.de) {
+      p.push(f.de);
+      onde.push(`coalesce(o.data_conclusao, o.data_prevista)::date >= $${p.length}::date`);
+    }
+    if (f.ate) {
+      p.push(f.ate);
+      onde.push(`coalesce(o.data_conclusao, o.data_prevista)::date <= $${p.length}::date`);
+    }
+    return { onde: onde.join(' and '), p };
+  }
+
+  async lista(f: FiltroOps, limite = 500, offset = 0): Promise<LinhaOp[]> {
+    const { onde, p } = await this.filtroSql(f);
+    p.push(limite, offset);
     const r = await this.db.query<LinhaOp>(
-      `${LINHA_OP} where ${onde.join(' and ')}
+      `${LINHA_OP} where ${onde}
         order by (o.data_conclusao is null) desc, coalesce(o.data_conclusao, o.data_prevista) desc nulls last,
                  o.codigo
-        limit $${p.length}`,
+        limit $${p.length - 1} offset $${p.length}`,
       p,
     );
     return r.rows;
+  }
+
+  /** Quantas OPs passam no filtro (para a paginação). */
+  async total(f: FiltroOps): Promise<number> {
+    const { onde, p } = await this.filtroSql(f);
+    const r = await this.db.query<{ n: number }>(
+      `select count(*)::int as n
+         from ordem_producao o
+         left join produto pf on pf.id = o.produto_final_id
+         left join programacao_op pg on pg.ordem_producao_id = o.id and pg.excluido_em is null
+        where ${onde}`,
+      p,
+    );
+    return r.rows[0]!.n;
   }
 
   async contagem(): Promise<Record<FiltroOps['situacao'], number>> {

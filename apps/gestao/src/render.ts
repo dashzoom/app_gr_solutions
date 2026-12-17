@@ -83,6 +83,7 @@ for (const nome of [
   'quadro',
   'versao-grade',
   'campos-programacao',
+  'paginacao',
 ])
   Handlebars.registerPartial(nome, readFileSync(`${PASTA_VIEWS}_${nome}.hbs`, 'utf8'));
 

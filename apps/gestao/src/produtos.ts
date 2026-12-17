@@ -50,7 +50,11 @@ export class ProdutosPg {
     return (await this.gestao.unidade()).id;
   }
 
-  async lista(f: { tipo: TipoProduto | null; busca: string }): Promise<LinhaProduto[]> {
+  async lista(
+    f: { tipo: TipoProduto | null; busca: string },
+    limite = 500,
+    offset = 0,
+  ): Promise<LinhaProduto[]> {
     const r = await this.db.query(
       `select p.id, p.codigo, p.descricao, p.tipo, p.unidade_medida, p.peso_nominal, p.ativo, p.origem,
               (select count(*)::int from valvula_produto vp join valvula v on v.id = vp.valvula_id
@@ -67,10 +71,22 @@ export class ProdutosPg {
           and ($2::text is null or p.tipo = $2)
           and ($3 = '' or p.codigo ilike '%' || $3 || '%' or p.descricao ilike '%' || $3 || '%')
         order by p.ativo desc, p.codigo
-        limit 500`,
-      [await this.unidadeId(), f.tipo, f.busca],
+        limit $4 offset $5`,
+      [await this.unidadeId(), f.tipo, f.busca, limite, offset],
     );
     return r.rows;
+  }
+
+  /** Quantos produtos passam no filtro (para a paginação). */
+  async total(f: { tipo: TipoProduto | null; busca: string }): Promise<number> {
+    const r = await this.db.query<{ n: number }>(
+      `select count(*)::int as n from produto p
+        where p.unidade_id = $1 and p.excluido_em is null
+          and ($2::text is null or p.tipo = $2)
+          and ($3 = '' or p.codigo ilike '%' || $3 || '%' or p.descricao ilike '%' || $3 || '%')`,
+      [await this.unidadeId(), f.tipo, f.busca],
+    );
+    return r.rows[0]!.n;
   }
 
   /** Quantos produtos de cada tipo (para os filtros). */

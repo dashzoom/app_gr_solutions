@@ -889,7 +889,7 @@ describe.skipIf(!disponivel)('gerenciamento da unidade', () => {
     trafego.receber('u/u1/e/acido/core/status', Buffer.from('{"estado":"online","ts":1}'));
     const tela = await n.pedir('/monitor');
     expect(tela.status).toBe(200);
-    expect(tela.html).toContain('Monitor MQTT');
+    expect(tela.html).toContain('Monitor de dados e comunicação');
     expect(tela.html).toContain('/js/monitor.js');
     // Menu Outros: o agente da unidade abre em outra aba, no endereço da gestão.
     expect(tela.html).toMatch(/href="\/agente"[^>]*target="_blank"/);
@@ -935,6 +935,64 @@ describe.skipIf(!disponivel)('gerenciamento da unidade', () => {
 
     expect((await n.pedir('/monitor/limpar', {})).status).toBe(204);
     expect(trafego.recentes()).toEqual([]);
+  });
+
+  it('listas grandes: paginação de produtos e OPs, e o período das OPs', async () => {
+    const n = await entrarAdmin();
+    await db.query(
+      `insert into produto (unidade_id, codigo, descricao, tipo)
+       select u.id, 'PX-' || lpad(i::text, 3, '0'), 'Produto de teste ' || i, 'outro'
+         from unidade u, generate_series(1, 60) i where u.codigo = 'u1'`,
+    );
+    const p1 = await n.pedir('/produtos?busca=PX-');
+    expect(p1.html).toContain('1–50 de 60');
+    expect(p1.html).toContain('PX-050');
+    expect(p1.html).not.toContain('PX-051');
+    const href = (h: string) => h.replace(/&#x3D;/g, '=').replace(/&amp;/g, '&');
+    expect(href(p1.html)).toContain('href="/produtos?busca=PX-&pagina=2"');
+    const p2 = await n.pedir('/produtos?busca=PX-&pagina=2');
+    expect(p2.html).toContain('51–60 de 60');
+    expect(p2.html).toContain('PX-060');
+    expect(p2.html).not.toContain('PX-001');
+    const p25 = await n.pedir('/produtos?busca=PX-&por_pagina=25');
+    expect(p25.html).toContain('1–25 de 60');
+    expect(p25.html).toContain('name="por_pagina" value="25"');
+    // Página além do fim: vai para a última.
+    expect((await n.pedir('/produtos?busca=PX-&por_pagina=25&pagina=9')).local).toBe(
+      '/produtos?busca=PX-&pagina=3&por_pagina=25',
+    );
+
+    await db.query(
+      `insert into ordem_producao (unidade_id, codigo, produto_final_id, quantidade, status, data_prevista, origem)
+       select u.id, 'OP-PER-' || i, $1, 1, 'liberada', '2026-03-01'::date + i, 'manual'
+         from unidade u, generate_series(1, 30) i where u.codigo = 'u1'`,
+      [P_FINAL],
+    );
+    const marco = await n.pedir('/ops?situacao=todas&busca=OP-PER&de=2026-03-10&ate=2026-03-12');
+    expect(marco.html).toContain('1–3 de 3');
+    for (const c of ['OP-PER-9<', 'OP-PER-10<', 'OP-PER-11<']) expect(marco.html).toContain(c);
+    expect(marco.html).not.toContain('OP-PER-12<');
+    expect(marco.html).toContain('title="Limpar o período"');
+    const todas = await n.pedir('/ops?situacao=todas&busca=OP-PER&por_pagina=25');
+    expect(todas.html).toContain('1–25 de 30');
+    expect(href(todas.html)).toContain('busca=OP-PER&pagina=2&por_pagina=25');
+    expect(
+      (await n.pedir('/ops?situacao=todas&busca=OP-PER&por_pagina=25&pagina=2')).html,
+    ).toContain('26–30 de 30');
+    await db.query(`update ordem_producao set excluido_em = now() where codigo like 'OP-PER-%'`);
+    await db.query(`update produto set excluido_em = now() where codigo like 'PX-%'`);
+  });
+
+  it('quiosque da IHM: o "Voltar à operação" vem desde o login e continua depois de entrar', async () => {
+    const n = new Navegador(base);
+    const r = await n.pedir('/?quiosque=1');
+    expect(r.local).toBe('/login');
+    expect(n.cookie).toContain('envase_quiosque=1');
+    expect((await n.pedir('/login')).html).toContain('Voltar à operação');
+    expect((await n.pedir('/login', { login: 'admin', senha: 'segredo1' })).local).toBe('/');
+    expect(n.cookie).toContain('envase_quiosque=1');
+    expect((await n.pedir('/')).html).toContain('Voltar à operação');
+    expect((await n.pedir('/produtos')).html).toContain('Voltar à operação');
   });
 
   it('OPs e programação: manual com estrutura do produto, ERP só programa, fila na estação e CSV', async () => {

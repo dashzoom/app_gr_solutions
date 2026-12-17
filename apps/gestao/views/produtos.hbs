@@ -7,6 +7,7 @@
   <span class="flex-1"></span>
   <form method="get" action="/produtos" class="relative w-72 max-w-full">
     {{#if tipo}}<input type="hidden" name="tipo" value="{{tipo}}">{{/if}}
+    {{#if por_pagina}}<input type="hidden" name="por_pagina" value="{{por_pagina}}">{{/if}}
     <span class="icone pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[18px] apagado">search</span>
     <input class="campo pl-9" type="search" name="busca" value="{{busca}}" placeholder="Buscar por código ou descrição" autocomplete="off">
   </form>
@@ -37,3 +38,4 @@
     </tbody>
   </table>
 </div>
+{{> paginacao p=p}}

@@ -21,6 +21,7 @@ import {
   ehTipoProduto,
   unidadePadrao,
 } from './produtos.js';
+import { TAMANHO_PADRAO, lerPagina, paginacao, paramsPagina } from './paginacao.js';
 
 export type Ferramentas = {
   pagina: (res: Response, nome: string, ctx?: Record<string, unknown>, status?: number) => void;
@@ -87,17 +88,25 @@ export function rotasProdutos(
   app.get('/produtos', podeProduto, async (req, res) => {
     const tipo = ehTipoProduto(req.query.tipo) ? req.query.tipo : null;
     const busca = typeof req.query.busca === 'string' ? req.query.busca.trim().slice(0, 60) : '';
-    const [linhas, contagem] = await Promise.all([
-      produtos.lista({ tipo, busca }),
+    const pg = lerPagina(req.query as Record<string, unknown>);
+    const [linhas, achados, contagem] = await Promise.all([
+      produtos.lista({ tipo, busca }, pg.porPagina, pg.offset),
+      produtos.total({ tipo, busca }),
       produtos.contagem(),
     ]);
     const total = Object.values(contagem).reduce((a, b) => a + b, 0);
-    const link = (t: string | null) => {
+    const link = (t: string | null, pagina = 1, porPagina = pg.porPagina) => {
       const q = new URLSearchParams();
       if (t) q.set('tipo', t);
       if (busca) q.set('busca', busca);
+      paramsPagina(q, pagina, porPagina);
       return `/produtos${q.size ? `?${q}` : ''}`;
     };
+    // Página além do fim (o filtro encolheu a lista): vai para a última.
+    if (achados && pg.offset >= achados) {
+      res.redirect(303, link(tipo, Math.ceil(achados / pg.porPagina)));
+      return;
+    }
     pagina(res, 'produtos', {
       tipo,
       busca,
@@ -116,6 +125,8 @@ export function rotasProdutos(
         unidade_medida: p.unidade_medida || unidadePadrao(p.tipo),
       })),
       novo: `/produtos/novo${tipo ? `?tipo=${tipo}` : ''}`,
+      p: paginacao(pg, achados, (n, por) => link(tipo, n, por)),
+      por_pagina: pg.porPagina === TAMANHO_PADRAO ? null : pg.porPagina,
     });
   });
 

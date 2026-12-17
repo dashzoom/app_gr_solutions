@@ -10,6 +10,7 @@
   <span class="flex-1"></span>
   <form method="get" action="/ops" class="flex flex-wrap items-center gap-2">
     {{#unless (eq filtro.situacao 'abertas')}}<input type="hidden" name="situacao" value="{{filtro.situacao}}">{{/unless}}
+    {{#if por_pagina}}<input type="hidden" name="por_pagina" value="{{por_pagina}}">{{/if}}
     <select class="campo w-40" name="origem" onchange="this.form.submit()">
       <option value="">Todas as origens</option>
       <option value="erp" {{#if (eq filtro.origem 'erp')}}selected{{/if}}>ERP</option>
@@ -20,6 +21,12 @@
       <option value="-" {{#if sem_estacao}}selected{{/if}}>Sem estação</option>
       {{#each estacoes}}<option value="{{id}}" {{#if sel}}selected{{/if}}>{{nome}}</option>{{/each}}
     </select>
+    <span class="flex items-center gap-1" title="Data de conclusão ou, se ainda não concluída, a de entrega prevista">
+      <input class="campo w-40" type="date" name="de" value="{{filtro.de}}" aria-label="De" onchange="this.form.submit()">
+      <span class="suave">até</span>
+      <input class="campo w-40" type="date" name="ate" value="{{filtro.ate}}" aria-label="Até" onchange="this.form.submit()">
+      {{#if com_periodo}}<a href="{{sem_periodo}}" class="botao-icone" title="Limpar o período"><span class="icone text-[20px]">close</span></a>{{/if}}
+    </span>
     <label class="relative w-64 max-w-full">
       <span class="icone pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[18px] apagado">search</span>
       <input class="campo pl-9" type="search" name="busca" value="{{filtro.busca}}" placeholder="OP, lote ou produto" autocomplete="off">
@@ -60,3 +67,4 @@
     </tbody>
   </table>
 </div>
+{{> paginacao p=p}}

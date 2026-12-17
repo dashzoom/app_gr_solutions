@@ -1,4 +1,4 @@
-// Monitor MQTT: as últimas mensagens do broker da unidade (em memória, como no OEE Box) e o que
+// Monitor de dados e comunicação: as últimas mensagens do broker da unidade (em memória, como no OEE Box) e o que
 // chega pelo espelho das estações. Os segredos saem mascarados; a página recebe por SSE.
 import { MASCARA, redigir } from '@envase/shared';
 

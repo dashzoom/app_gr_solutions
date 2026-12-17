@@ -45,7 +45,7 @@ async function main(): Promise<void> {
   });
   mqtt.cliente.on('connect', () => {
     log.info(`MQTT conectado em ${cfg.MQTT_URL}`);
-    // # alimenta o monitor MQTT; os status e o hardware também vão para o painel.
+    // # alimenta o monitor de dados e comunicação; os status e o hardware também vão para o painel.
     mqtt.cliente.subscribe('#', { qos: 0 });
     mqtt
       .publicar(

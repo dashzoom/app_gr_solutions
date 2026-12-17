@@ -1,4 +1,4 @@
-// Monitor MQTT: recebe as mensagens por SSE (/monitor/fluxo), filtra por tipo, origem e texto,
+// Monitor de dados e comunicação: recebe as mensagens por SSE (/monitor/fluxo), filtra por tipo, origem e texto,
 // pausa, limpa e baixa em JSON; mostra os conectores de cada estação (/monitor/conectores) e liga
 // o espelho do tráfego local de uma estação, renovando o pedido enquanto a página estiver aberta.
 (function () {
@@ -112,6 +112,21 @@
     desenhar();
   }
 
+  // A última mensagem (a de cima, com o filtro) fica aberta para acompanhar os dados; abertos
+  // guarda o que foi clicado: true aberta, false fechada, sem valor segue a regra da última.
+  var ultimaId = null;
+  function aberta(id) {
+    return abertos[id] !== undefined ? abertos[id] : id === ultimaId;
+  }
+  function marcarUltima(id) {
+    var anterior = ultimaId;
+    ultimaId = id;
+    if (anterior && anterior !== id && abertos[anterior] === undefined) {
+      var item = lista.querySelector('[data-id="' + anterior + '"]');
+      if (item) item.lastChild.classList.add('hidden');
+    }
+  }
+
   function linha(m) {
     var item = el('div', '');
     var topo = el(
@@ -136,7 +151,7 @@
     topo.appendChild(el('span', 'min-w-0 flex-1 truncate forte', m.topico));
     topo.appendChild(el('span', 'hidden min-w-0 max-w-[40%] truncate suave md:inline', texto(m)));
     topo.appendChild(el('span', 'shrink-0 apagado', tamanho(m.tamanho)));
-    var corpo = el('div', 'mx-2 mb-2' + (abertos[m.id] ? '' : ' hidden'));
+    var corpo = el('div', 'mx-2 mb-2' + (aberta(m.id) ? '' : ' hidden'));
     var acoes = el('div', 'mb-1 flex flex-wrap gap-3 font-sans');
     [
       ['filter_alt', 'Só este tópico', m.topico],
@@ -161,9 +176,10 @@
       ),
     );
     topo.addEventListener('click', function () {
-      abertos[m.id] = !abertos[m.id];
+      abertos[m.id] = !aberta(m.id);
       corpo.classList.toggle('hidden', !abertos[m.id]);
     });
+    item.setAttribute('data-id', m.id);
     item.appendChild(topo);
     item.appendChild(corpo);
     return item;
@@ -183,6 +199,7 @@
   function desenhar() {
     lista.textContent = '';
     var visiveis = msgs.filter(passa);
+    ultimaId = visiveis.length ? visiveis[visiveis.length - 1].id : null;
     for (var i = visiveis.length - 1; i >= 0; i--) lista.appendChild(linha(visiveis[i]));
     vazio.classList.toggle('hidden', visiveis.length > 0);
     vazio.textContent = msgs.length
@@ -206,6 +223,7 @@
       if (passa(fora) && lista.lastChild) lista.removeChild(lista.lastChild);
     }
     if (passa(m)) {
+      marcarUltima(m.id);
       lista.insertBefore(linha(m), lista.firstChild);
       vazio.classList.add('hidden');
     }

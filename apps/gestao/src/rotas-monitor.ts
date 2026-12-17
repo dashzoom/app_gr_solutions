@@ -1,4 +1,4 @@
-// Monitor MQTT: as mensagens do broker da unidade ao vivo (SSE), o espelho sob demanda do tráfego
+// Monitor de dados e comunicação: as mensagens do broker da unidade ao vivo (SSE), o espelho sob demanda do tráfego
 // local de uma estação e o estado dos conectores de cada estação.
 import type express from 'express';
 import type { GestaoPg } from './banco.js';

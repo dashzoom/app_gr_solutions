@@ -2,8 +2,7 @@
 # Roda na IHM (chamado por deploy/instalar-estacao.sh) a partir de /userdata/envase/app.novo:
 # dependências, migrations, bridge com a unidade, units systemd, troca de versão e quiosque.
 # Modo (1º argumento):
-#   (nenhum)        unidade no IOT2050 (bridge com UNIDADE_HOST); conn-clp desligado até o
-#                   teste com o CLP real
+#   (nenhum)        unidade no IOT2050 (bridge com UNIDADE_HOST) e o CLP real (CLP_HOST)
 #   --clp-simulado  unidade no IOT2050 e o CLP simulado na própria IHM
 #   --bancada       unidade provisória na própria IHM (banco envase_unidade) e CLP simulado
 set -euo pipefail
@@ -27,7 +26,7 @@ migrar /etc/envase/db.env estacao
 
 agente_host ixhub wlan0 eth0
 
-SERVICOS="envase-core envase-sync envase-web envase-conn-envase envase-conn-leitor envase-host-agent"
+SERVICOS="envase-core envase-sync envase-web envase-conn-envase envase-conn-leitor envase-conn-clp envase-host-agent"
 BANCADA_UNIDADE="envase-bancada-core-unidade envase-bancada-sync-unidade"
 if [ "$MODO" = "--bancada" ]; then
   [ -f /etc/envase/unidade.env ] || cp deploy/bancada/unidade.env /etc/envase/unidade.env
@@ -53,7 +52,7 @@ else
   systemctl disable --now $BANCADA_UNIDADE 2>/dev/null || true
 fi
 if [ -n "$MODO" ]; then
-  SERVICOS="envase-bancada-clp-simulador $SERVICOS envase-conn-clp"
+  SERVICOS="envase-bancada-clp-simulador $SERVICOS"
   grep -q '^CLP_HOST=127.0.0.1' /etc/envase/estacao.env ||
     sed -i 's/^CLP_HOST=.*/CLP_HOST=127.0.0.1\nCLP_PORTA=10102/' /etc/envase/estacao.env
 else
