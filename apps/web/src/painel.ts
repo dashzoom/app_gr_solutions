@@ -361,7 +361,7 @@ function montarValvula(est: EstadoCore | null, clp: Equipamento | undefined): Pa
     return {
       abrir: true,
       texto: 'Mandando abrir',
-      detalhe: `${nome} · Comando 1${semClp}`,
+      detalhe: `Válvula ${nome} · Comando 1${semClp}`,
       nivel: semClp ? 'erro' : 'ok',
       validacoes,
     };
@@ -369,7 +369,7 @@ function montarValvula(est: EstadoCore | null, clp: Equipamento | undefined): Pa
   return {
     abrir: false,
     texto: 'Fechada',
-    detalhe: `${nome ? `${nome} selecionada` : 'nenhuma válvula'} · Comando 0${semClp}`,
+    detalhe: `${nome ? `Válvula ${nome}` : 'Sem válvula'} · Comando 0${semClp}`,
     nivel: semClp ? 'erro' : nome ? 'info' : 'off',
     validacoes,
   };

@@ -356,7 +356,7 @@ describe('painel da estação', () => {
     expect(v({ clp_comando: cmd })).toEqual({
       abrir: false,
       texto: 'Fechada',
-      detalhe: 'nenhuma válvula · Comando 0',
+      detalhe: 'Sem válvula · Comando 0',
       nivel: 'off',
       validacoes: [
         { nome: 'Operador', ok: true },
@@ -367,19 +367,19 @@ describe('painel da estação', () => {
     const comValvula = { ...cmd, valvula_ativa: 3, validacao_produto: true };
     expect(v({ ...tudoConfirmado, clp_comando: comValvula })).toMatchObject({
       abrir: false,
-      detalhe: '101-Y-003 selecionada · Comando 0',
+      detalhe: 'Válvula 101-Y-003 · Comando 0',
       nivel: 'info',
     });
     const abrindo = { ...comValvula, comando: true, validacao_embalagem: true };
     expect(v({ ...tudoConfirmado, fase: 'liberado', clp_comando: abrindo })).toMatchObject({
       abrir: true,
       texto: 'Mandando abrir',
-      detalhe: '101-Y-003 · Comando 1',
+      detalhe: 'Válvula 101-Y-003 · Comando 1',
       nivel: 'ok',
     });
     const semClp = { clp: { estado: 'online', equipamento: 'sem_resposta' } } as const;
     expect(v({ ...tudoConfirmado, clp_comando: abrindo }, semClp)).toMatchObject({
-      detalhe: '101-Y-003 · Comando 1 · CLP sem resposta',
+      detalhe: 'Válvula 101-Y-003 · Comando 1 · CLP sem resposta',
       nivel: 'erro',
     });
   });

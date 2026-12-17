@@ -125,17 +125,17 @@
     $('frasco').textContent = p.peso.frasco ?? '—';
     const v = p.valvula;
     const cv = $('valvula');
-    cv.className = `rounded-2xl border px-4 py-2 shadow-lg shadow-black/20 ${FAIXA[v.nivel]}`;
+    cv.className = `rounded-2xl border px-3 py-1.5 shadow-lg shadow-black/20 ${FAIXA[v.nivel]}`;
     cv.innerHTML =
-      `<div class="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider opacity-80">Comando da válvula` +
-      `<span class="ml-auto flex gap-1 normal-case tracking-normal">${v.validacoes
+      `<div class="flex items-center text-[10px] font-semibold uppercase tracking-wider opacity-80">Comando da válvula` +
+      `<span class="ml-auto flex shrink-0 gap-1 normal-case tracking-normal">${v.validacoes
         .map(
           (x) =>
             `<span title="Validação ${esc(x.nome)}" class="rounded-full px-1.5 text-[10px] font-bold ${x.ok ? 'bg-emerald-500/25 text-emerald-200' : 'bg-white/10 text-white/40'}">${esc(x.nome[0])}</span>`,
         )
         .join('')}</span></div>` +
       `<div class="flex items-center gap-2"><span class="icone text-2xl ${v.abrir ? 'animate-pulse' : ''}">${v.abrir ? 'valve' : 'block'}</span>` +
-      `<span class="text-lg font-extrabold">${esc(v.texto)}</span></div>` +
+      `<span class="truncate text-base font-extrabold">${esc(v.texto)}</span></div>` +
       `<div class="truncate text-xs font-semibold opacity-80">${esc(v.detalhe)}</div>`;
     $('ultimo').innerHTML = p.ultimo
       ? `<span class="${TEXTO[p.ultimo.nivel]}">${esc(p.ultimo.texto)}</span>`
