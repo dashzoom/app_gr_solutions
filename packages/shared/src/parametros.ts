@@ -132,6 +132,15 @@ export const CATALOGO_PARAMETROS: DefinicaoParametro[] = [
     padrao: true,
   },
   {
+    chave: 'envase.cancelar_exige_supervisor',
+    grupo: 'Envase',
+    rotulo: 'Cancelar envase só com supervisor',
+    explicacao:
+      'Cancelar um envase na consulta da estação pede PIN e senha de quem tem a permissão de cancelar envase. Desligado, o operador identificado na estação cancela.',
+    tipo: 'booleano',
+    padrao: true,
+  },
+  {
     chave: 'envase.reler',
     grupo: 'Envase',
     rotulo: 'Confirmar de novo a cada envase',

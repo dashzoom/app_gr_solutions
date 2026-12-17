@@ -35,6 +35,8 @@ export const esquemaParametros = z.object({
   'entrada.produto': modo(CAMPO, CAMPO),
   'entrada.embalagem': modo(CAMPO, CAMPO),
   /** Confirmações refeitas depois de cada envase. */
+  /** Cancelar envase pede PIN e senha de quem tem envase.cancelar; false: o operador cancela. */
+  'envase.cancelar_exige_supervisor': z.boolean().catch(true),
   'envase.reler': z.array(z.enum(['produto', 'embalagem'])).catch([]),
   /**
    * Filtro de repique: um envase que chega menos de N segundos depois do anterior é ignorado

@@ -123,6 +123,20 @@
     $('peso').textContent = p.peso.balanca ?? '—';
     $('setpoint').textContent = p.peso.setpoint ?? '—';
     $('frasco').textContent = p.peso.frasco ?? '—';
+    const v = p.valvula;
+    const cv = $('valvula');
+    cv.className = `rounded-2xl border px-4 py-2 shadow-lg shadow-black/20 ${FAIXA[v.nivel]}`;
+    cv.innerHTML =
+      `<div class="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider opacity-80">Comando da válvula` +
+      `<span class="ml-auto flex gap-1 normal-case tracking-normal">${v.validacoes
+        .map(
+          (x) =>
+            `<span title="Validação ${esc(x.nome)}" class="rounded-full px-1.5 text-[10px] font-bold ${x.ok ? 'bg-emerald-500/25 text-emerald-200' : 'bg-white/10 text-white/40'}">${esc(x.nome[0])}</span>`,
+        )
+        .join('')}</span></div>` +
+      `<div class="flex items-center gap-2"><span class="icone text-2xl ${v.abrir ? 'animate-pulse' : ''}">${v.abrir ? 'valve' : 'block'}</span>` +
+      `<span class="text-lg font-extrabold">${esc(v.texto)}</span></div>` +
+      `<div class="truncate text-xs font-semibold opacity-80">${esc(v.detalhe)}</div>`;
     $('ultimo').innerHTML = p.ultimo
       ? `<span class="${TEXTO[p.ultimo.nivel]}">${esc(p.ultimo.texto)}</span>`
       : VAZIO;
@@ -843,7 +857,7 @@
     );
   });
 
-  // ---------- cancelar envase (supervisor) ----------
+  // ---------- cancelar envase (supervisor, se o parâmetro pedir) ----------
 
   const MOTIVOS = [
     'Peso fora do esperado',
@@ -871,7 +885,30 @@
   function abrirCancelar(id, descricao) {
     cancelando = id;
     $('cancelar-envase').textContent = descricao;
+    $('cancelar-aviso').textContent = comSupervisorEnvase()
+      ? 'Precisa de um supervisor (permissão para cancelar envase), com PIN e senha.'
+      : 'Fica registrado em nome do operador identificado.';
     mostrar('cancelar', true);
+  }
+
+  const comSupervisorEnvase = () => !painel || painel.cancelarEnvaseComSupervisor;
+
+  async function pedirCancelarEnvase(corpo) {
+    try {
+      const r = await fetch('/api/supervisor/cancelar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(corpo),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) return avisoConsulta('erro', j.erro || `falha (${r.status})`);
+      avisoConsulta('ok', j.texto);
+      consultaMantemAviso = true;
+      const filtro = consulta && consulta.startsWith('envases:') ? consulta.slice(8) : 'hoje';
+      abrirConsultaEnvases(filtro);
+    } catch {
+      avisoConsulta('erro', 'Sem conexão com o servidor da tela');
+    }
   }
 
   $('cancelar').addEventListener('click', (ev) => {
@@ -881,27 +918,12 @@
     const motivo = b.dataset.motivo;
     const id = cancelando;
     if (!motivo || !id) return;
+    if (!comSupervisorEnvase()) return void pedirCancelarEnvase({ producao_id: id, motivo });
     abrirTeclado(
       'shield_person',
       'Autorização do supervisor',
       [{ rotulo: 'PIN' }, { rotulo: 'Senha', mascarar: true }],
-      async ([pin, senha]) => {
-        try {
-          const r = await fetch('/api/supervisor/cancelar', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ producao_id: id, motivo, pin, senha }),
-          });
-          const j = await r.json().catch(() => ({}));
-          if (!r.ok) return avisoConsulta('erro', j.erro || `falha (${r.status})`);
-          avisoConsulta('ok', j.texto);
-          consultaMantemAviso = true;
-          const filtro = consulta && consulta.startsWith('envases:') ? consulta.slice(8) : 'hoje';
-          abrirConsultaEnvases(filtro);
-        } catch {
-          avisoConsulta('erro', 'Sem conexão com o servidor da tela');
-        }
-      },
+      ([pin, senha]) => pedirCancelarEnvase({ producao_id: id, motivo, pin, senha }),
     );
   });
 

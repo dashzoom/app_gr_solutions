@@ -12,6 +12,14 @@ const estado = (e: Partial<EstadoCore> = {}): EstadoCore => ({
   produto_confirmado: false,
   granel: null,
   cancelar_op_supervisor: true,
+  cancelar_envase_supervisor: true,
+  clp_comando: {
+    comando: false,
+    valvula_ativa: 0,
+    validacao_operador: false,
+    validacao_produto: false,
+    validacao_embalagem: false,
+  },
   embalagem: null,
   embalagem_confirmada: false,
   opcoes_produto: [],
@@ -326,5 +334,59 @@ describe('painel da estação', () => {
       ['Leitor', 'erro', 'parado'],
       ['Impressora', 'off', 'sem sinal'],
     ]);
+  });
+
+  it('comando da válvula: o que o core manda ao CLP', () => {
+    const cmd = {
+      comando: false,
+      valvula_ativa: 0,
+      validacao_operador: true,
+      validacao_produto: false,
+      validacao_embalagem: false,
+    };
+    const clpOk = { clp: { estado: 'online', equipamento: 'ok' } } as const;
+    const v = (e: Partial<EstadoCore>, status: Entrada['status'] = clpOk) =>
+      montarPainel(entrada({ estado: estado(e), status })).valvula;
+
+    expect(montarPainel(entrada({ estado: null })).valvula).toMatchObject({
+      abrir: false,
+      texto: 'Sem comando',
+      nivel: 'off',
+    });
+    expect(v({ clp_comando: cmd })).toEqual({
+      abrir: false,
+      texto: 'Fechada',
+      detalhe: 'nenhuma válvula · Comando 0',
+      nivel: 'off',
+      validacoes: [
+        { nome: 'Operador', ok: true },
+        { nome: 'Produto', ok: false },
+        { nome: 'Embalagem', ok: false },
+      ],
+    });
+    const comValvula = { ...cmd, valvula_ativa: 3, validacao_produto: true };
+    expect(v({ ...tudoConfirmado, clp_comando: comValvula })).toMatchObject({
+      abrir: false,
+      detalhe: '101-Y-003 selecionada · Comando 0',
+      nivel: 'info',
+    });
+    const abrindo = { ...comValvula, comando: true, validacao_embalagem: true };
+    expect(v({ ...tudoConfirmado, fase: 'liberado', clp_comando: abrindo })).toMatchObject({
+      abrir: true,
+      texto: 'Mandando abrir',
+      detalhe: '101-Y-003 · Comando 1',
+      nivel: 'ok',
+    });
+    const semClp = { clp: { estado: 'online', equipamento: 'sem_resposta' } } as const;
+    expect(v({ ...tudoConfirmado, clp_comando: abrindo }, semClp)).toMatchObject({
+      detalhe: '101-Y-003 · Comando 1 · CLP sem resposta',
+      nivel: 'erro',
+    });
+  });
+
+  it('cancelar envase com ou sem supervisor, conforme o parâmetro', () => {
+    expect(montarPainel(entrada()).cancelarEnvaseComSupervisor).toBe(true);
+    const p = montarPainel(entrada({ estado: estado({ cancelar_envase_supervisor: false }) }));
+    expect(p.cancelarEnvaseComSupervisor).toBe(false);
   });
 });

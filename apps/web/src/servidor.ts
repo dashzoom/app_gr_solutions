@@ -62,8 +62,9 @@ const pedidoSelecao = z.object({ campo: z.enum(CAMPOS_LEITURA).nullable() });
 const pedidoCancelar = z.object({
   producao_id: z.uuid(),
   motivo: z.string().trim().min(1).max(200),
-  pin: z.string().trim().min(1).max(32),
-  senha: z.string().min(1).max(128),
+  // Só se o parâmetro envase.cancelar_exige_supervisor pedir (quem decide é o core).
+  pin: z.string().trim().min(1).max(32).optional(),
+  senha: z.string().min(1).max(128).optional(),
 });
 const pedidoCancelarOp = z.object({
   motivo: z.string().trim().min(1).max(200),
@@ -137,10 +138,11 @@ export function criarServidor(o: OpcoesServidor): Express {
     await publicar(res, topicos.coreCmd(o.estacao), cmd('identificar', r.data));
   });
 
-  // Cancelar envase: o core confere PIN, senha e a permissão envase.cancelar e responde.
+  // Cancelar envase: o core confere o parâmetro e, se ele pedir supervisor, PIN, senha e a
+  // permissão envase.cancelar.
   app.post('/api/supervisor/cancelar', async (req, res) => {
     const r = pedidoCancelar.safeParse(req.body);
-    if (!r.success) return void res.status(400).json({ erro: 'informe o motivo, o PIN e a senha' });
+    if (!r.success) return void res.status(400).json({ erro: 'informe o envase e o motivo' });
     const pedido = mensagens.supervisorPedido.parse({
       ts: Date.now(),
       msg_id: uuidv7(),

@@ -78,6 +78,19 @@ export const estacaoEstadoSchema = z.object({
   granel: itemValidado.nullable(),
   /** Parâmetro op.cancelar_exige_supervisor: a tela pede PIN e senha ao cancelar a OP. */
   cancelar_op_supervisor: z.boolean(),
+  /** Parâmetro envase.cancelar_exige_supervisor: a tela pede PIN e senha ao cancelar envase. */
+  cancelar_envase_supervisor: z.boolean(),
+  /**
+   * O que o core está mandando à Central[n] agora: Comando (1 = abrir a válvula ativa), a
+   * válvula (id_global, 0 = nenhuma) e as validações.
+   */
+  clp_comando: z.object({
+    comando: z.boolean(),
+    valvula_ativa: z.number().int(),
+    validacao_operador: z.boolean(),
+    validacao_produto: z.boolean(),
+    validacao_embalagem: z.boolean(),
+  }),
   embalagem: itemValidado.nullable(),
   embalagem_confirmada: z.boolean(),
   /** Sem uso (o produto acabado é lido ou escolhido na lista); fica vazio. */
@@ -234,8 +247,9 @@ export const mensagens = {
       acao: z.literal('cancelar_envase'),
       producao_id: z.uuid(),
       motivo: z.string().trim().min(1).max(200),
-      pin: z.string().min(1).max(32),
-      senha: z.string().min(1).max(128),
+      /** Só se o parâmetro envase.cancelar_exige_supervisor pedir. */
+      pin: z.string().min(1).max(32).optional(),
+      senha: z.string().min(1).max(128).optional(),
     }),
     /** OP lida ou escolhida errada; PIN e senha só se o parâmetro pedir supervisor. */
     z.object({

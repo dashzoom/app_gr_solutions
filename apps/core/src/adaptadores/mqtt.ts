@@ -144,7 +144,8 @@ export async function ligarEntradas(
     };
     await acoes[m.acao]();
   });
-  // Ações do supervisor (pedido com resposta; PIN e senha ficam no broker local).
+  // Cancelamentos (pedido com resposta; PIN e senha, quando o parâmetro pede, ficam no broker
+  // local).
   await mqtt.atender(topicos.coreSupervisor(estacao), async (_t, pedido) => {
     const r = mensagens.supervisorPedido.safeParse(pedido);
     const resposta = !r.success

@@ -399,6 +399,14 @@ describe('ciclo de envase', () => {
     await t.balanca(5, 0.05);
     expect(t.estado.fase).toBe('liberado');
     expect(t.saidas.bits).toBe('1111');
+    // A tela mostra o mesmo comando que vai ao CLP.
+    expect(t.estado.clp_comando).toEqual({
+      comando: true,
+      valvula_ativa: 7,
+      validacao_operador: true,
+      validacao_produto: true,
+      validacao_embalagem: true,
+    });
 
     // O operador envasa no DA-300 quantas vezes quiser; cada envase é registrado.
     await t.motor.envaseConcluido(t.envase);
@@ -1162,5 +1170,35 @@ describe('auditoria e supervisor na estação', () => {
     // Cinco tentativas erradas travam por um minuto (junto com o PIN do operador).
     for (let i = 0; i < 5; i++) await t.motor.cancelarEnvase({ ...pedido, senha: 'x' });
     expect((await t.motor.cancelarEnvase(pedido)).texto).toMatch(/Muitas tentativas erradas/);
+  });
+
+  it('cancelar envase sem supervisor nos parâmetros: quem cancela é o operador identificado', async () => {
+    const t = montar({ 'envase.cancelar_exige_supervisor': false });
+    await t.liberar();
+    await t.motor.envaseConcluido(t.envase);
+    const id = t.producoes.registradas[0]!.id;
+    expect(t.estado.cancelar_envase_supervisor).toBe(false);
+    const r = await t.motor.cancelarEnvase({ producaoId: id, motivo: 'Envase de teste' });
+    expect(r).toEqual({ ok: true, texto: 'Envase da OP OP1 cancelado por Ana' });
+    expect(t.producoes.auditorias.at(-1)).toMatchObject({
+      acao: 'envase.cancelar',
+      usuario_id: 'u1',
+      registro_id: id,
+    });
+
+    await t.motor.sair();
+    expect(await t.motor.cancelarEnvase({ producaoId: id, motivo: 'x' })).toEqual({
+      ok: false,
+      texto: 'Identifique o operador para cancelar o envase',
+    });
+  });
+
+  it('cancelar envase com supervisor: sem PIN e senha, recusa', async () => {
+    const t = montar();
+    expect(t.estado.cancelar_envase_supervisor).toBe(true);
+    expect(await t.motor.cancelarEnvase({ producaoId: crypto.randomUUID(), motivo: 'x' })).toEqual({
+      ok: false,
+      texto: 'Precisa do PIN e da senha de um supervisor',
+    });
   });
 });

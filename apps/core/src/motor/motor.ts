@@ -225,14 +225,15 @@ export class MotorEnvase {
   }
 
   /**
-   * Cancela um envase desta estação com a autorização (PIN e senha) de quem tem envase.cancelar
-   * aqui. As tentativas erradas contam junto com as do PIN do operador.
+   * Cancela um envase desta estação. Com envase.cancelar_exige_supervisor, pede a autorização
+   * (PIN e senha) de quem tem envase.cancelar aqui; as tentativas erradas contam junto com as
+   * do PIN do operador. Sem ele, quem cancela é o operador identificado.
    */
   async cancelarEnvase(p: {
     producaoId: string;
     motivo: string;
-    pin: string;
-    senha: string;
+    pin?: string;
+    senha?: string;
   }): Promise<{ ok: boolean; texto: string }> {
     let r = { ok: false, texto: 'Não deu para cancelar: erro interno' };
     await this.executar(async () => {
@@ -364,6 +365,10 @@ export class MotorEnvase {
         ...e,
       })),
       cancelar_op_supervisor: this.params['op.cancelar_exige_supervisor'],
+      cancelar_envase_supervisor: this.params['envase.cancelar_exige_supervisor'],
+      clp_comando: (({ reserva01: _a, reserva02: _b, reserva03: _c, ...resto }) => resto)(
+        this.comandoClp().sistema,
+      ),
       entradas: {
         operador: this.params['entrada.operador'],
         op: this.params['entrada.op'],
@@ -1200,17 +1205,30 @@ export class MotorEnvase {
   private async aoCancelarEnvase(p: {
     producaoId: string;
     motivo: string;
-    pin: string;
-    senha: string;
+    pin?: string;
+    senha?: string;
   }): Promise<{ ok: boolean; texto: string }> {
-    const a = await this.autorizar(p.pin, p.senha, 'envase.cancelar', {
-      entidade: 'producao',
-      registro_id: p.producaoId,
-    });
-    if ('erro' in a) return { ok: false, texto: a.erro };
-    const u = a.usuario;
-    if (!a.permitido) {
-      return { ok: false, texto: `${u.nome}: sem permissão para cancelar envase nesta estação` };
+    await this.carregarParametros();
+    let u: Operador;
+    if (this.params['envase.cancelar_exige_supervisor']) {
+      if (!p.pin || !p.senha)
+        return { ok: false, texto: 'Precisa do PIN e da senha de um supervisor' };
+      const a = await this.autorizar(p.pin, p.senha, 'envase.cancelar', {
+        entidade: 'producao',
+        registro_id: p.producaoId,
+      });
+      if ('erro' in a) return { ok: false, texto: a.erro };
+      if (!a.permitido) {
+        return {
+          ok: false,
+          texto: `${a.usuario.nome}: sem permissão para cancelar envase nesta estação`,
+        };
+      }
+      u = a.usuario;
+    } else {
+      if (!this.ctx.operador)
+        return { ok: false, texto: 'Identifique o operador para cancelar o envase' };
+      u = this.ctx.operador;
     }
     const c = await this.producoes.cancelar(p.producaoId);
     if (!c) return { ok: false, texto: 'Envase não encontrado nesta estação, ou já cancelado' };

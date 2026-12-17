@@ -287,14 +287,21 @@ estação (com `op.confirmar_*` desligados, produto e embalagem vêm da estrutur
    ficam o evento `op_cancelada` e a auditoria `op.cancelar`. Os envases já feitos continuam
    registrados (cancele-os na consulta, se preciso).
 
-Cada validação liga o seu bit na Central[n] na hora. DA-300 ou CLP sem resposta, alarme do DA-300 ou
+Cancelar envase (na consulta da tela): com `envase.cancelar_exige_supervisor` (true) pede PIN e senha
+de quem tem `envase.cancelar`; desligado, fica em nome do operador identificado (sem operador, recusa).
+
+Cada validação liga o seu bit na Central[n] na hora. A tela mostra, no cartão "Comando da válvula",
+o que o core manda à Central agora (`clp_comando` no estado): **Mandando abrir** com Comando 1 e a
+válvula ativa, ou **Fechada** (Comando 0, com a válvula selecionada ou nenhuma), as três validações
+(O, P, E) e o aviso se o CLP estiver sem resposta. DA-300 ou CLP sem resposta, alarme do DA-300 ou
 LifeBit parado bloqueiam: o Comando volta a 0 e a estação libera de novo sozinha quando o bloqueio
 some. Se o DA-300 não confirmar o setpoint, a tela oferece tentar de novo (`core/cmd liberar`). O
 estado da estação sai retido em `.../core/estado`, para as telas.
 
 Parâmetros na tabela `parametro` (valor da unidade, sobrescrito pelo da estação): `operador.identificacao`
 (`por_op`), `operador.turno_horas` (8), `op.confirmar_produto` (true), `op.confirmar_embalagem` (true),
-`op.permitir_manual` (true), `op.cancelar_exige_supervisor` (true), `op.bloquear_ao_completar` (true),
+`op.permitir_manual` (true), `op.cancelar_exige_supervisor` (true), `envase.cancelar_exige_supervisor`
+(true), `op.bloquear_ao_completar` (true),
 `envase.reler` ([]),
 `envase.intervalo_minimo_s` (2), `envase.peso_rearme` (null), `entrada.operador` (`["leitor","pin"]`),
 `entrada.op`, `entrada.produto` e `entrada.embalagem` (`["leitor","digitado","lista"]`).

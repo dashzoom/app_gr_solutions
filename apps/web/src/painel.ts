@@ -94,6 +94,16 @@ export interface Painel {
   /** OP fora da integração esperando o operador decidir. */
   opPendente: string | null;
   peso: { balanca: string | null; setpoint: string | null; frasco: string | null };
+  /** O comando da válvula que o core manda ao CLP agora (Comando 1 = abrir). */
+  valvula: {
+    abrir: boolean;
+    texto: string;
+    detalhe: string;
+    nivel: Nivel;
+    validacoes: { nome: string; ok: boolean }[];
+  };
+  /** Cancelar envase (na consulta) pede PIN e senha de um supervisor. */
+  cancelarEnvaseComSupervisor: boolean;
   ultimo: { texto: string; nivel: Nivel; id: string } | null;
   /** A OP em andamento: o que o ERP planejou e o andamento nesta estação. */
   op: {
@@ -289,11 +299,12 @@ export function montarPainel(e: Entrada): Painel {
   }));
 
   const u = est?.ultimo_envase;
+  const equipamentos = EQUIPAMENTOS.map((q) => equipamento(q.chave, q.nome, e.status[q.chave]));
   return {
     versao: e.versao,
     estacao: e.estacao,
     coreOnline,
-    equipamentos: EQUIPAMENTOS.map((q) => equipamento(q.chave, q.nome, e.status[q.chave])),
+    equipamentos,
     fase,
     leituras,
     entradas: coreOnline ? (est?.entradas ?? null) : null,
@@ -303,6 +314,11 @@ export function montarPainel(e: Entrada): Painel {
       setpoint: formatarKg(est?.setpoint),
       frasco: formatarKg(est?.valor_frasco),
     },
+    valvula: montarValvula(
+      coreOnline ? est : null,
+      equipamentos.find((q) => q.chave === 'clp'),
+    ),
+    cancelarEnvaseComSupervisor: est?.cancelar_envase_supervisor ?? true,
     ultimo: u
       ? {
           texto: `${formatarKg(u.peso_envasado)} em ${kg1.format(u.tempo_envase)} s${
@@ -321,6 +337,41 @@ export function montarPainel(e: Entrada): Painel {
     sair: coreOnline && !!item.operador,
     mensagem: est?.mensagem ?? null,
     bloqueios,
+  };
+}
+
+/** O cartão do comando da válvula: o que o core está mandando à Central[n] do CLP. */
+function montarValvula(est: EstadoCore | null, clp: Equipamento | undefined): Painel['valvula'] {
+  const c = est?.clp_comando;
+  const validacoes = [
+    { nome: 'Operador', ok: !!c?.validacao_operador },
+    { nome: 'Produto', ok: !!c?.validacao_produto },
+    { nome: 'Embalagem', ok: !!c?.validacao_embalagem },
+  ];
+  if (!c)
+    return { abrir: false, texto: 'Sem comando', detalhe: 'core parado', nivel: 'off', validacoes };
+  const nome =
+    c.valvula_ativa === 0
+      ? null
+      : est?.valvula?.id_global === c.valvula_ativa
+        ? est.valvula.nome
+        : `nº ${c.valvula_ativa}`;
+  const semClp = clp && clp.nivel !== 'ok' ? ` · CLP ${clp.detalhe}` : '';
+  if (c.comando && nome) {
+    return {
+      abrir: true,
+      texto: 'Mandando abrir',
+      detalhe: `${nome} · Comando 1${semClp}`,
+      nivel: semClp ? 'erro' : 'ok',
+      validacoes,
+    };
+  }
+  return {
+    abrir: false,
+    texto: 'Fechada',
+    detalhe: `${nome ? `${nome} selecionada` : 'nenhuma válvula'} · Comando 0${semClp}`,
+    nivel: semClp ? 'erro' : nome ? 'info' : 'off',
+    validacoes,
   };
 }
 

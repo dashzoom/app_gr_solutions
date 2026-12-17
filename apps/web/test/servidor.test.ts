@@ -19,6 +19,14 @@ const estadoCore = {
   produto_confirmado: false,
   granel: null,
   cancelar_op_supervisor: true,
+  cancelar_envase_supervisor: true,
+  clp_comando: {
+    comando: false,
+    valvula_ativa: 0,
+    validacao_operador: false,
+    validacao_produto: false,
+    validacao_embalagem: false,
+  },
   embalagem: null,
   embalagem_confirmada: false,
   opcoes_produto: [],
@@ -368,6 +376,11 @@ describe('servidor da tela', () => {
     const producao_id = '01a27f89-25cf-7d29-927e-baa5149ee73c';
     const corpo = { producao_id, motivo: 'Peso errado', pin: '1003', senha: '1234' };
     expect((await postar('/api/supervisor/cancelar', { producao_id })).status).toBe(400);
+    // Sem PIN e senha a tela também pede (o parâmetro pode dispensar o supervisor).
+    await postar('/api/supervisor/cancelar', { producao_id, motivo: 'Envase de teste' });
+    expect(mqtt.requisicoes.at(-1)).toMatchObject({
+      payload: { acao: 'cancelar_envase', producao_id, motivo: 'Envase de teste' },
+    });
 
     const r504 = await postar('/api/supervisor/cancelar', corpo);
     expect(r504.status).toBe(504);
