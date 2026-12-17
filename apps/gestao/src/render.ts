@@ -24,6 +24,7 @@ export const VERSAO_ASSETS = (() => {
     'js/gestao.js',
     'js/grade.js',
     'js/monitor.js',
+    'js/programacao.js',
     'js/teclado.js',
   ])
     h.update(lerOuVazio(PASTA_PUBLIC + f));
@@ -75,7 +76,14 @@ Handlebars.registerHelper('desvio', (v: unknown) => {
 });
 
 // Partials: arquivos que começam com _ (ex.: _filtro-producao.hbs → {{> filtro-producao}}).
-for (const nome of ['cabecalho', 'filtro-producao', 'tabela-envases', 'quadro', 'versao-grade'])
+for (const nome of [
+  'cabecalho',
+  'filtro-producao',
+  'tabela-envases',
+  'quadro',
+  'versao-grade',
+  'campos-programacao',
+])
   Handlebars.registerPartial(nome, readFileSync(`${PASTA_VIEWS}_${nome}.hbs`, 'utf8'));
 
 const cache = new Map<string, Handlebars.TemplateDelegate>();

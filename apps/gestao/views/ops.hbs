@@ -1,0 +1,62 @@
+{{#> cabecalho icone="assignment" titulo="Ordens de produção" descricao="As OPs da unidade: as do ERP (só consulta) e as cadastradas aqui. A programação diz para qual estação cada uma vai."}}
+  {{#if pode_editar}}
+  <a href="/programacao" class="botao"><span class="icone">view_kanban</span>Programação</a>
+  <a href="/ops/nova" class="botao-primario"><span class="icone">add</span>Nova OP</a>
+  {{/if}}
+{{/cabecalho}}
+
+<div class="mb-4 flex flex-wrap items-center gap-2">
+  {{#each situacoes}}<a href="{{link}}" class="{{#if ativo}}pilula-ativa{{else}}pilula{{/if}}">{{rotulo}} <span class="opacity-70">{{n}}</span></a>{{/each}}
+  <span class="flex-1"></span>
+  <form method="get" action="/ops" class="flex flex-wrap items-center gap-2">
+    {{#unless (eq filtro.situacao 'abertas')}}<input type="hidden" name="situacao" value="{{filtro.situacao}}">{{/unless}}
+    <select class="campo w-40" name="origem" onchange="this.form.submit()">
+      <option value="">Todas as origens</option>
+      <option value="erp" {{#if (eq filtro.origem 'erp')}}selected{{/if}}>ERP</option>
+      <option value="manual" {{#if (eq filtro.origem 'manual')}}selected{{/if}}>Manual</option>
+    </select>
+    <select class="campo w-48" name="estacao" onchange="this.form.submit()">
+      <option value="">Todas as estações</option>
+      <option value="-" {{#if sem_estacao}}selected{{/if}}>Sem estação</option>
+      {{#each estacoes}}<option value="{{id}}" {{#if sel}}selected{{/if}}>{{nome}}</option>{{/each}}
+    </select>
+    <label class="relative w-64 max-w-full">
+      <span class="icone pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[18px] apagado">search</span>
+      <input class="campo pl-9" type="search" name="busca" value="{{filtro.busca}}" placeholder="OP, lote ou produto" autocomplete="off">
+    </label>
+  </form>
+</div>
+
+<div class="cartao overflow-x-auto p-0">
+  <table class="tabela">
+    <thead><tr><th>OP</th><th>Produto</th><th class="text-right">Qtd.</th><th>Andamento</th><th>Estação</th><th>Previsão</th><th>Origem</th><th>Situação</th><th></th></tr></thead>
+    <tbody>
+      {{#each ops}}
+      <tr>
+        <td class="whitespace-nowrap"><a href="/ops/{{id}}" class="link font-mono font-semibold">{{codigo}}</a>{{#if lote_codigo}}<div class="text-xs suave">lote {{lote_codigo}}</div>{{/if}}</td>
+        <td><span class="font-mono text-xs suave">{{produto_codigo}}</span><div>{{produto_descricao}}</div></td>
+        <td class="whitespace-nowrap text-right tabular-nums">{{kg quantidade}}</td>
+        <td class="min-w-[9rem]">
+          <div class="text-xs tabular-nums suave">{{envases_feitos}}{{#if envases_previstos}} de {{kg envases_previstos}}{{/if}} envase(s){{#if kg_previsto}} · {{kg kg_previsto}} kg{{/if}}</div>
+          {{#if envases_previstos}}<div class="barra"><div style="width: {{pct}}%"></div></div>{{/if}}
+        </td>
+        <td class="whitespace-nowrap">
+          {{#if reserva_estacao_nome}}<span class="selo-ok"><span class="icone text-sm">play_circle</span>{{reserva_estacao_nome}}</span>
+          {{else if estacao_nome}}{{estacao_nome}}{{#if posicao}} <span class="text-xs apagado">#{{posicao}}</span>{{/if}}
+          {{else}}<span class="apagado">qualquer</span>{{/if}}
+        </td>
+        <td class="whitespace-nowrap text-xs">
+          {{#if data_conclusao}}<div>concluída {{data data_conclusao}}</div>{{else}}
+          {{#if inicio_previsto}}<div class="{{#if atrasada}}texto-aviso{{/if}}" title="Início previsto">início {{data inicio_previsto}}</div>{{/if}}
+          {{#if data_prevista}}<div class="suave" title="Data prevista (entrega)">entrega {{data data_prevista}}</div>{{/if}}{{/if}}
+        </td>
+        <td>{{#if (eq origem 'erp')}}<span class="selo-aviso" title="Lida do Totvs">ERP</span>{{else}}<span class="selo-neutro">manual</span>{{/if}}</td>
+        <td><span class="{{situacao_selo}}">{{situacao_rotulo}}</span>{{#unless (eq status 'liberada')}}{{#unless (eq status 'concluida')}}{{#unless (eq status 'cancelada')}} <span class="text-xs suave">{{status}}</span>{{/unless}}{{/unless}}{{/unless}}</td>
+        <td class="text-right"><a href="/ops/{{id}}" class="botao-icone" title="Abrir"><span class="icone text-[20px]">{{#if ../pode_editar}}edit{{else}}visibility{{/if}}</span></a></td>
+      </tr>
+      {{else}}
+      <tr><td colspan="9" class="py-8 text-center suave">{{#if filtro.busca}}Nenhuma OP com "{{filtro.busca}}".{{else}}Nenhuma OP aqui.{{/if}}</td></tr>
+      {{/each}}
+    </tbody>
+  </table>
+</div>

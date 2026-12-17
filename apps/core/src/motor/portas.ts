@@ -68,6 +68,8 @@ export interface Cadastro {
   embalagensDaEstacao(): Promise<Produto[]>;
   /** Ids dos acabados que esta estação pode produzir (estacao_produto); vazio: qualquer um. */
   acabadosDaEstacao(): Promise<string[]>;
+  /** Estação para onde a OP foi programada (programacao_op), se for outra que não esta. */
+  programadaParaOutra(opId: string): Promise<string | null>;
   /** Reserva aberta da OP no banco local: desta estação, de outra, ou nenhuma. */
   reservaLocal(opId: string): Promise<'minha' | 'outra' | null>;
   /** equipamento_envase.parametros da estação. */

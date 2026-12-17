@@ -221,6 +221,15 @@ export class CadastroPg implements Cadastro {
     return r.rows.map((l) => l.produto_id);
   }
 
+  async programadaParaOutra(opId: string): Promise<string | null> {
+    const r = await this.db.query<{ nome: string }>(
+      `select e.nome from programacao_op pg join estacao e on e.id = pg.estacao_id
+        where pg.ordem_producao_id = $1 and pg.excluido_em is null and pg.estacao_id <> $2`,
+      [opId, this.id.estacaoId],
+    );
+    return r.rows[0]?.nome ?? null;
+  }
+
   async reservaLocal(opId: string): Promise<'minha' | 'outra' | null> {
     const r = await this.db.query<{ estacao_id: string }>(
       `select estacao_id from reserva_op

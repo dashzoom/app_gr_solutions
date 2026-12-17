@@ -96,6 +96,10 @@ class CadastroFalso implements Cadastro {
   async acabadosDaEstacao() {
     return this.acabados;
   }
+  programadas = new Map<string, string>();
+  async programadaParaOutra(opId: string) {
+    return this.programadas.get(opId) ?? null;
+  }
   async operador(c: string) {
     return this.operadores.find((u) => u.codigo === c) ?? null;
   }
@@ -577,6 +581,17 @@ describe('leituras', () => {
     expect(t.estado.op).toBeNull();
     await t.ler('op', 'OP2');
     expect(t.estado.op?.codigo).toBe('OP2');
+  });
+
+  it('OP programada para outra estação é recusada', async () => {
+    const t = montar();
+    const op1 = (await t.cadastro.op('OP1'))!;
+    t.cadastro.programadas.set(op1.id, 'Alcalinos');
+    await t.ler('operador', 'C100');
+    await t.ler('op', 'OP1');
+    expect(t.estado.mensagem?.texto).toBe('OP OP1 programada para a estação Alcalinos');
+    expect(t.pedidos).toEqual([]);
+    expect(t.estado.op).toBeNull();
   });
 
   it('produto e embalagem fora da estrutura são recusados e não desfazem o que valia', async () => {

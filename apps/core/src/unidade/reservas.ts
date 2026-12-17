@@ -31,12 +31,22 @@ export async function decidirReserva(
       `select 1 from estacao where id = $1 and unidade_id = $2 and ativa and excluido_em is null`,
       [estacaoId, unidadeId],
     );
+    const programada = await c.query<{ nome: string }>(
+      `select e.nome from programacao_op pg join estacao e on e.id = pg.estacao_id
+        where pg.ordem_producao_id = $1 and pg.excluido_em is null and pg.estacao_id <> $2`,
+      [opId, estacaoId],
+    );
     let r: Resposta;
     if (!op.rows[0]) r = resposta({ concedida: false, motivo: 'OP desconhecida na unidade' });
     else if (!estacao.rowCount)
       r = resposta({ concedida: false, motivo: 'estação desconhecida ou inativa na unidade' });
     else if (op.rows[0].data_conclusao)
       r = resposta({ concedida: false, motivo: 'OP já concluída' });
+    else if (programada.rows[0])
+      r = resposta({
+        concedida: false,
+        motivo: `programada para a estação ${programada.rows[0].nome}`,
+      });
     else {
       const aberta = await c.query<{ id: string; estacao_id: string; nome: string }>(
         `select r.id, r.estacao_id, e.nome from reserva_op r join estacao e on e.id = r.estacao_id

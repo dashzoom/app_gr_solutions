@@ -1,0 +1,100 @@
+{{#> cabecalho icone="view_kanban" titulo="Programação da produção" descricao="Para qual estação cada OP aberta vai e em que ordem. Arraste entre as colunas ou use as setas; a estação recebe pelo sync e mostra as OPs nessa ordem."}}
+  <a href="/ops/nova" class="botao-primario"><span class="icone">add</span>Nova OP</a>
+  <button type="button" class="botao" data-acao="importar"><span class="icone">upload</span>Importar CSV</button>
+  <a href="/programacao/exportar.csv" class="botao" title="As OPs abertas, na ordem da fila"><span class="icone">download</span>Exportar CSV</a>
+{{/cabecalho}}
+
+<div class="mb-4 flex flex-wrap items-center gap-2">
+  <a href="/programacao" class="{{#if (eq visao 'quadro')}}pilula-ativa{{else}}pilula{{/if}}"><span class="icone align-[-3px] text-base">view_kanban</span> Quadro</a>
+  <a href="/programacao?visao=lista" class="{{#if (eq visao 'lista')}}pilula-ativa{{else}}pilula{{/if}}"><span class="icone align-[-3px] text-base">list</span> Lista</a>
+  <span class="flex-1"></span>
+  <span class="text-sm suave">{{total}} OP(s) aberta(s) ·</span>
+  <a href="/programacao/exportar.csv?todas=1" class="link text-sm">exportar com o histórico</a>
+  <span class="apagado">·</span>
+  <a href="/programacao/modelo.csv" class="link text-sm">modelo do CSV</a>
+</div>
+<input type="file" id="arquivo-csv" accept=".csv,text/csv" class="hidden">
+
+{{#if (eq visao 'quadro')}}
+<div id="quadro" class="flex gap-4 overflow-x-auto pb-4">
+  {{#each colunas}}
+  <section class="flex w-80 shrink-0 flex-col rounded-xl bg-gray-100 p-3 dark:bg-white/5" data-coluna="{{id}}">
+    <header class="mb-3 flex items-start justify-between gap-2 px-1">
+      <div class="min-w-0">
+        <div class="subtitulo">{{#if codigo}}{{codigo}}{{else}}fila geral{{/if}}</div>
+        <div class="truncate text-base font-bold">{{nome}}</div>
+        <div class="text-xs suave"><span data-n>{{ops.length}}</span> OP(s){{#if envases}} · {{envases}} envase(s) a fazer{{/if}}{{#if kg}} · {{kg kg}} kg{{/if}}</div>
+      </div>
+      {{#if id}}<a href="/ops/nova?estacao={{id}}" class="botao-icone" title="Nova OP para {{nome}}"><span class="icone text-[20px]">add</span></a>{{/if}}
+    </header>
+    {{#unless id}}<p class="mb-2 px-1 text-xs suave">Sem estação: aparecem em qualquer estação que tenha o produto numa válvula.</p>{{/unless}}
+    <div class="flex min-h-[6rem] flex-1 flex-col gap-2" data-lista>
+      {{#each ops}}
+      <article class="cartao relative cursor-grab overflow-hidden p-3 pl-4 active:cursor-grabbing" draggable="true" data-op="{{id}}" data-codigo="{{codigo}}" {{#if reserva_estacao_id}}data-envase="{{reserva_estacao_id}}"{{/if}}>
+        <span class="absolute inset-y-0 left-0 w-1 {{#if reserva_estacao_id}}bg-green-500{{else}}bg-blue-500{{/if}}"></span>
+        <div class="flex items-start justify-between gap-2">
+          <a href="/ops/{{id}}" class="link font-mono font-bold" draggable="false">{{codigo}}</a>
+          <span class="flex shrink-0 gap-1">
+            {{#if reserva_estacao_id}}<span class="selo-ok" title="Em envase na estação">em envase</span>{{/if}}
+            {{#if (eq origem 'erp')}}<span class="selo-aviso">ERP</span>{{/if}}
+          </span>
+        </div>
+        <div class="mt-0.5 text-sm leading-snug">{{produto_descricao}}</div>
+        <div class="text-xs suave"><span class="font-mono">{{produto_codigo}}</span>{{#if lote_codigo}} · lote {{lote_codigo}}{{/if}}</div>
+        <div class="mt-2 flex items-center justify-between gap-2 text-xs tabular-nums suave">
+          <span>{{envases_feitos}}{{#if envases_previstos}}/{{kg envases_previstos}}{{/if}} envases{{#if kg_previsto}} · {{kg kg_previsto}} kg{{/if}}</span>
+        </div>
+        {{#if envases_previstos}}<div class="barra mt-1"><div style="width: {{pct}}%"></div></div>{{/if}}
+        {{#if inicio_previsto}}<div class="mt-2 flex items-center gap-1 text-xs {{#if atrasada}}texto-aviso{{else}}suave{{/if}}" title="Início previsto{{#if atrasada}} (já passou){{/if}}"><span class="icone text-sm">{{#if atrasada}}schedule{{else}}play_arrow{{/if}}</span>{{data inicio_previsto}}</div>{{/if}}
+        {{#if data_prevista}}<div class="flex items-center gap-1 text-xs suave" title="Data prevista (entrega)"><span class="icone text-sm">event</span>{{data data_prevista}}</div>{{/if}}
+        {{#if observacao}}<div class="mt-1 flex items-start gap-1 text-xs suave"><span class="icone text-sm">sticky_note_2</span><span class="line-clamp-2">{{observacao}}</span></div>{{/if}}
+        <div class="mt-2 flex items-center gap-1 border-t border-gray-100 pt-2 dark:border-white/10">
+          <button type="button" class="botao-icone h-8 w-8" data-subir title="Subir na fila"><span class="icone text-[18px]">arrow_upward</span></button>
+          <button type="button" class="botao-icone h-8 w-8" data-descer title="Descer na fila"><span class="icone text-[18px]">arrow_downward</span></button>
+          <select class="campo ml-auto h-8 w-40 py-0 text-xs" data-mover title="Mover para outra estação" {{#if reserva_estacao_id}}disabled{{/if}}>
+            <option value="">Mover para…</option>
+            {{#each ../../colunas}}{{#unless (eq id ../../id)}}<option value="{{#if id}}{{id}}{{else}}-{{/if}}">{{nome}}</option>{{/unless}}{{/each}}
+          </select>
+        </div>
+      </article>
+      {{/each}}
+    </div>
+  </section>
+  {{/each}}
+</div>
+{{else}}
+  {{#each lista}}
+  <h2 class="mb-2 mt-4 flex items-baseline gap-2 text-lg font-bold">{{nome}} <span class="text-sm font-normal suave">{{ops.length}} OP(s){{#if envases}} · {{envases}} envase(s) a fazer{{/if}}</span></h2>
+  <div class="cartao overflow-x-auto p-0">
+    <table class="tabela">
+      <thead><tr><th class="w-12 text-right">#</th><th>OP</th><th>Produto</th><th>Andamento</th><th>Início previsto</th><th>Entrega</th><th>Observação</th><th>Origem</th></tr></thead>
+      <tbody>
+        {{#each ops}}
+        <tr>
+          <td class="text-right tabular-nums suave">{{#if reserva_estacao_id}}<span class="icone text-base text-green-600" title="Em envase">play_circle</span>{{else}}{{ordem}}{{/if}}</td>
+          <td class="whitespace-nowrap"><a href="/ops/{{id}}" class="link font-mono font-semibold">{{codigo}}</a>{{#if lote_codigo}}<div class="text-xs suave">lote {{lote_codigo}}</div>{{/if}}</td>
+          <td><span class="font-mono text-xs suave">{{produto_codigo}}</span><div>{{produto_descricao}}</div></td>
+          <td class="min-w-[9rem]"><div class="text-xs tabular-nums suave">{{envases_feitos}}{{#if envases_previstos}} de {{kg envases_previstos}}{{/if}}{{#if kg_previsto}} · {{kg kg_previsto}} kg{{/if}}</div>{{#if envases_previstos}}<div class="barra"><div style="width: {{pct}}%"></div></div>{{/if}}</td>
+          <td class="whitespace-nowrap {{#if atrasada}}texto-aviso{{/if}}">{{data inicio_previsto}}</td>
+          <td class="whitespace-nowrap">{{data data_prevista}}</td>
+          <td class="max-w-[16rem] truncate text-sm suave" title="{{observacao}}">{{observacao}}</td>
+          <td>{{#if (eq origem 'erp')}}<span class="selo-aviso">ERP</span>{{else}}<span class="selo-neutro">manual</span>{{/if}}</td>
+        </tr>
+        {{/each}}
+      </tbody>
+    </table>
+  </div>
+  {{else}}
+  <div class="cartao suave">Nenhuma OP aberta. <a href="/ops/nova" class="link underline">Cadastrar uma</a> ou importar um CSV.</div>
+  {{/each}}
+{{/if}}
+
+<dialog id="resultado" class="modal">
+  <div class="flex flex-col gap-3">
+    <h2 class="text-lg font-bold">Importação</h2>
+    <div id="resultado-texto" class="text-sm"></div>
+    <ul id="resultado-erros" class="max-h-64 list-disc overflow-auto pl-5 text-sm texto-aviso"></ul>
+    <div class="flex justify-end"><button type="button" class="botao-primario" data-acao="fechar">OK</button></div>
+  </div>
+</dialog>
+<script src="/js/programacao.js?v={{versao_assets}}"></script>

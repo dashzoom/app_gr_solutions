@@ -17,6 +17,12 @@ const ROTULOS_ACAO: Record<string, string> = {
   'produto.editar': 'Alterou produto',
   'produto.excluir': 'Excluiu produto',
   'produto.estrutura': 'Alterou a estrutura do produto',
+  'op.criar': 'Criou OP manual',
+  'op.editar': 'Alterou OP manual',
+  'op.excluir': 'Excluiu OP manual',
+  'programacao.editar': 'Alterou a programação da OP',
+  'programacao.mover': 'Moveu a OP na programação',
+  'programacao.importar': 'Importou a programação (CSV)',
   'clp.criar': 'Criou CLP',
   'clp.editar': 'Alterou CLP',
   'valvula.criar': 'Criou válvula',
@@ -74,6 +80,12 @@ const ROTULOS_CAMPO: Record<string, string> = {
   login: 'Login (PIN)',
   motivo: 'Motivo',
   peso_envasado: 'Peso envasado',
+  lote_codigo: 'Lote',
+  data_prevista: 'Data prevista',
+  status: 'Status',
+  inicio_previsto: 'Início previsto',
+  observacao: 'Observação',
+  posicao: 'Posição na fila',
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

@@ -35,6 +35,8 @@ export default tseslint.config(
           'alert',
           'Blob',
           'URL',
+          'FileReader',
+          'TextDecoder',
           'clearTimeout',
           'navigator',
         ].map((g) => [g, 'readonly']),

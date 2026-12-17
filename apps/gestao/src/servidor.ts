@@ -36,7 +36,10 @@ import {
 import type { HorariosPg } from './horarios.js';
 import type { ProdutosPg } from './produtos.js';
 import { PASTA_PUBLIC, render } from './render.js';
+import { csv } from './csv.js';
 import { rotasHorarios } from './rotas-horarios.js';
+import { rotasOps } from './rotas-ops.js';
+import type { OpsPg } from './ops.js';
 import { type OpcoesMonitor, rotasMonitor } from './rotas-monitor.js';
 import { rotasProdutos } from './rotas-produtos.js';
 import { COOKIE, Sessoes, lerCookie } from './sessao.js';
@@ -56,6 +59,18 @@ const MENU: { grupo: string; itens: ItemMenu[] }[] = [
     grupo: 'Gerenciamento',
     itens: [
       { caminho: '/', rotulo: 'Painel', icone: 'dashboard' },
+      {
+        caminho: '/programacao',
+        rotulo: 'Programação',
+        icone: 'view_kanban',
+        permissao: 'programacao.editar',
+      },
+      {
+        caminho: '/ops',
+        rotulo: 'Ordens de produção',
+        icone: 'assignment',
+        permissao: 'producao.ver',
+      },
       {
         caminho: '/relatorios',
         rotulo: 'Relatórios',
@@ -128,6 +143,7 @@ export type OpcoesServidor = {
   dados: GestaoPg;
   produtos: ProdutosPg;
   horarios: HorariosPg;
+  ops: OpsPg;
   sessoes: Sessoes;
   monitor: Monitor;
   /** Monitor MQTT (tráfego e espelho); sem ele a tela não é montada. */
@@ -232,25 +248,14 @@ function queryFiltro(f: FiltroProducao, extra: Record<string, string> = {}): str
   return p.toString();
 }
 
-/** CSV para o Excel em português: ; como separador, vírgula decimal e BOM. */
-function csv(cabecalho: string[], linhas: unknown[][]): string {
-  const campo = (v: unknown) => {
-    if (v === null || v === undefined) return '';
-    if (v instanceof Date)
-      return v.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'medium' });
-    const t = typeof v === 'number' ? String(v).replace('.', ',') : String(v);
-    return /[;"\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
-  };
-  return '\ufeff' + [cabecalho, ...linhas].map((l) => l.map(campo).join(';')).join('\r\n') + '\r\n';
-}
-
 // ---------- papéis ----------
 
 const GRUPOS_PERMISSAO = [
   { titulo: 'Operação na estação', prefixos: ['envase.', 'etiqueta.', 'bloqueio.', 'op.'] },
   { titulo: 'Consultas', prefixos: ['producao.', 'relatorio.', 'auditoria.'] },
+  { titulo: 'Programação', prefixos: ['programacao.'] },
   { titulo: 'Configuração', prefixos: ['config.'] },
-  { titulo: 'Administração', prefixos: ['usuario.', 'unidade.'] },
+  { titulo: 'Administração', prefixos: ['usuario.', 'unidade.', 'monitor.'] },
 ];
 
 /** Permissões agrupadas para a tela, marcadas conforme o papel e travadas as de fora do editor. */
@@ -1405,6 +1410,7 @@ export function criarServidor(o: OpcoesServidor): express.Express {
   const ferramentas = { pagina, exigir, auditar, voltar };
   rotasProdutos(app, dados, produtos, ferramentas);
   rotasHorarios(app, horarios, ferramentas);
+  rotasOps(app, o.ops, ferramentas);
   if (o.trafego) rotasMonitor(app, { dados, monitor, ...o.trafego }, ferramentas);
 
   // ---------- erros ----------

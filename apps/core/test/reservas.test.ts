@@ -87,6 +87,23 @@ describe.skipIf(!disponivel)('reserva de OP na unidade', () => {
     ).toBe(1);
   });
 
+  it('recusa a OP programada para outra estação', async () => {
+    await db.query(`update reserva_op set fim = now() where fim is null`);
+    await db.query(
+      `insert into programacao_op (ordem_producao_id, estacao_id, posicao) values ($1, $2, 1)`,
+      [OP1, ALCALINOS],
+    );
+    expect(await decidirReserva(db, UNIDADE, pedido(OP1, ACIDO))).toMatchObject({
+      concedida: false,
+      motivo: 'programada para a estação Alcalinos',
+    });
+    expect(await decidirReserva(db, UNIDADE, pedido(OP1, ALCALINOS))).toMatchObject({
+      concedida: true,
+    });
+    await db.query(`update reserva_op set fim = now() where fim is null`);
+    await db.query(`update programacao_op set excluido_em = now()`);
+  });
+
   it('recusa OP concluída, OP ou estação desconhecida e pedido inválido', async () => {
     expect(await decidirReserva(db, UNIDADE, pedido(uuidv7(), ACIDO))).toMatchObject({
       motivo: 'OP desconhecida na unidade',

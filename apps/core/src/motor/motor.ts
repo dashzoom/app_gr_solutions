@@ -541,6 +541,8 @@ export class MotorEnvase {
         `${op.descricao || `OP ${codigo}`}: não é produzido nesta estação`,
       );
     }
+    const outra = await this.cadastro.programadaParaOutra(op.id);
+    if (outra) return this.recusar('op', codigo, `OP ${codigo} programada para a estação ${outra}`);
 
     // A estrutura diz o produto e a embalagem; o produto precisa estar numa válvula daqui.
     const estrutura = await this.cadastro.estrutura(op.id);

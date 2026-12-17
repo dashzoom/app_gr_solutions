@@ -5,9 +5,11 @@ import { configurarNo, migrar } from '@envase/migrations';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { semear } from '../../core/test/semente.js';
+import { dadosPg } from '../../web/src/banco.js';
 import { diferencas } from '../src/auditoria.js';
 import { GestaoPg } from '../src/banco.js';
 import { HorariosPg } from '../src/horarios.js';
+import { OpsPg } from '../src/ops.js';
 import { ProdutosPg } from '../src/produtos.js';
 import { garantirAdmin } from '../src/inicial.js';
 import { Monitor, resumirHardware } from '../src/monitor.js';
@@ -27,6 +29,10 @@ const E_20L = '0190a000-0000-7000-8000-000000000023';
 const ANA = '0190a000-0000-7000-8000-000000000010';
 const BIA = '0190a000-0000-7000-8000-000000000011';
 const OP3 = '0190a000-0000-7000-8000-000000000032';
+const OP1 = '0190a000-0000-7000-8000-000000000030';
+const OP2 = '0190a000-0000-7000-8000-000000000031';
+const ESTACAO_ALCALINOS = '0190a000-0000-7000-8000-000000000004';
+const P_FINAL20 = '0190a000-0000-7000-8000-000000000024';
 
 describe('sessões', () => {
   it('confere a assinatura e a validade', () => {
@@ -224,6 +230,7 @@ describe.skipIf(!disponivel)('gerenciamento da unidade', () => {
     const app = criarServidor({
       produtos: new ProdutosPg(db, dados),
       horarios: new HorariosPg(db, dados),
+      ops: new OpsPg(db, dados),
       dados,
       sessoes: new Sessoes('s'.repeat(32), 3_600_000),
       monitor: new Monitor('u1'),
@@ -920,5 +927,173 @@ describe.skipIf(!disponivel)('gerenciamento da unidade', () => {
 
     expect((await n.pedir('/monitor/limpar', {})).status).toBe(204);
     expect(trafego.recentes()).toEqual([]);
+  });
+
+  it('OPs e programação: manual com estrutura do produto, ERP só programa, fila na estação e CSV', async () => {
+    const n = await entrarAdmin();
+    await db.query(
+      `insert into produto_estrutura (produto_id, componente_id, quantidade) values ($1, $2, 5), ($1, $3, 1)
+       on conflict do nothing`,
+      [P_FINAL, P_ACIDO, E_5L],
+    );
+    const lista = await n.pedir('/ops');
+    expect(lista.status).toBe(200);
+    expect(lista.html).toContain('OP3');
+
+    const form = {
+      codigo: 'OP-M1',
+      produto_id: P_FINAL,
+      quantidade: '3',
+      lote_codigo: '',
+      data_prevista: '',
+      status: 'liberada',
+      estacao_id: ESTACAO_ALCALINOS,
+      inicio_previsto: '',
+      observacao: 'urgente',
+    };
+    const criada = await n.pedir('/ops', form);
+    expect(criada.local).toMatch(/^\/ops\/[0-9a-f-]{36}\?ok=/);
+    const idM1 = criada.local!.slice(5, 41);
+    expect(
+      await linhas(
+        `select produto_tipo, quantidade::float as q from estrutura_ordem_producao
+          where ordem_producao_id = $1 and excluido_em is null order by produto_tipo desc`,
+        [idM1],
+      ),
+    ).toEqual([
+      { produto_tipo: 'granel', q: 15 },
+      { produto_tipo: 'embalagem', q: 3 },
+    ]);
+    expect(await linhas(`select origem from ordem_producao where id = $1`, [idM1])).toEqual([
+      { origem: 'manual' },
+    ]);
+    expect((await n.pedir('/ops', form)).html).toContain('Já existe uma OP com esse código');
+    expect(
+      (await n.pedir('/ops', { ...form, codigo: 'OP-M2', produto_id: P_FINAL20 })).html,
+    ).toContain('não tem estrutura');
+    expect((await n.pedir(`/ops/${OP2}`, { ...form, codigo: 'OP2' })).html).toContain('OP do ERP');
+
+    // A estação com lista de acabados recusa a OP de outro produto.
+    await db.query(`insert into estacao_produto (estacao_id, produto_id) values ($1, $2)`, [
+      ESTACAO_ALCALINOS,
+      P_FINAL20,
+    ]);
+    const recusa = await n.pedir(`/ops/${OP3}/programacao`, {
+      estacao_id: ESTACAO_ALCALINOS,
+      inicio_previsto: '',
+      observacao: '',
+    });
+    expect(recusa.status).toBe(400);
+    expect(recusa.html).toContain('não produz o produto da OP');
+    await db.query(`update estacao_produto set excluido_em = now() where produto_id = $1`, [
+      P_FINAL20,
+    ]);
+
+    const mover = (corpo: unknown) =>
+      fetch(base + '/programacao/mover', {
+        method: 'POST',
+        headers: { cookie: n.cookie, 'content-type': 'application/json' },
+        body: JSON.stringify(corpo),
+      });
+    expect((await mover({ op: OP3, estacao: ESTACAO_ALCALINOS, ordem: [OP3, idM1] })).status).toBe(
+      200,
+    );
+    expect(
+      await linhas(
+        `select o.codigo, pg.posicao from programacao_op pg join ordem_producao o on o.id = pg.ordem_producao_id
+          where pg.estacao_id = $1 and pg.excluido_em is null order by pg.posicao`,
+        [ESTACAO_ALCALINOS],
+      ),
+    ).toEqual([
+      { codigo: 'OP3', posicao: 1 },
+      { codigo: 'OP-M1', posicao: 2 },
+    ]);
+    // OP1 está em envase no ácido (semente): não muda de estação.
+    const emEnvase = await mover({ op: OP1, estacao: ESTACAO_ALCALINOS, ordem: [] });
+    expect(emEnvase.status).toBe(409);
+    expect(((await emEnvase.json()) as { erro: string }).erro).toContain('em envase');
+
+    // Na estação: as programadas para ela primeiro, pela fila; a de outra estação não aparece.
+    await db.query(
+      `insert into programacao_op (ordem_producao_id, estacao_id, posicao) values ($1, $2, 1)`,
+      [OP2, ESTACAO_ACIDO],
+    );
+    const daEstacao = await dadosPg(db, 'u1', 'alcalinos', ['liberada']).opcoes(
+      ESTACAO_ALCALINOS,
+      'op',
+      null,
+    );
+    const codigos = daEstacao.map((o) => o.codigo);
+    expect(codigos.slice(0, 2)).toEqual(['OP3', 'OP-M1']);
+    expect(codigos).not.toContain('OP2');
+
+    expect((await n.pedir('/programacao')).html).toContain('OP-M1');
+    expect((await n.pedir('/programacao?visao=lista')).status).toBe(200);
+    const exportado = await n.pedir('/programacao/exportar.csv');
+    expect(exportado.html).toContain('estacao;op;produto_codigo;quantidade');
+    expect(exportado.html).toContain('alcalinos;OP3;P-FINAL;4');
+
+    const importar = await fetch(base + '/programacao/importar', {
+      method: 'POST',
+      headers: { cookie: n.cookie, 'content-type': 'text/csv' },
+      body: [
+        'estacao;op;produto_codigo;quantidade;lote;data_prevista;inicio_previsto;observacao',
+        'alcalinos;OP-CSV1;P-FINAL;2;L9;20/12/2026;20/12/2026 08:00;',
+        ';OP-M1;;;;;;sem estação agora',
+        'xyz;OP-CSV2;P-FINAL;1;;;;',
+        ';OP-CSV3;NAOEXISTE;1;;;;',
+        ';OP-CSV4;P-FINAL;1;;31/02/2026;;',
+      ].join('\n'),
+    });
+    const resultado = (await importar.json()) as {
+      criadas: number;
+      atualizadas: number;
+      erros: string[];
+    };
+    expect(resultado).toMatchObject({ criadas: 1, atualizadas: 1 });
+    expect(resultado.erros).toEqual([
+      'linha 4: estação xyz não existe ou está inativa',
+      'linha 5: OP nova: produto acabado NAOEXISTE não encontrado',
+      'linha 6: data inválida (use dd/mm/aaaa hh:mm)',
+    ]);
+    const csv1 = await linhas(
+      `select o.origem, o.lote_codigo, pg.inicio_previsto, e.codigo as estacao
+         from ordem_producao o join programacao_op pg on pg.ordem_producao_id = o.id
+         join estacao e on e.id = pg.estacao_id where o.codigo = 'OP-CSV1'`,
+    );
+    expect(csv1).toEqual([
+      {
+        origem: 'manual',
+        lote_codigo: 'L9',
+        inicio_previsto: new Date(2026, 11, 20, 8, 0),
+        estacao: 'alcalinos',
+      },
+    ]);
+    expect(
+      await linhas(
+        `select pg.estacao_id, pg.observacao from programacao_op pg where pg.ordem_producao_id = $1
+          and pg.excluido_em is null`,
+        [idM1],
+      ),
+    ).toEqual([{ estacao_id: null, observacao: 'sem estação agora' }]);
+
+    expect((await n.pedir(`/ops/${idM1}/excluir`, {})).local).toMatch(/^\/ops\?ok=/);
+    expect(
+      await linhas(`select excluido_em is not null as fora from ordem_producao where id = $1`, [
+        idM1,
+      ]),
+    ).toEqual([{ fora: true }]);
+    expect((await n.pedir(`/ops/${OP3}/excluir`, {})).html).toContain('OP do ERP');
+    const aud = await linhas(
+      `select acao from auditoria where acao like 'op.%' or acao like 'programacao.%'`,
+    );
+    expect(aud.map((a) => a.acao)).toEqual(
+      expect.arrayContaining([
+        'op.criar',
+        'programacao.mover',
+        'programacao.importar',
+        'op.excluir',
+      ]),
+    );
   });
 });

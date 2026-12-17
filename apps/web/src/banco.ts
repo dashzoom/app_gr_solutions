@@ -40,7 +40,8 @@ export function dadosPg(
 
   const listas: Record<CampoLista, (estacaoId: string, op: OpAtual | null) => Promise<Opcao[]>> = {
     // OPs prontas para esta estação: liberadas, sem conclusão, com produto numa válvula daqui
-    // e embalagem com peso na estrutura, e sem reserva aberta em outra estação.
+    // e embalagem com peso na estrutura, sem reserva aberta em outra estação e não programadas
+    // para outra. Na ordem da programação: as desta estação pela fila, depois as sem estação.
     async op(estacaoId) {
       const r = await db.query<{
         codigo: string;
@@ -73,7 +74,9 @@ export function dadosPg(
            from ordem_producao o
            join estacao e on e.id = $1 and e.unidade_id = o.unidade_id
            left join produto pf on pf.id = o.produto_final_id
+           left join programacao_op pg on pg.ordem_producao_id = o.id and pg.excluido_em is null
           where o.excluido_em is null and o.data_conclusao is null and o.status = any($2)
+            and (pg.estacao_id is null or pg.estacao_id = $1)
             and exists (
               select 1 from estrutura_ordem_producao eo
                 join (${PRODUTOS_DA_ESTACAO}) pe on pe.id = eo.produto_id
@@ -88,7 +91,8 @@ export function dadosPg(
               select 1 from reserva_op r
                where r.ordem_producao_id = o.id and r.fim is null and r.excluido_em is null
                  and r.estacao_id <> $1)
-          order by o.data_prevista nulls last, o.codigo
+          order by (pg.estacao_id is null), pg.posicao nulls last,
+                   coalesce(pg.inicio_previsto, o.data_prevista) nulls last, o.codigo
           limit 200`,
         [estacaoId, opStatusLiberados],
       );

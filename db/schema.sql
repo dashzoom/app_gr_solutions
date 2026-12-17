@@ -1,7 +1,7 @@
 -- Estrutura do banco do envase (estação, unidade e global usam o mesmo schema).
 -- GERADO por "npm run db:schema" a partir das migrations: não edite à mão.
 -- Para mudar o banco, crie uma migration em packages/migrations/sql e gere de novo.
--- Migrations: 0001_fundacao.sql, 0002_modelo.sql, 0003_papeis_padrao.sql, 0004_parametros_consumo.sql, 0005_embalagem_estacao.sql, 0006_auditoria_ver.sql, 0007_no_estacao.sql, 0008_produtos.sql, 0009_grade_horario.sql, 0010_monitor_mqtt.sql
+-- Migrations: 0001_fundacao.sql, 0002_modelo.sql, 0003_papeis_padrao.sql, 0004_parametros_consumo.sql, 0005_embalagem_estacao.sql, 0006_auditoria_ver.sql, 0007_no_estacao.sql, 0008_produtos.sql, 0009_grade_horario.sql, 0010_monitor_mqtt.sql, 0011_programacao_op.sql
 
 --
 -- PostgreSQL database dump
@@ -569,7 +569,9 @@ CREATE TABLE public.ordem_producao (
     data_criacao timestamp with time zone,
     data_prevista timestamp with time zone,
     data_conclusao timestamp with time zone,
-    status text NOT NULL
+    status text NOT NULL,
+    origem text DEFAULT 'erp'::text NOT NULL,
+    CONSTRAINT ordem_producao_origem_check CHECK ((origem = ANY (ARRAY['erp'::text, 'manual'::text])))
 );
 
 --
@@ -740,6 +742,24 @@ CREATE TABLE public.produto_estrutura (
     quantidade numeric(14,3) NOT NULL,
     CONSTRAINT produto_estrutura_check CHECK ((produto_id <> componente_id)),
     CONSTRAINT produto_estrutura_quantidade_check CHECK ((quantidade > (0)::numeric))
+);
+
+--
+-- Name: programacao_op; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.programacao_op (
+    id uuid DEFAULT public.uuid_generate_v7() NOT NULL,
+    origem_no_id uuid DEFAULT public.envase_no_id() NOT NULL,
+    versao bigint DEFAULT 1 NOT NULL,
+    criado_em timestamp with time zone DEFAULT now() NOT NULL,
+    atualizado_em timestamp with time zone DEFAULT now() NOT NULL,
+    excluido_em timestamp with time zone,
+    ordem_producao_id uuid NOT NULL,
+    estacao_id uuid,
+    posicao integer DEFAULT 0 NOT NULL,
+    inicio_previsto timestamp with time zone,
+    observacao text
 );
 
 --
@@ -1117,6 +1137,13 @@ ALTER TABLE ONLY public.produto
     ADD CONSTRAINT produto_pkey PRIMARY KEY (id);
 
 --
+-- Name: programacao_op programacao_op_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.programacao_op
+    ADD CONSTRAINT programacao_op_pkey PRIMARY KEY (id);
+
+--
 -- Name: reserva_op reserva_op_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1298,6 +1325,18 @@ CREATE UNIQUE INDEX produto_codigo ON public.produto USING btree (unidade_id, co
 --
 
 CREATE UNIQUE INDEX produto_estrutura_par ON public.produto_estrutura USING btree (produto_id, componente_id) WHERE (excluido_em IS NULL);
+
+--
+-- Name: programacao_op_fila; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX programacao_op_fila ON public.programacao_op USING btree (estacao_id, posicao) WHERE (excluido_em IS NULL);
+
+--
+-- Name: programacao_op_ordem; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX programacao_op_ordem ON public.programacao_op USING btree (ordem_producao_id) WHERE (excluido_em IS NULL);
 
 --
 -- Name: reserva_op_aberta; Type: INDEX; Schema: public; Owner: -
@@ -1504,6 +1543,12 @@ CREATE TRIGGER antes_gravar BEFORE INSERT OR UPDATE ON public.produto FOR EACH R
 CREATE TRIGGER antes_gravar BEFORE INSERT OR UPDATE ON public.produto_estrutura FOR EACH ROW EXECUTE FUNCTION public.envase_antes_gravar();
 
 --
+-- Name: programacao_op antes_gravar; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER antes_gravar BEFORE INSERT OR UPDATE ON public.programacao_op FOR EACH ROW EXECUTE FUNCTION public.envase_antes_gravar();
+
+--
 -- Name: reserva_op antes_gravar; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -1690,6 +1735,12 @@ CREATE TRIGGER bloquear_delete BEFORE DELETE ON public.produto FOR EACH ROW EXEC
 CREATE TRIGGER bloquear_delete BEFORE DELETE ON public.produto_estrutura FOR EACH ROW EXECUTE FUNCTION public.envase_bloquear_delete();
 
 --
+-- Name: programacao_op bloquear_delete; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER bloquear_delete BEFORE DELETE ON public.programacao_op FOR EACH ROW EXECUTE FUNCTION public.envase_bloquear_delete();
+
+--
 -- Name: reserva_op bloquear_delete; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -1874,6 +1925,12 @@ CREATE TRIGGER depois_gravar AFTER INSERT OR UPDATE ON public.produto FOR EACH R
 --
 
 CREATE TRIGGER depois_gravar AFTER INSERT OR UPDATE ON public.produto_estrutura FOR EACH ROW EXECUTE FUNCTION public.envase_depois_gravar();
+
+--
+-- Name: programacao_op depois_gravar; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER depois_gravar AFTER INSERT OR UPDATE ON public.programacao_op FOR EACH ROW EXECUTE FUNCTION public.envase_depois_gravar();
 
 --
 -- Name: reserva_op depois_gravar; Type: TRIGGER; Schema: public; Owner: -
@@ -2219,6 +2276,20 @@ ALTER TABLE ONLY public.produto_estrutura
 
 ALTER TABLE ONLY public.produto
     ADD CONSTRAINT produto_unidade_id_fkey FOREIGN KEY (unidade_id) REFERENCES public.unidade(id);
+
+--
+-- Name: programacao_op programacao_op_estacao_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.programacao_op
+    ADD CONSTRAINT programacao_op_estacao_id_fkey FOREIGN KEY (estacao_id) REFERENCES public.estacao(id);
+
+--
+-- Name: programacao_op programacao_op_ordem_producao_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.programacao_op
+    ADD CONSTRAINT programacao_op_ordem_producao_id_fkey FOREIGN KEY (ordem_producao_id) REFERENCES public.ordem_producao(id);
 
 --
 -- Name: reserva_op reserva_op_estacao_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -

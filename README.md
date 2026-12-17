@@ -340,7 +340,7 @@ unidade; o menu acrescenta `?quiosque=1`), `AGENTE_URL`
 ## Gerenciamento da unidade (apps/gestao)
 
 Telas web no IOT2050 (porta 8090) para configurar a unidade, com o menu em grupos
-(Gerenciamento: painel e relatórios; Configurações: estações e válvulas, produtos, CLP,
+(Gerenciamento: painel, programação, ordens de produção e relatórios; Configurações: estações e válvulas, produtos, CLP,
 parâmetros e grade de horários; Acesso: usuários e papéis; Outros: auditoria e monitor MQTT).
 Parâmetros: padrão, valor da unidade ou próprio da estação, catálogo em
 `packages/shared/src/parametros.ts`. Usuários com papéis por escopo. Grava no banco da unidade; o sync desce às estações. Abre na IHM pelo Menu > Gerenciamento
@@ -362,6 +362,20 @@ operação"; no notebook, pela VPN, em `http://192.168.11.254:8090/`.
 - Estação: as válvulas ficam dentro dela (cada uma com um produto a granel), e ela tem os produtos
   acabados que pode envasar e as embalagens liberadas (`estacao_produto`, `estacao_embalagem`).
   Sem nenhum acabado marcado, a estação aceita qualquer OP; com algum, recusa OP de outro produto.
+- Ordens de produção (`producao.ver` para consultar, `programacao.editar` para mexer): as do ERP
+  (`origem = erp`, padrão da coluna: só consulta) e as manuais, cadastradas aqui com a estrutura
+  do produto vezes a quantidade (o produto precisa ter estrutura). OP manual sem envase se exclui;
+  com envase, cancela-se pelo status.
+- Programação (`programacao.editar`, dos administradores e do supervisor), como no OEE Box: quadro
+  com uma coluna por estação e a fila geral (sem estação = qualquer estação com o produto numa
+  válvula), arrastar ou setas e "Mover para…"; lista; exportar e importar CSV (`estacao`, `op`,
+  `produto_codigo`, `quantidade`, `lote`, `data_prevista`, `inicio_previsto`, `observacao`; OP
+  nova vira manual, OP aberta que já existe só muda a programação). Fica em `programacao_op`
+  (estação, posição, início previsto, observação), separada da OP porque a OP também é gravada
+  pela estação e pelo conn-erp. Não programa para estação incompatível (granel fora das válvulas,
+  acabado fora da lista) nem tira de estação uma OP em envase. Na estação, a lista de OPs mostra
+  as programadas para ela pela fila, depois as da fila geral; o core e a reserva na unidade
+  recusam OP programada para outra estação.
 - Crachá (`usuario.gerenciar`): cartão CR80 para imprimir, com o QR do `usuario.codigo`, que o
   leitor da estação lê no login. "Gerar código novo" troca o código e invalida o crachá antigo.
 - Grade de horários (`config.horario.editar`): versões por unidade com vigência, cada uma com os

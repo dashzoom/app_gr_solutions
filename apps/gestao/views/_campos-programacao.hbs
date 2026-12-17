@@ -1,0 +1,8 @@
+<label><span class="rotulo">Estação</span>
+  <select class="campo" name="estacao_id">
+    <option value="">Qualquer estação compatível</option>
+    {{#each estacoes}}<option value="{{id}}" {{#if sel}}selected{{/if}}>{{nome}} ({{codigo}})</option>{{/each}}
+  </select>
+  <span class="ajuda block">Com estação, a OP só aparece nela, na ordem da fila.</span></label>
+<label><span class="rotulo">Início previsto</span><input class="campo" type="datetime-local" name="inicio_previsto" value="{{valores.inicio_previsto}}"></label>
+<label><span class="rotulo">Observação</span><input class="campo" name="observacao" value="{{valores.observacao}}" maxlength="500"></label>

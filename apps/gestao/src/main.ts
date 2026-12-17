@@ -14,6 +14,7 @@ import { topicos } from '@envase/shared';
 import pg from 'pg';
 import { GestaoPg } from './banco.js';
 import { HorariosPg } from './horarios.js';
+import { OpsPg } from './ops.js';
 import { ProdutosPg } from './produtos.js';
 import { lerConfig } from './config.js';
 import { Monitor } from './monitor.js';
@@ -30,6 +31,7 @@ async function main(): Promise<void> {
   const dados = new GestaoPg(db, cfg.UNIDADE);
   const produtos = new ProdutosPg(db, dados);
   const horarios = new HorariosPg(db, dados);
+  const ops = new OpsPg(db, dados);
   await dados.unidade(); // falha cedo se a unidade não estiver no banco
 
   const monitor = new Monitor(cfg.UNIDADE);
@@ -63,6 +65,7 @@ async function main(): Promise<void> {
   const app = criarServidor({
     produtos,
     horarios,
+    ops,
     dados,
     sessoes,
     monitor,

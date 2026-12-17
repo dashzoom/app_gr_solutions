@@ -1,0 +1,105 @@
+<div class="mx-auto max-w-5xl">
+  <a href="/ops" class="voltar"><span class="icone">arrow_back</span>Ordens de produção</a>
+  <div class="mb-4 flex flex-wrap items-center gap-3">
+    <h1 class="titulo">{{#if op}}OP {{op.codigo}}{{else}}Nova OP{{/if}}</h1>
+    {{#if op}}
+      <span class="{{op.situacao_selo}}">{{op.situacao_rotulo}}</span>
+      {{#if (eq op.origem 'erp')}}<span class="selo-aviso">ERP</span>{{else}}<span class="selo-neutro">manual</span>{{/if}}
+    {{/if}}
+  </div>
+  {{#if erro}}<div class="aviso-erro mb-4"><span class="icone">error</span>{{erro}}</div>{{/if}}
+  {{#if op}}{{#if (eq op.origem 'erp')}}<div class="aviso-info mb-4"><span class="icone">sync</span>Esta OP vem do ERP: os dados e a estrutura são da integração. Aqui se muda só a programação (estação, início previsto e observação).</div>{{/if}}{{/if}}
+
+  {{#if op}}
+  <div class="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <div class="cartao"><div class="subtitulo">Envases</div><div class="text-2xl font-extrabold tabular-nums">{{op.envases_feitos}}{{#if op.envases_previstos}} <span class="text-base font-semibold suave">de {{kg op.envases_previstos}}</span>{{/if}}</div>{{#if op.envases_previstos}}<div class="barra"><div style="width: {{op.pct}}%"></div></div>{{/if}}</div>
+    <div class="cartao"><div class="subtitulo">Envasado</div><div class="text-2xl font-extrabold tabular-nums">{{kg op.kg_envasado}} <span class="text-base font-semibold suave">{{#if op.kg_previsto}}de {{kg op.kg_previsto}} {{/if}}kg</span></div></div>
+    <div class="cartao"><div class="subtitulo">Estação</div><div class="text-lg font-bold">{{#if op.reserva_estacao_nome}}{{op.reserva_estacao_nome}} <span class="selo-ok">em envase</span>{{else if op.estacao_nome}}{{op.estacao_nome}} <span class="text-sm font-normal apagado">#{{op.posicao}}</span>{{else}}<span class="apagado">qualquer compatível</span>{{/if}}</div></div>
+    <div class="cartao"><div class="subtitulo">Status</div><div class="text-lg font-bold">{{op.status}}</div>{{#if op.data_conclusao}}<div class="text-xs suave">concluída {{data op.data_conclusao}}</div>{{/if}}</div>
+  </div>
+  {{/if}}
+
+  {{#if editar_dados}}
+  <form method="post" action="/ops{{#if id}}/{{id}}{{/if}}" class="flex flex-col gap-4">
+    <div class="cartao grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div class="subtitulo sm:col-span-2 lg:col-span-3">Dados da OP</div>
+      <label><span class="rotulo">Código da OP</span><input class="campo font-mono" name="codigo" value="{{valores.codigo}}" required maxlength="40" autocapitalize="off" spellcheck="false"><span class="ajuda block">O que o operador lê ou escolhe na estação.</span></label>
+      <label class="lg:col-span-2"><span class="rotulo">Produto acabado</span>
+        <select class="campo" name="produto_id" required>
+          <option value="">Escolha…</option>
+          {{#each acabados}}<option value="{{id}}" {{#if sel}}selected{{/if}}>{{codigo}} · {{descricao}}{{#unless componentes}} (sem estrutura){{/unless}}</option>{{/each}}
+        </select>
+        <span class="ajuda block">A estrutura da OP sai da estrutura do produto vezes a quantidade.</span></label>
+      <label><span class="rotulo">Quantidade (unidades)</span><input class="campo" name="quantidade" value="{{kg valores.quantidade}}" required inputmode="decimal"></label>
+      <label><span class="rotulo">Lote</span><input class="campo font-mono" name="lote_codigo" value="{{valores.lote_codigo}}" maxlength="40"></label>
+      <label><span class="rotulo">Data prevista (entrega)</span><input class="campo" type="datetime-local" name="data_prevista" value="{{valores.data_prevista}}"></label>
+      <label><span class="rotulo">Status</span>
+        <select class="campo" name="status">{{#each status}}<option value="{{valor}}" {{#if sel}}selected{{/if}}>{{rotulo}}</option>{{/each}}</select>
+        <span class="ajuda block">Só a liberada aparece nas estações.</span></label>
+    </div>
+    <div class="cartao grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div class="subtitulo sm:col-span-2 lg:col-span-3">Programação</div>
+      {{> campos-programacao}}
+    </div>
+    <div class="flex flex-wrap gap-2">
+      <button class="botao-primario"><span class="icone">save</span>Salvar</button>
+      <a href="/ops" class="botao">Cancelar</a>
+    </div>
+  </form>
+  {{else}}
+    {{#if op}}
+    <div class="cartao mb-4 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+      <div><div class="rotulo">Produto</div><a href="/produtos/{{op.produto_id}}" class="link font-mono">{{op.produto_codigo}}</a> {{op.produto_descricao}}</div>
+      <div><div class="rotulo">Quantidade</div>{{kg op.quantidade}} unidade(s)</div>
+      <div><div class="rotulo">Lote</div>{{#if op.lote_codigo}}<span class="font-mono">{{op.lote_codigo}}</span>{{else}}<span class="apagado">—</span>{{/if}}</div>
+      <div><div class="rotulo">Data prevista</div>{{#if op.data_prevista}}{{data op.data_prevista}}{{else}}<span class="apagado">—</span>{{/if}}</div>
+      <div><div class="rotulo">Início previsto</div>{{#if op.inicio_previsto}}{{data op.inicio_previsto}}{{else}}<span class="apagado">—</span>{{/if}}</div>
+      <div><div class="rotulo">Observação</div>{{#if op.observacao}}{{op.observacao}}{{else}}<span class="apagado">—</span>{{/if}}</div>
+    </div>
+    {{/if}}
+    {{#if editar_programacao}}
+    <form method="post" action="/ops/{{id}}/programacao" class="cartao mb-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div class="subtitulo sm:col-span-2 lg:col-span-3">Programação</div>
+      {{> campos-programacao}}
+      <div class="sm:col-span-2 lg:col-span-3"><button class="botao-primario"><span class="icone">save</span>Salvar programação</button></div>
+    </form>
+    {{/if}}
+  {{/if}}
+
+  {{#if op}}
+  <h2 class="mb-2 mt-6 text-lg font-bold">Estrutura da OP</h2>
+  <div class="cartao overflow-x-auto p-0">
+    <table class="tabela">
+      <thead><tr><th>Componente</th><th>Tipo</th><th class="text-right">Quantidade</th></tr></thead>
+      <tbody>
+        {{#each estrutura}}
+        <tr><td><span class="font-mono">{{codigo}}</span> {{descricao}}</td><td><span class="selo-neutro">{{tipo_produto produto_tipo}}</span></td><td class="whitespace-nowrap text-right tabular-nums">{{kg quantidade}} {{unidade_medida}}</td></tr>
+        {{else}}
+        <tr><td colspan="3" class="py-6 text-center suave">Sem estrutura: a OP não aparece nas estações.</td></tr>
+        {{/each}}
+      </tbody>
+    </table>
+  </div>
+
+  <h2 class="mb-2 mt-6 text-lg font-bold">Envases</h2>
+  <div class="cartao overflow-x-auto p-0">
+    <table class="tabela">
+      <thead><tr><th>Início</th><th>Estação</th><th>Operador</th><th>Embalagem</th><th class="text-right">Peso</th><th>Status</th></tr></thead>
+      <tbody>
+        {{#each envases}}
+        <tr><td class="whitespace-nowrap">{{data inicio}}</td><td>{{estacao}}</td><td>{{operador}}</td><td class="font-mono">{{embalagem}}</td><td class="whitespace-nowrap text-right tabular-nums">{{#if peso_envasado}}{{dec peso_envasado 3}} kg{{/if}}</td>
+          <td>{{#if (eq status 'concluido')}}<span class="selo-ok">concluído</span>{{else if (eq status 'cancelado')}}<span class="selo-erro">cancelado</span>{{else}}<span class="selo-neutro">{{status}}</span>{{/if}}</td></tr>
+        {{else}}
+        <tr><td colspan="6" class="py-6 text-center suave">Nenhum envase ainda.</td></tr>
+        {{/each}}
+      </tbody>
+    </table>
+  </div>
+
+  {{#if pode_excluir}}
+  <form method="post" action="/ops/{{id}}/excluir" class="mt-6" onsubmit="return confirm('Excluir a OP {{op.codigo}}?')">
+    <button class="botao-perigo"><span class="icone">delete</span>Excluir OP</button>
+  </form>
+  {{/if}}
+  {{/if}}
+</div>

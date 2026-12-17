@@ -66,6 +66,7 @@ describe.skipIf(!disponivel)('schema no nó unidade', () => {
       '0008_produtos.sql',
       '0009_grade_horario.sql',
       '0010_monitor_mqtt.sql',
+      '0011_programacao_op.sql',
     ]);
   });
 
@@ -85,9 +86,9 @@ describe.skipIf(!disponivel)('schema no nó unidade', () => {
     expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab]/);
   });
 
-  it('a semente traz 5 papéis e 17 permissões, fora do outbox', async () => {
+  it('a semente traz 5 papéis e 18 permissões, fora do outbox', async () => {
     expect((await um<{ n: string }>('select count(*) n from papel')).n).toBe('5');
-    expect((await um<{ n: string }>('select count(*) n from permissao')).n).toBe('17');
+    expect((await um<{ n: string }>('select count(*) n from permissao')).n).toBe('18');
     const { n } = await um<{ n: string }>(
       `select count(*) n from sync_outbox where entidade in ('papel', 'permissao', 'papel_permissao')`,
     );
