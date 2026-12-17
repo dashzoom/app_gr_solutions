@@ -995,6 +995,23 @@ describe.skipIf(!disponivel)('gerenciamento da unidade', () => {
     expect((await n.pedir('/produtos')).html).toContain('Voltar à operação');
   });
 
+  it('quiosque da IHM: cookies Lax, para valerem já no link que vem da tela de operação (outra origem)', async () => {
+    const q = await fetch(base + '/?quiosque=1', { redirect: 'manual' });
+    expect(q.headers.getSetCookie().find((c) => c.startsWith('envase_quiosque='))).toMatch(
+      /SameSite=Lax/,
+    );
+    const corpo = new URLSearchParams({ login: 'admin', senha: 'segredo1' }).toString();
+    const l = await fetch(base + '/login', {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: corpo,
+    });
+    const sessao = l.headers.getSetCookie();
+    expect(sessao.length).toBeGreaterThan(0);
+    for (const c of sessao) expect(c).toMatch(/SameSite=Lax/);
+  });
+
   it('OPs e programação: manual com estrutura do produto, ERP só programa, fila na estação e CSV', async () => {
     const n = await entrarAdmin();
     await db.query(

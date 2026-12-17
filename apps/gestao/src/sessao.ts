@@ -46,13 +46,18 @@ export class Sessoes {
     return this.criar(d.usuarioId, d.trocarSenha);
   }
 
+  /**
+   * SameSite=Lax: a IHM abre o gerenciamento de outra origem (127.0.0.1:8080) e, com Strict, o
+   * navegador não manda o cookie nessa navegação (o usuário via o login até recarregar). Lax só o
+   * manda em GET de navegação; os POST de outro site continuam sem sessão.
+   */
   cabecalho(token: string, segura: boolean): string {
     const max = Math.floor(this.duracaoMs / 1000);
-    return `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${max}${segura ? '; Secure' : ''}`;
+    return `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${max}${segura ? '; Secure' : ''}`;
   }
 
   static apagar(): string {
-    return `${COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`;
+    return `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
   }
 }
 

@@ -378,7 +378,8 @@ export function criarServidor(o: OpcoesServidor): express.Express {
     let quiosque = lerCookie(req.headers.cookie, COOKIE_QUIOSQUE) === '1';
     if (req.query.quiosque === '1') {
       quiosque = true;
-      res.append('Set-Cookie', `${COOKIE_QUIOSQUE}=1; Path=/; SameSite=Strict`);
+      // Lax, como o da sessão: chega pelo link da IHM, que é de outra origem.
+      res.append('Set-Cookie', `${COOKIE_QUIOSQUE}=1; Path=/; SameSite=Lax`);
     }
     res.locals.quiosque = quiosque;
     next();
