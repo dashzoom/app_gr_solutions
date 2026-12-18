@@ -362,6 +362,66 @@ describe.skipIf(!disponivel)('replicação estação ⇄ unidade', () => {
     pai.parar();
   });
 
+  it('IHM registrada antes da estação existir: ao cadastrar a estação, os usuários de antes descem', async () => {
+    const NO_NOVA = '0190a000-0000-7000-8000-0000000000e7';
+    const u1 = (await um(unidade, `select id from unidade where codigo = 'u1'`)).id;
+    await unidade.query(
+      `insert into no_sistema (id, tipo, unidade_id, estacao_codigo) values ($1, 'estacao', $2, 'nova')`,
+      [NO_NOVA, u1],
+    );
+    expect(await destinoDoNo(unidade, NO_NOVA)).toBeNull();
+    const ultimo = async () =>
+      Number((await um(unidade, 'select max(seq) as s from sync_outbox where desce')).s);
+    let desde = await ultimo();
+
+    // Um usuário da unidade inteira, gravado enquanto a estação "nova" não existe: o nó
+    // desconhecido não recebe usuários, e a fila anda.
+    const papel = (await um(unidade, `select id from papel where nome = 'Operador'`)).id;
+    const quem = (
+      await um(
+        unidade,
+        `insert into usuario (codigo, nome) values ('C-ANTES', 'Antes') returning id`,
+      )
+    ).id;
+    await unidade.query(
+      `insert into atribuicao (usuario_id, papel_id, escopo_tipo, escopo_id) values ($1, $2, 'unidade', $3)`,
+      [quem, papel, u1],
+    );
+    const antes = await itensDescida(unidade, desde, 1000, 'desconhecido');
+    expect(antes.itens.some((i) => i.entidade === 'usuario')).toBe(false);
+    desde = antes.ateSeq;
+
+    // A estação é cadastrada: os acessos que valem nela voltam à fila, com o usuário atual.
+    await unidade.query(
+      `insert into estacao (unidade_id, codigo, nome) values ($1, 'nova', 'Nova')`,
+      [u1],
+    );
+    const destino = await destinoDoNo(unidade, NO_NOVA);
+    expect(destino).not.toBeNull();
+    const { itens } = await itensDescida(unidade, desde, 1000, destino);
+    expect(itens.find((i) => i.entidade === 'usuario' && i.registro_id === quem)).toMatchObject({
+      payload: { nome: 'Antes' },
+    });
+    expect(itens.some((i) => i.entidade === 'atribuicao' && i.payload.usuario_id === quem)).toBe(
+      true,
+    );
+
+    // Uma IHM registrada depois, para uma estação que já existe, também dispara o reenvio.
+    desde = await ultimo();
+    await unidade.query(
+      `insert into no_sistema (tipo, unidade_id, estacao_codigo) values ('estacao', $1, 'nova')`,
+      [u1],
+    );
+    expect(await ultimo()).toBeGreaterThan(desde);
+
+    // A estação do teste (acido) fica em dia para os testes seguintes.
+    const broker = new BrokerMemoria();
+    const pai = new DescidaPai(unidade, broker.cliente(), NO_UNIDADE, 'u1');
+    await pai.iniciar();
+    await new DescidaFilho(estacao, broker.cliente(), NO_ESTACAO, 'u1').puxar();
+    pai.parar();
+  });
+
   it('aplicar de novo é inofensivo, e uma alteração na unidade desce com a versão nova', async () => {
     const destino = await destinoDoNo(unidade, NO_ESTACAO);
     expect(destino).toMatchObject({ estacaoId: '0190a000-0000-7000-8000-000000000003' });

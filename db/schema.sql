@@ -1,7 +1,7 @@
 -- Estrutura do banco do envase (estação, unidade e global usam o mesmo schema).
 -- GERADO por "npm run db:schema" a partir das migrations: não edite à mão.
 -- Para mudar o banco, crie uma migration em packages/migrations/sql e gere de novo.
--- Migrations: 0001_fundacao.sql, 0002_modelo.sql, 0003_papeis_padrao.sql, 0004_parametros_consumo.sql, 0005_embalagem_estacao.sql, 0006_auditoria_ver.sql, 0007_no_estacao.sql, 0008_produtos.sql, 0009_grade_horario.sql, 0010_monitor_mqtt.sql, 0011_programacao_op.sql, 0012_op_cancelar.sql, 0013_sync_desce_do_filho.sql
+-- Migrations: 0001_fundacao.sql, 0002_modelo.sql, 0003_papeis_padrao.sql, 0004_parametros_consumo.sql, 0005_embalagem_estacao.sql, 0006_auditoria_ver.sql, 0007_no_estacao.sql, 0008_produtos.sql, 0009_grade_horario.sql, 0010_monitor_mqtt.sql, 0011_programacao_op.sql, 0012_op_cancelar.sql, 0013_sync_desce_do_filho.sql, 0014_sync_reenviar_acessos.sql
 
 --
 -- PostgreSQL database dump
@@ -81,6 +81,27 @@ end
 $$;
 
 --
+-- Name: envase_estacao_conhecida(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.envase_estacao_conhecida() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+begin
+  if envase_sync_origem() = 'semente' or new.excluido_em is not null then
+    return null;
+  end if;
+  if tg_op = 'INSERT'
+     or new.codigo is distinct from old.codigo
+     or new.unidade_id is distinct from old.unidade_id
+     or old.excluido_em is not null then
+    perform envase_reenviar_acessos(new.id);
+  end if;
+  return null;
+end
+$$;
+
+--
 -- Name: envase_no_id(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -98,6 +119,27 @@ end
 $$;
 
 --
+-- Name: envase_no_registrado(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.envase_no_registrado() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+begin
+  if new.tipo <> 'estacao' or new.estacao_codigo is null or new.excluido_em is not null then
+    return null;
+  end if;
+  if tg_op = 'INSERT' or new.estacao_codigo is distinct from old.estacao_codigo then
+    perform envase_reenviar_acessos(e.id)
+       from estacao e
+      where e.unidade_id = new.unidade_id and e.codigo = new.estacao_codigo
+        and e.excluido_em is null;
+  end if;
+  return null;
+end
+$$;
+
+--
 -- Name: envase_no_tipo(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -111,6 +153,32 @@ begin
     raise exception 'identidade do nó não configurada em no_local (rode o migrate com NODE_TIPO)';
   end if;
   return v;
+end
+$$;
+
+--
+-- Name: envase_reenviar_acessos(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.envase_reenviar_acessos(p_estacao uuid) RETURNS integer
+    LANGUAGE plpgsql
+    AS $$
+declare n integer;
+begin
+  if envase_no_tipo() = 'estacao' then
+    return 0;
+  end if;
+  insert into sync_outbox (entidade, registro_id, operacao, versao, origem_no_id, recebido_de, sobe, desce, payload)
+  select 'atribuicao', a.id, 'UPDATE', a.versao, a.origem_no_id, 'local', false, true, to_jsonb(a)
+    from atribuicao a
+    join estacao e on e.id = p_estacao
+   where a.excluido_em is null
+     and (a.escopo_tipo = 'global'
+          or (a.escopo_tipo = 'unidade' and a.escopo_id = e.unidade_id)
+          or (a.escopo_tipo = 'estacao' and a.escopo_id = e.id))
+   order by a.criado_em;
+  get diagnostics n = row_count;
+  return n;
 end
 $$;
 
@@ -1961,6 +2029,18 @@ CREATE TRIGGER depois_gravar AFTER INSERT OR UPDATE ON public.valvula FOR EACH R
 --
 
 CREATE TRIGGER depois_gravar AFTER INSERT OR UPDATE ON public.valvula_produto FOR EACH ROW EXECUTE FUNCTION public.envase_depois_gravar();
+
+--
+-- Name: estacao reenviar_acessos; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER reenviar_acessos AFTER INSERT OR UPDATE ON public.estacao FOR EACH ROW EXECUTE FUNCTION public.envase_estacao_conhecida();
+
+--
+-- Name: no_sistema reenviar_acessos; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER reenviar_acessos AFTER INSERT OR UPDATE ON public.no_sistema FOR EACH ROW EXECUTE FUNCTION public.envase_no_registrado();
 
 --
 -- Name: apontamento apontamento_ordem_producao_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
