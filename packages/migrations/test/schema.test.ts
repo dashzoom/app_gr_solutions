@@ -68,6 +68,7 @@ describe.skipIf(!disponivel)('schema no nó unidade', () => {
       '0010_monitor_mqtt.sql',
       '0011_programacao_op.sql',
       '0012_op_cancelar.sql',
+      '0013_sync_desce_do_filho.sql',
     ]);
   });
 

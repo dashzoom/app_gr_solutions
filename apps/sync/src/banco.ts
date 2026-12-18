@@ -360,6 +360,9 @@ export interface ResultadoAplicacao {
 }
 
 /** Upsert do item, só se a versão recebida for mais nova; true se gravou. */
+/** Chave estrangeira (23503) e violação de unicidade (23505): podem resolver no mesmo lote. */
+const ADIAVEL = new Set(['23503', '23505']);
+
 async function upsert(c: pg.PoolClient, it: ItemSync): Promise<boolean> {
   const t = ident(it.entidade);
   // Só as colunas que vieram: um item gravado antes de uma migration que acrescentou coluna
@@ -418,9 +421,11 @@ export async function aplicar(
       pendentes.push(it);
       atual = Math.max(atual, it.seq);
     }
-    // A linha atual de um registro pode apontar para outro que só vem depois no lote: o item
-    // que esbarra na chave estrangeira volta para o fim, enquanto houver progresso. Se o outro
-    // só vier numa página seguinte, o lote falha inteiro (e é pedido de novo).
+    // A linha atual de um registro pode apontar para outro que só vem depois no lote (chave
+    // estrangeira), ou esbarrar num índice único que outro item do lote vai liberar (a reserva
+    // nova da OP antes do fechamento da anterior): o item volta para o fim, enquanto houver
+    // progresso. Se o outro só vier numa página seguinte, o lote falha inteiro (e é pedido de
+    // novo).
     while (pendentes.length) {
       const adiados: ItemSync[] = [];
       let erro: unknown;
@@ -431,7 +436,7 @@ export async function aplicar(
           else ignorados++;
           await c.query('release savepoint item');
         } catch (e) {
-          if ((e as { code?: string }).code !== '23503') throw e;
+          if (!ADIAVEL.has((e as { code?: string }).code ?? '')) throw e;
           await c.query('rollback to savepoint item');
           adiados.push(it);
           erro = e;

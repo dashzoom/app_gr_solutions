@@ -1,7 +1,7 @@
 -- Estrutura do banco do envase (estação, unidade e global usam o mesmo schema).
 -- GERADO por "npm run db:schema" a partir das migrations: não edite à mão.
 -- Para mudar o banco, crie uma migration em packages/migrations/sql e gere de novo.
--- Migrations: 0001_fundacao.sql, 0002_modelo.sql, 0003_papeis_padrao.sql, 0004_parametros_consumo.sql, 0005_embalagem_estacao.sql, 0006_auditoria_ver.sql, 0007_no_estacao.sql, 0008_produtos.sql, 0009_grade_horario.sql, 0010_monitor_mqtt.sql, 0011_programacao_op.sql, 0012_op_cancelar.sql
+-- Migrations: 0001_fundacao.sql, 0002_modelo.sql, 0003_papeis_padrao.sql, 0004_parametros_consumo.sql, 0005_embalagem_estacao.sql, 0006_auditoria_ver.sql, 0007_no_estacao.sql, 0008_produtos.sql, 0009_grade_horario.sql, 0010_monitor_mqtt.sql, 0011_programacao_op.sql, 0012_op_cancelar.sql, 0013_sync_desce_do_filho.sql
 
 --
 -- PostgreSQL database dump
@@ -71,7 +71,7 @@ begin
     raise exception 'tabela % sem regra em sync_entidade', tg_table_name;
   end if;
   v_sobe := regra.sobe and origem <> 'pai' and tipo <> 'global';
-  v_desce := regra.desce and origem <> 'filho' and tipo <> 'estacao';
+  v_desce := regra.desce and tipo <> 'estacao';
   if v_sobe or v_desce then
     insert into sync_outbox (entidade, registro_id, operacao, versao, origem_no_id, recebido_de, sobe, desce, payload)
     values (tg_table_name, new.id, tg_op, new.versao, new.origem_no_id, origem, v_sobe, v_desce, to_jsonb(new));

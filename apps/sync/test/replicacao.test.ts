@@ -3,7 +3,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { semear } from '../../core/test/semente.js';
 import { DescidaFilho, DescidaPai, RecepcaoFilhos, Subida } from '../src/agente.js';
-import { aplicar, cursor, destinoDoNo, itensDescida } from '../src/banco.js';
+import { aplicar, cursor, destinoDoNo, itensDescida, pendentesSubida } from '../src/banco.js';
 import { BrokerMemoria } from './broker.js';
 
 // Dois bancos do Postgres de desenvolvimento (npm run db:up): uma unidade e uma estação.
@@ -295,6 +295,71 @@ describe.skipIf(!disponivel)('replicação estação ⇄ unidade', () => {
       null,
     );
     expect(itens.map((i) => i.entidade)).toEqual(['usuario', 'reserva_op']);
+  });
+
+  it('o que a estação muda (fechar a reserva) desce para as outras; lote com a reserva nova antes do fechamento da anterior', async () => {
+    const broker = new BrokerMemoria();
+    const pai = new DescidaPai(unidade, broker.cliente(), NO_UNIDADE, 'u1');
+    await pai.iniciar();
+    const puxar = () => new DescidaFilho(estacao, broker.cliente(), NO_ESTACAO, 'u1').puxar();
+    await puxar();
+    const acido = (await um(unidade, `select id from estacao where codigo = 'acido'`)).id;
+    const semReserva = async () =>
+      (
+        await um(
+          unidade,
+          `select id from ordem_producao o where not exists (
+             select 1 from reserva_op r where r.ordem_producao_id = o.id and r.fim is null)
+           order by codigo limit 1`,
+        )
+      ).id;
+    const abrir = async (op: string) =>
+      (
+        await um(
+          unidade,
+          `insert into reserva_op (ordem_producao_id, estacao_id) values ($1, $2) returning id`,
+          [op, acido],
+        )
+      ).id as string;
+    const fim = async (db: pg.Pool, id: string) =>
+      (await um(db, `select fim is not null as f from reserva_op where id = $1`, [id])).f;
+
+    // A estação fecha a reserva (Cancelar OP) e sobe a mudança; a unidade a aplica e ela
+    // fica marcada para descer (antes parava na unidade).
+    const op = await semReserva();
+    const a = await abrir(op);
+    await puxar();
+    await estacao.query(`update reserva_op set fim = now() where id = $1`, [a]);
+    const subida = (await pendentesSubida(estacao, 100)).filter((i) => i.registro_id === a);
+    await aplicar(unidade, NO_ESTACAO, 'filho', subida);
+    expect(await fim(unidade, a)).toBe(true);
+    const desce = await um(
+      unidade,
+      `select desce, recebido_de from sync_outbox where registro_id = $1 order by seq desc limit 1`,
+      [a],
+    );
+    expect(desce).toEqual({ desce: true, recebido_de: 'filho' });
+    // A unidade abre outra reserva da OP; a estação recebe o próprio fechamento de volta
+    // (mesma versão: ignorado) e a reserva nova, sem travar.
+    const b = await abrir(op);
+    await puxar();
+    expect(await fim(estacao, b)).toBe(false);
+
+    // Lote fora de ordem (o reparo da 0013 põe o fechamento no fim): a reserva nova esbarra
+    // em reserva_op_aberta, volta para o fim e entra depois do fechamento da anterior.
+    const op2 = await semReserva();
+    const c = await abrir(op2);
+    await puxar();
+    const antes = await cursor(estacao, NO_UNIDADE);
+    await unidade.query(`update reserva_op set fim = now() where id = $1`, [c]);
+    const d = await abrir(op2);
+    const { itens } = await itensDescida(unidade, antes, 1000, null);
+    const lote = itens.filter((i) => i.registro_id === c || i.registro_id === d).reverse();
+    expect(lote.map((i) => i.registro_id)).toEqual([d, c]);
+    await aplicar(estacao, NO_UNIDADE, 'pai', lote);
+    expect(await fim(estacao, c)).toBe(true);
+    expect(await fim(estacao, d)).toBe(false);
+    pai.parar();
   });
 
   it('aplicar de novo é inofensivo, e uma alteração na unidade desce com a versão nova', async () => {
