@@ -74,6 +74,8 @@ export interface OpConsulta {
 export interface OpAtual {
   codigo: string;
   manual: boolean;
+  /** O produto acabado já lido (OP manual: a estrutura dele diz a embalagem). */
+  acabado?: string | null;
 }
 
 export interface DadosEstacao {
@@ -218,7 +220,9 @@ export class TelaEstacao {
   async opcoes(campo: CampoLista): Promise<Opcao[]> {
     if (!this.estacaoId) return [];
     const e = this.entrada.estado;
-    const op = e?.op ? { codigo: e.op.codigo, manual: e.op_manual } : null;
+    const op = e?.op
+      ? { codigo: e.op.codigo, manual: e.op_manual, acabado: e.produto?.codigo ?? null }
+      : null;
     return this.dados.opcoes(this.estacaoId, campo, op);
   }
 

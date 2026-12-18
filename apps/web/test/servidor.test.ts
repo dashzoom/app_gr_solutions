@@ -344,7 +344,7 @@ describe('servidor da tela', () => {
     expect(await r.json()).toEqual({
       opcoes: [{ codigo: 'P-ACIDO', descricao: 'Ácido', detalhe: 'Válvula 101-Y-003' }],
     });
-    expect(pedidosOpcoes).toEqual([['produto', { codigo: 'X-1', manual: true }]]);
+    expect(pedidosOpcoes).toEqual([['produto', { codigo: 'X-1', manual: true, acabado: null }]]);
     expect((await fetch(`${url}/api/opcoes/embalagem`)).status).toBe(403);
     expect((await fetch(`${url}/api/opcoes/operador`)).status).toBe(404);
     expect((await postar('/api/escolher', { campo: 'produto', valor: 'P-X' })).status).toBe(409);

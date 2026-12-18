@@ -119,7 +119,7 @@ export function dadosPg(
         opId
           ? `select p.codigo, p.descricao, p.peso_nominal as peso
                from ordem_producao o join produto p on p.id = o.produto_final_id
-              where o.id = $2 and p.ativo and p.excluido_em is null`
+              where o.id = $1 and p.ativo and p.excluido_em is null`
           : `select p.codigo, p.descricao, p.peso_nominal as peso
                from produto p
                join estacao e on e.id = $1 and e.unidade_id = p.unidade_id
@@ -134,7 +134,8 @@ export function dadosPg(
                               join (${PRODUTOS_DA_ESTACAO}) g on g.id = pe.componente_id
                              where pe.produto_id = p.id and pe.excluido_em is null)
               order by p.codigo`,
-        [estacaoId, opId],
+        // Cada consulta recebe só os parâmetros que usa (o Postgres recusa os que sobram).
+        opId ? [opId] : [estacaoId],
       );
       return r.rows.map((l) => ({
         codigo: l.codigo,
@@ -142,9 +143,30 @@ export function dadosPg(
         detalhe: l.peso === null ? 'sem peso' : `${kg.format(Number(l.peso))} kg`,
       }));
     },
-    // Embalagens da estrutura da OP da integração; sem ela, as vinculadas à estação.
+    // Embalagens da estrutura da OP da integração; sem ela, as da estrutura do produto acabado
+    // já lido (se ela diz qual) ou, senão, as vinculadas à estação: a mesma regra do core.
     async embalagem(estacaoId, op) {
       const opId = await idDaOp(estacaoId, op);
+      if (!opId && op?.acabado) {
+        const r = await db.query<{ codigo: string; descricao: string; peso: string | null }>(
+          `select p.codigo, p.descricao, p.peso_nominal as peso
+             from estacao e
+             join produto a on a.unidade_id = e.unidade_id and a.codigo = $2
+                           and a.tipo = 'acabado' and a.excluido_em is null
+             join produto_estrutura pe on pe.produto_id = a.id and pe.excluido_em is null
+             join produto p on p.id = pe.componente_id
+            where e.id = $1 and p.tipo = 'embalagem' and p.ativo and p.excluido_em is null
+            order by p.codigo`,
+          [estacaoId, op.acabado],
+        );
+        if (r.rows.length) {
+          return r.rows.map((l) => ({
+            codigo: l.codigo,
+            descricao: l.descricao,
+            detalhe: l.peso === null ? 'sem peso' : `${kg.format(Number(l.peso))} kg`,
+          }));
+        }
+      }
       const r = await db.query<{ codigo: string; descricao: string; peso: string | null }>(
         opId
           ? `select p.codigo, p.descricao, p.peso_nominal as peso
