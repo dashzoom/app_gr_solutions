@@ -262,6 +262,7 @@ describe('servidor da tela', () => {
 
   it('comandos viram core/cmd com envelope válido', async () => {
     expect((await postar('/api/cmd', { acao: 'encerrar_op' })).status).toBe(202);
+    expect((await postar('/api/cmd', { acao: 'limpar_leituras' })).status).toBe(202);
     expect((await postar('/api/cmd', { acao: 'explodir' })).status).toBe(400);
     const [p] = mqtt.em('/core/cmd');
     expect(p?.topico).toBe('u/u1/e/acido/core/cmd');

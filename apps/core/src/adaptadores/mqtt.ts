@@ -137,6 +137,7 @@ export async function ligarEntradas(
       encerrar_op: () => motor.encerrarOp(),
       concluir_op: () => motor.concluirOp(),
       sair: () => motor.sair(),
+      limpar_leituras: () => motor.limparLeituras(),
       op_manual_confirmar: () => motor.confirmarOpManual(),
       op_manual_descartar: () => motor.descartarOpManual(),
       selecionar: () => motor.selecionar(m.campo ?? null),

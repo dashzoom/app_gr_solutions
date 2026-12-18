@@ -228,6 +228,8 @@ export const mensagens = {
       'concluir_op',
       /** Troca de operador: limpa tudo. */
       'sair',
+      /** Leituras erradas: limpa OP, produto e embalagem; o operador continua. */
+      'limpar_leituras',
       'op_manual_confirmar',
       'op_manual_descartar',
       /** O operador tocou num campo (campo) ou desfez a seleção (sem campo). */

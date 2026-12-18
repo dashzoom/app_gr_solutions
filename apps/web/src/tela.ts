@@ -148,6 +148,13 @@ export class TelaEstacao {
       }
       this.avisar();
     });
+    // A Central do CLP desta estação, do cadastro (retido pelo core).
+    await this.mqtt.assinar(topicos.clpConfig(e), (p) => {
+      const m = this.ler(p, mensagens.clpConfig, 'clp/config');
+      if (!m) return;
+      this.entrada = { ...this.entrada, clp: m.clp };
+      this.avisar();
+    });
     for (const c of CONECTORES) {
       await this.mqtt.assinar(topicos.status(e, c), (p) => {
         const m = this.ler(p, mensagens.status, `${c}/status`);

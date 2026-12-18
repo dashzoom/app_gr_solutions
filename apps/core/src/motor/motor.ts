@@ -214,6 +214,29 @@ export class MotorEnvase {
     return this.executar(() => this.aoConcluirOp());
   }
 
+  /**
+   * Leituras erradas: limpa OP, produto, embalagem e as recusas, como a troca de operador, mas
+   * o operador continua. A reserva da OP fica com a estação (como em sair e encerrar); para
+   * soltá-la a outra estação, Cancelar OP.
+   */
+  limparLeituras(): Promise<void> {
+    return this.executar(async () => {
+      const c = this.ctx;
+      const havia = c.op || c.opPendente || c.acabado || c.embalagem || Object.keys(c.erros).length;
+      if (!havia) return this.avisar('aviso', 'Nenhuma leitura para limpar');
+      if (c.op) {
+        await this.producoes.evento('leituras_limpas', {
+          op_codigo: c.op.codigo,
+          op_manual: c.op.manual,
+          envases: c.envasesNaOp,
+        });
+      }
+      this.ctx = semOp(c);
+      this.voltarLeitura();
+      this.avisar('info', c.op ? `Leituras limpas: a OP ${c.op.codigo} saiu` : 'Leituras limpas');
+    });
+  }
+
   sair(): Promise<void> {
     return this.executar(async () => {
       if (!this.ctx.operador) return this.avisar('aviso', 'Nenhum operador identificado');

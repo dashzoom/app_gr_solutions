@@ -27,6 +27,7 @@ const pedidoCmd = z.object({
     'encerrar_op',
     'concluir_op',
     'sair',
+    'limpar_leituras',
     'op_manual_confirmar',
     'op_manual_descartar',
   ]),

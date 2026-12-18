@@ -384,6 +384,41 @@ describe('painel da estação', () => {
     });
   });
 
+  it('Central da estação na barra: aguardando, sem CLP no cadastro e configurada', () => {
+    expect(montarPainel(entrada()).central).toEqual({
+      texto: 'Central —',
+      detalhe: null,
+      nivel: 'off',
+    });
+    expect(montarPainel(entrada({ clp: null })).central).toMatchObject({
+      texto: 'Sem Central',
+      nivel: 'aviso',
+    });
+    expect(
+      montarPainel(entrada({ clp: { endereco: '192.168.10.1', db: 3, central: 2 } })).central,
+    ).toEqual({ texto: 'Central 2', detalhe: 'CLP 192.168.10.1 · DB3', nivel: 'info' });
+  });
+
+  it('limpar leituras: só com algo lido; a confirmação avisa da OP', () => {
+    expect(
+      montarPainel(entrada({ estado: estado({ operador: lidos.operador }) })).limpar,
+    ).toBeNull();
+    expect(montarPainel(entrada({ estado: null })).limpar).toBeNull();
+    const comOp = montarPainel(entrada({ estado: estado({ ...tudoConfirmado }) }));
+    expect(comOp.limpar?.confirmar).toBe(
+      'Limpar as leituras? A OP OP1 sai da estação; o operador continua.',
+    );
+    const recusa = montarPainel(
+      entrada({
+        estado: estado({
+          operador: lidos.operador,
+          erros: [{ campo: 'op', valor: 'X', motivo: 'não existe' }],
+        }),
+      }),
+    );
+    expect(recusa.limpar?.confirmar).toBe('Limpar as leituras? O operador continua identificado.');
+  });
+
   it('cancelar envase com ou sem supervisor, conforme o parâmetro', () => {
     expect(montarPainel(entrada()).cancelarEnvaseComSupervisor).toBe(true);
     const p = montarPainel(entrada({ estado: estado({ cancelar_envase_supervisor: false }) }));

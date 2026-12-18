@@ -40,6 +40,8 @@ export interface Entrada {
   gerenciamento?: string | null;
   /** Endereço do agente de host (configurações do equipamento); null se não houver. */
   agente?: string | null;
+  /** CLP e Central do cadastro (clp/config do core): undefined antes da 1ª mensagem. */
+  clp?: { endereco: string; db: number; central: number } | null;
 }
 
 export interface Equipamento {
@@ -133,6 +135,10 @@ export interface Painel {
     confirmar: string | null;
   } | null;
   sair: boolean;
+  /** Limpar leituras (o operador continua): null se não há o que limpar. */
+  limpar: { confirmar: string } | null;
+  /** A Central do CLP desta estação, pelo cadastro (o core publica em clp/config). */
+  central: { texto: string; detalhe: string | null; nivel: Nivel };
   mensagem: { texto: string; nivel: Nivel } | null;
   bloqueios: string[];
 }
@@ -335,8 +341,31 @@ export function montarPainel(e: Entrada): Painel {
     gerenciamento: e.gerenciamento ?? null,
     agente: e.agente ?? null,
     sair: coreOnline && !!item.operador,
+    limpar: montarLimpar(coreOnline ? est : null),
+    central: montarCentral(e.clp),
     mensagem: est?.mensagem ?? null,
     bloqueios,
+  };
+}
+
+function montarLimpar(est: EstadoCore | null): Painel['limpar'] {
+  if (!est) return null;
+  const algo = est.op || est.op_pendente || est.produto || est.embalagem || est.erros.length > 0;
+  if (!algo) return null;
+  return {
+    confirmar: est.op
+      ? `Limpar as leituras? A OP ${est.op.codigo} sai da estação; o operador continua.`
+      : 'Limpar as leituras? O operador continua identificado.',
+  };
+}
+
+function montarCentral(clp: Entrada['clp']): Painel['central'] {
+  if (clp === undefined) return { texto: 'Central —', detalhe: null, nivel: 'off' };
+  if (clp === null) return { texto: 'Sem Central', detalhe: 'sem CLP no cadastro', nivel: 'aviso' };
+  return {
+    texto: `Central ${clp.central}`,
+    detalhe: `CLP ${clp.endereco} · DB${clp.db}`,
+    nivel: 'info',
   };
 }
 

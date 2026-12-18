@@ -6,6 +6,7 @@
       <div id="estacao-nome" class="truncate text-base font-bold"></div>
       <div id="estacao-unidade" class="truncate text-[11px] font-medium text-dz-cinza"></div>
     </div>
+    <div id="estacao-central" class="flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-sm font-bold"></div>
     <div id="equipamentos" class="ml-auto flex items-center gap-2"></div>
     <div id="relogio" class="w-14 text-right text-lg font-semibold tabular-nums"></div>
     <button id="recarregar" type="button" title="Recarregar a tela" class="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 active:bg-white/20"><span class="icone text-2xl">refresh</span></button>
@@ -14,7 +15,12 @@
 
   <main class="grid min-h-0 flex-1 grid-cols-[280px_minmax(0,1fr)_250px] gap-3 p-3">
     <!-- Identificações: um cartão por campo, com a validação -->
-    <section id="leituras" class="flex min-h-0 flex-col gap-2"></section>
+    <section class="flex min-h-0 flex-col gap-2">
+      <div id="leituras" class="flex min-h-0 flex-1 flex-col gap-2"></div>
+      <button id="limpar" type="button" class="flex h-11 shrink-0 items-center justify-center gap-2 rounded-2xl border border-white/15 text-base font-semibold text-dz-cinza transition active:bg-white/10 disabled:opacity-40">
+        <span class="icone">backspace</span> Limpar leituras
+      </button>
+    </section>
 
     <!-- OP em andamento: plano do ERP, progresso e envases -->
     <section class="flex min-h-0 min-w-0 flex-col gap-3">

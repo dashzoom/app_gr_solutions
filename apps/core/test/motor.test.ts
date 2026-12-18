@@ -1090,6 +1090,43 @@ describe('cancelar a OP na estação', () => {
   });
 });
 
+describe('limpar leituras', () => {
+  it('limpa OP, produto e embalagem; o operador continua e a válvula fecha', async () => {
+    const t = montar();
+    await t.liberar();
+    expect(t.saidas.bits).toBe('1111');
+    await t.motor.limparLeituras();
+    expect(t.estado).toMatchObject({
+      operador: { codigo: 'C100' },
+      op: null,
+      produto: null,
+      embalagem: null,
+      fase: 'lendo',
+    });
+    expect(t.saidas.bits).toBe('1000');
+    expect(t.saidas.ultimoClp).toMatchObject({ comando: false, valvula_ativa: 0 });
+    expect(t.producoes.eventos.at(-1)).toMatchObject({
+      tipo: 'leituras_limpas',
+      dados: { op_codigo: 'OP1' },
+    });
+    expect(t.estado.mensagem?.texto).toBe('Leituras limpas: a OP OP1 saiu');
+  });
+
+  it('só leituras recusadas: limpa as recusas; sem nada, avisa', async () => {
+    const t = montar();
+    await t.ler('operador', 'C100');
+    await t.ler('op', 'OP-QUE-NAO-EXISTE');
+    await t.motor.descartarOpManual();
+    await t.ler('embalagem', 'NADA');
+    expect(t.estado.erros.length).toBeGreaterThan(0);
+    await t.motor.limparLeituras();
+    expect(t.estado).toMatchObject({ erros: [], operador: { codigo: 'C100' } });
+    expect(t.estado.mensagem?.texto).toBe('Leituras limpas');
+    await t.motor.limparLeituras();
+    expect(t.estado.mensagem?.texto).toBe('Nenhuma leitura para limpar');
+  });
+});
+
 describe('auditoria e supervisor na estação', () => {
   it('audita a entrada, a recusa e a saída do operador, e a conclusão da OP', async () => {
     const t = montar();

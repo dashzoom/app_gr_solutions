@@ -86,7 +86,12 @@
     if (!painel) return;
     const p = painel;
     $('estacao-nome').textContent = p.estacao.nome;
-    $('estacao-unidade').textContent = p.estacao.unidade;
+    $('estacao-unidade').textContent = p.central.detalhe
+      ? `${p.estacao.unidade} · ${p.central.detalhe}`
+      : p.estacao.unidade;
+    const ce = $('estacao-central');
+    ce.className = `flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-sm font-bold ${FAIXA[p.central.nivel]}`;
+    ce.innerHTML = `<span class="icone text-base">settings_input_component</span>${esc(p.central.texto)}`;
 
     $('equipamentos').innerHTML = p.equipamentos
       .map(
@@ -161,6 +166,7 @@
       : '<span class="icone text-4xl">stop_circle</span>Encerrar OP';
 
     $('sair').classList.toggle('invisible', !p.sair);
+    $('limpar').disabled = !p.limpar;
 
     // OP fora da integração: pergunta ao operador.
     mostrar('op-manual', !!p.opPendente && p.coreOnline);
@@ -342,6 +348,10 @@
     comando(pr.acao);
   });
   $('sair').addEventListener('click', () => comando('sair'));
+  $('limpar').addEventListener('click', () => {
+    if (painel && painel.limpar)
+      abrirConfirmacao(painel.limpar.confirmar, 'Limpar leituras', 'limpar_leituras');
+  });
   $('op-manual').addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-acao]');
     if (b) comando(b.dataset.acao);
