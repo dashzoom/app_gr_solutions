@@ -143,6 +143,10 @@ export class RecepcaoFilhos {
           this.log.info(
             `recebido de ${lote.origem_no_id}: ${r.aplicados} itens até o seq ${r.cursor}`,
           );
+        if (r.pendentes)
+          this.log.erro(
+            `recebido de ${lote.origem_no_id}: ${r.pendentes} item(ns) esperando outro registro (${r.erroPendente})`,
+          );
         const ack = mensagens.syncAck.parse({
           ...envelope(),
           origem_no_id: this.noId,
@@ -311,6 +315,10 @@ export class DescidaFilho {
             this.o.log.info(
               `descida: ${a.aplicados} itens aplicados até o seq ${a.cursor} de ${resp.ultimo_seq}`,
             );
+            if (a.pendentes)
+              this.o.log.erro(
+                `descida: ${a.pendentes} item(ns) esperando outro registro (${a.erroPendente})`,
+              );
           }
           if (ate > cursor) {
             await avancarCursor(this.db, resp.origem_no_id, ate);

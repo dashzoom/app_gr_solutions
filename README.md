@@ -472,11 +472,23 @@ Replica o banco entre a estação e a unidade pelo MQTT; o papel sai de `no_loca
   partir do seu cursor, até alcançar; também pede a cada 10 s. Uma estação nova pede desde o 0 e
   recebe a carga inteira, por isso o outbox da unidade não é podado.
 - Só entidades de `sync_entidade` são aceitas. O que a unidade recebe de uma estação entra no outbox
-  dela para subir ao global, e não desce.
+  dela para subir ao global e também desce para as outras estações (ex.: a reserva fechada por
+  Cancelar ou Concluir OP); a própria estação recebe de volta a mesma versão, e o upsert a ignora.
+- Um item que o banco recusa por uma regra de integridade (chave estrangeira para um registro que
+  ainda não chegou, índice único que outro item vai liberar) não trava a replicação: dentro do
+  lote ele volta para o fim enquanto houver progresso; se ainda assim não entrar, fica em
+  `sync_pendente` (com o erro e as tentativas), o cursor segue e ele é tentado de novo a cada lote do
+  mesmo remetente, até entrar ou chegar uma versão mais nova do registro. O log do sync avisa
+  ("item(ns) esperando outro registro"). Outro erro (coluna que não existe: versões diferentes entre
+  os nós) ainda falha o lote, que é pedido de novo depois da atualização.
 - Usuários e atribuições descem só para onde valem: a unidade acha a estação do nó em
   `no_sistema` (registrada pelo `envase-estacao-mqtt` na instalação) e manda os usuários com
   atribuição global, da unidade ou daquela estação. Com cada atribuição vai o usuário como está
-  agora, para quem ganha acesso depois. Nó sem registro recebe o resto, sem usuários. A resposta
+  agora, para quem ganha acesso depois. Nó sem registro recebe o resto, sem usuários; quando a
+  estação passa a ser conhecida (cadastrada, reativada, código trocado ou IHM registrada), as
+  atribuições que valem nela voltam ao outbox e os usuários descem. Colunas que apontam para um
+  usuário (`reserva_op.liberada_por`, `valvula_produto.usuario_id`) descem vazias onde ele não vale,
+  e o usuário que vale vai no lote antes da linha que aponta para ele. A resposta
   traz `ate_seq` (até onde leu) e só vai ao tópico do próprio nó, então uma estação não pede pela
   outra.
 

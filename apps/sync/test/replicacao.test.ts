@@ -422,6 +422,88 @@ describe.skipIf(!disponivel)('replicação estação ⇄ unidade', () => {
     pai.parar();
   });
 
+  it('item que aponta para um registro de página seguinte não trava a descida: espera e entra depois', async () => {
+    const broker = new BrokerMemoria();
+    const pai = new DescidaPai(unidade, broker.cliente(), NO_UNIDADE, 'u1');
+    await pai.iniciar();
+    const puxar = (lote: number) =>
+      new DescidaFilho(estacao, broker.cliente(), NO_ESTACAO, 'u1', { lote }).puxar();
+    await puxar(200);
+    const u1 = (await um(unidade, `select id from unidade where codigo = 'u1'`)).id;
+
+    // A estação nasce sem CLP; o CLP é cadastrado depois e ligado a ela. A linha atual da
+    // estação (no item dela, mais antigo) já aponta para o CLP, que vem numa página seguinte.
+    const est = (
+      await um(
+        unidade,
+        `insert into estacao (unidade_id, codigo, nome) values ($1, 'pag', 'Pág') returning id`,
+        [u1],
+      )
+    ).id;
+    const clp = (
+      await um(
+        unidade,
+        `insert into clp (unidade_id, nome, endereco) values ($1, 'CLP 2', '10.0.0.9') returning id`,
+        [u1],
+      )
+    ).id;
+    await unidade.query(`update estacao set clp_id = $2, posicao_central = 5 where id = $1`, [
+      est,
+      clp,
+    ]);
+
+    // Páginas de um item: a da estação espera (sync_pendente), a do CLP a destrava.
+    const logs: string[] = [];
+    const filho = new DescidaFilho(estacao, broker.cliente(), NO_ESTACAO, 'u1', {
+      lote: 1,
+      log: { info: () => undefined, erro: (m: string) => logs.push(m) },
+    });
+    await filho.puxar();
+    pai.parar();
+    expect(logs.some((m) => /esperando outro registro/.test(m))).toBe(true);
+    expect(
+      await um(estacao, `select clp_id, posicao_central from estacao where id = $1`, [est]),
+    ).toEqual({ clp_id: clp, posicao_central: 5 });
+    expect(await conta(estacao, 'select count(*) as n from sync_pendente')).toBe(0);
+    expect(await cursor(estacao, NO_UNIDADE)).toBe(
+      Number((await um(unidade, 'select max(seq) as s from sync_outbox where desce')).s),
+    );
+  });
+
+  it('aplicar: o que espera fica em sync_pendente com o motivo, e versão nova do registro o substitui', async () => {
+    const OUTRO = '0190a000-0000-7000-8000-0000000000e5';
+    const fantasma = '0190a000-0000-7000-8000-0000000000ff';
+    const u1 = (await um(unidade, `select id from unidade where codigo = 'u1'`)).id;
+    const item = (versao: number, clp: string | null) => ({
+      seq: 10 + versao,
+      entidade: 'estacao',
+      registro_id: '0190a000-0000-7000-8000-0000000000f1',
+      operacao: 'UPDATE' as const,
+      versao,
+      payload: {
+        id: '0190a000-0000-7000-8000-0000000000f1',
+        origem_no_id: OUTRO,
+        versao,
+        unidade_id: u1,
+        codigo: 'fantasma',
+        nome: 'Fantasma',
+        tipo: 'completa',
+        clp_id: clp,
+        posicao_central: clp ? 1 : null,
+        ativa: true,
+      },
+    });
+    const r = await aplicar(estacao, OUTRO, 'pai', [item(1, fantasma)]);
+    expect(r).toMatchObject({ cursor: 11, aplicados: 0, pendentes: 1 });
+    expect(r.erroPendente).toMatch(/foreign key|chave estrangeira/);
+    // Chega a versão 2 sem o CLP: entra, e a pendente (mais velha) sai.
+    const r2 = await aplicar(estacao, OUTRO, 'pai', [item(2, null)]);
+    expect(r2).toMatchObject({ cursor: 12, pendentes: 0 });
+    expect((await um(estacao, `select versao from estacao where codigo = 'fantasma'`)).versao).toBe(
+      '2',
+    );
+  });
+
   it('aplicar de novo é inofensivo, e uma alteração na unidade desce com a versão nova', async () => {
     const destino = await destinoDoNo(unidade, NO_ESTACAO);
     expect(destino).toMatchObject({ estacaoId: '0190a000-0000-7000-8000-000000000003' });

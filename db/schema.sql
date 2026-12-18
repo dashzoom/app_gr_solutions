@@ -1,7 +1,7 @@
 -- Estrutura do banco do envase (estação, unidade e global usam o mesmo schema).
 -- GERADO por "npm run db:schema" a partir das migrations: não edite à mão.
 -- Para mudar o banco, crie uma migration em packages/migrations/sql e gere de novo.
--- Migrations: 0001_fundacao.sql, 0002_modelo.sql, 0003_papeis_padrao.sql, 0004_parametros_consumo.sql, 0005_embalagem_estacao.sql, 0006_auditoria_ver.sql, 0007_no_estacao.sql, 0008_produtos.sql, 0009_grade_horario.sql, 0010_monitor_mqtt.sql, 0011_programacao_op.sql, 0012_op_cancelar.sql, 0013_sync_desce_do_filho.sql, 0014_sync_reenviar_acessos.sql
+-- Migrations: 0001_fundacao.sql, 0002_modelo.sql, 0003_papeis_padrao.sql, 0004_parametros_consumo.sql, 0005_embalagem_estacao.sql, 0006_auditoria_ver.sql, 0007_no_estacao.sql, 0008_produtos.sql, 0009_grade_horario.sql, 0010_monitor_mqtt.sql, 0011_programacao_op.sql, 0012_op_cancelar.sql, 0013_sync_desce_do_filho.sql, 0014_sync_reenviar_acessos.sql, 0015_sync_pendente.sql
 
 --
 -- PostgreSQL database dump
@@ -918,6 +918,23 @@ CREATE SEQUENCE public.sync_outbox_seq_seq
 ALTER SEQUENCE public.sync_outbox_seq_seq OWNED BY public.sync_outbox.seq;
 
 --
+-- Name: sync_pendente; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sync_pendente (
+    origem_no_id uuid NOT NULL,
+    entidade text NOT NULL,
+    registro_id uuid NOT NULL,
+    versao bigint NOT NULL,
+    seq bigint NOT NULL,
+    item jsonb NOT NULL,
+    erro text NOT NULL,
+    tentativas integer DEFAULT 1 NOT NULL,
+    criado_em timestamp with time zone DEFAULT now() NOT NULL,
+    atualizado_em timestamp with time zone DEFAULT now() NOT NULL
+);
+
+--
 -- Name: unidade; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1245,6 +1262,13 @@ ALTER TABLE ONLY public.sync_entidade
 
 ALTER TABLE ONLY public.sync_outbox
     ADD CONSTRAINT sync_outbox_pkey PRIMARY KEY (seq);
+
+--
+-- Name: sync_pendente sync_pendente_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sync_pendente
+    ADD CONSTRAINT sync_pendente_pkey PRIMARY KEY (origem_no_id, entidade, registro_id);
 
 --
 -- Name: unidade unidade_pkey; Type: CONSTRAINT; Schema: public; Owner: -

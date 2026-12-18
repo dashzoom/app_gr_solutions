@@ -357,12 +357,20 @@ export interface ResultadoAplicacao {
   aplicados: number;
   /** Itens já vistos (seq <= cursor) ou com versão não mais nova que a local. */
   ignorados: number;
+  /** Itens deste remetente que o banco ainda recusa e esperam em sync_pendente. */
+  pendentes: number;
+  /** O motivo de um deles, para o log. */
+  erroPendente: string | null;
 }
 
-/** Upsert do item, só se a versão recebida for mais nova; true se gravou. */
-/** Chave estrangeira (23503) e violação de unicidade (23505): podem resolver no mesmo lote. */
-const ADIAVEL = new Set(['23503', '23505']);
+/**
+ * Regra de integridade (classe 23: chave estrangeira, índice único, check, not null): pode
+ * resolver com outro item, do mesmo lote ou de um seguinte. Outro erro (coluna que não existe,
+ * tipo errado) é versão de software diferente entre os nós: o lote falha e é pedido de novo.
+ */
+const integridade = (e: unknown) => ((e as { code?: string }).code ?? '').startsWith('23');
 
+/** Upsert do item, só se a versão recebida for mais nova; true se gravou. */
 async function upsert(c: pg.PoolClient, it: ItemSync): Promise<boolean> {
   const t = ident(it.entidade);
   // Só as colunas que vieram: um item gravado antes de uma migration que acrescentou coluna
@@ -381,7 +389,9 @@ async function upsert(c: pg.PoolClient, it: ItemSync): Promise<boolean> {
 
 /**
  * Aplica itens de remetente numa transação: pula os já aplicados (seq <= cursor),
- * faz upsert só se a versão recebida for mais nova, e avança o cursor.
+ * faz upsert só se a versão recebida for mais nova, e avança o cursor. Item que o banco
+ * recusa por integridade não trava a replicação: fica em sync_pendente e é tentado de novo a
+ * cada lote, até entrar ou chegar uma versão mais nova do registro.
  */
 export async function aplicar(
   db: Banco,
@@ -421,36 +431,77 @@ export async function aplicar(
       pendentes.push(it);
       atual = Math.max(atual, it.seq);
     }
-    // A linha atual de um registro pode apontar para outro que só vem depois no lote (chave
-    // estrangeira), ou esbarrar num índice único que outro item do lote vai liberar (a reserva
-    // nova da OP antes do fechamento da anterior): o item volta para o fim, enquanto houver
-    // progresso. Se o outro só vier numa página seguinte, o lote falha inteiro (e é pedido de
-    // novo).
+    // Os que ficaram pendentes nos lotes anteriores tentam de novo, junto com os novos.
+    const antigos = await c.query<{ item: ItemSync }>(
+      'select item from sync_pendente where origem_no_id = $1 order by seq',
+      [remetente],
+    );
+    pendentes = [...antigos.rows.map((l) => l.item), ...pendentes];
+    // A linha atual de um registro pode apontar para outro que só vem depois (chave
+    // estrangeira), ou esbarrar num índice único que outro item vai liberar (a reserva nova da
+    // OP antes do fechamento da anterior): o item volta para o fim, enquanto houver progresso.
+    // O que sobrar espera o outro chegar num lote seguinte, sem segurar o cursor.
+    const resolvidos: ItemSync[] = [];
+    let parados: { it: ItemSync; erro: string }[] = [];
     while (pendentes.length) {
-      const adiados: ItemSync[] = [];
-      let erro: unknown;
+      const adiados: { it: ItemSync; erro: string }[] = [];
       for (const it of pendentes) {
         await c.query('savepoint item');
         try {
           if (await upsert(c, it)) aplicados++;
           else ignorados++;
           await c.query('release savepoint item');
+          resolvidos.push(it);
         } catch (e) {
-          if (!ADIAVEL.has((e as { code?: string }).code ?? '')) throw e;
+          if (!integridade(e)) throw e;
           await c.query('rollback to savepoint item');
-          adiados.push(it);
-          erro = e;
+          adiados.push({ it, erro: (e as Error).message });
         }
       }
-      if (adiados.length === pendentes.length) throw erro;
-      pendentes = adiados;
+      if (adiados.length === pendentes.length) {
+        parados = adiados;
+        break;
+      }
+      pendentes = adiados.map((a) => a.it);
+    }
+    for (const it of resolvidos) {
+      await c.query(
+        `delete from sync_pendente
+          where origem_no_id = $1 and entidade = $2 and registro_id = $3 and versao <= $4`,
+        [remetente, it.entidade, it.registro_id, it.versao],
+      );
+    }
+    for (const { it, erro } of parados) {
+      await c.query(
+        `insert into sync_pendente (origem_no_id, entidade, registro_id, versao, seq, item, erro)
+         values ($1, $2, $3, $4, $5, $6, $7)
+         on conflict (origem_no_id, entidade, registro_id) do update set
+           item = case when excluded.versao >= sync_pendente.versao
+                       then excluded.item else sync_pendente.item end,
+           versao = greatest(excluded.versao, sync_pendente.versao),
+           seq = greatest(excluded.seq, sync_pendente.seq),
+           erro = excluded.erro,
+           tentativas = sync_pendente.tentativas + 1,
+           atualizado_em = now()`,
+        [remetente, it.entidade, it.registro_id, it.versao, it.seq, JSON.stringify(it), erro],
+      );
     }
     await c.query(
       'update sync_cursor set ultimo_seq = $2, atualizado_em = now() where origem_no_id = $1',
       [remetente, atual],
     );
+    const p = await c.query<{ n: string; erro: string | null }>(
+      'select count(*) as n, min(erro) as erro from sync_pendente where origem_no_id = $1',
+      [remetente],
+    );
     await c.query('commit');
-    return { cursor: atual, aplicados, ignorados };
+    return {
+      cursor: atual,
+      aplicados,
+      ignorados,
+      pendentes: Number(p.rows[0]!.n),
+      erroPendente: p.rows[0]!.erro,
+    };
   } catch (e) {
     await c.query('rollback').catch(() => undefined);
     throw e;
