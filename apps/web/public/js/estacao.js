@@ -86,17 +86,16 @@
     if (!painel) return;
     const p = painel;
     $('estacao-nome').textContent = p.estacao.nome;
-    $('estacao-unidade').textContent = p.central.detalhe
-      ? `${p.estacao.unidade} · ${p.central.detalhe}`
-      : p.estacao.unidade;
+    $('estacao-unidade').textContent = p.estacao.unidade;
     const ce = $('estacao-central');
-    ce.className = `flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-sm font-bold ${FAIXA[p.central.nivel]}`;
+    ce.className = `flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-sm font-bold ${FAIXA[p.central.nivel]}`;
+    ce.title = p.central.detalhe || '';
     ce.innerHTML = `<span class="icone text-base">settings_input_component</span>${esc(p.central.texto)}`;
 
     $('equipamentos').innerHTML = p.equipamentos
       .map(
         (e) =>
-          `<span class="flex h-7 items-center gap-1.5 rounded-full bg-dz-grafite/70 px-3 text-xs font-semibold" title="${esc(e.detalhe)}">` +
+          `<span class="flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-dz-grafite/70 px-3 text-xs font-semibold" title="${esc(e.detalhe)}">` +
           `<span class="h-2.5 w-2.5 rounded-full ${PONTO[e.nivel]}"></span>${esc(e.nome)}</span>`,
       )
       .join('');

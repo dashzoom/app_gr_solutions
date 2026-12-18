@@ -356,8 +356,8 @@ Material Symbols servidos localmente: a IHM fica sem internet). O Chromium do qu
   data, quantidade, embalagem e envases feitos/previstos). As listas saem do banco local: OPs liberadas com
   produto numa válvula daqui e embalagem com peso na estrutura, sem reserva em outra estação; os
   produtos das válvulas (da OP, se houver); as embalagens da OP ou as vinculadas à estação.
-- Barra superior: o nome da estação com a Central do CLP do cadastro ("Central 1"; vem do
-  `clp/config` do core) e, embaixo, a unidade com o endereço e a DB do CLP.
+- Barra superior: ao lado do nome da estação, a Central do CLP do cadastro ("Central 1", ou "Sem
+  Central"; vem do `clp/config` do core).
 - Limpar leituras (embaixo dos cartões, com confirmação): leituras erradas saem (OP, produto,
   embalagem e as recusas) e o operador continua; evento `leituras_limpas` quando havia OP. A reserva
   da OP fica com a estação, como na troca de operador; para soltá-la, Cancelar OP.
